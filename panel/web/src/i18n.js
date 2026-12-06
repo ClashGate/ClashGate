@@ -59,7 +59,6 @@ export const EN = {
  "ClashGate 的代理内核：入站、出站、分流和集群互联都由它运行": "ClashGate's proxy core: it runs the inbounds, outbounds, routing and the cluster links",
  "VLESS、Reality 与 XTLS Vision 等协议的开创者": "Where VLESS, Reality and XTLS Vision come from",
  "关于 ClashGate": "About ClashGate",
- "自定义服务端下可以自己填写节点的密码、加密方式等参数；检查集群时也能立即退出；新的加载动画和「关于」页面": "With custom server you can set node passwords, ciphers and other options yourself; leaving the cluster works even during a check; new loading animations and an About page",
  "AEAD 加密": "AEAD cipher",
  "Reality 私钥": "Reality private key",
  "aes-256-gcm（默认）": "aes-256-gcm (default)",
@@ -529,7 +528,8 @@ export const EN = {
  "不再使用临时证书：域名解析不对或证书申请失败时直接停止安装并说明原因，修好后重新运行安装命令即可": "No more temporary certificates: when the domain record is wrong or the certificate request fails, the install stops and says why; fix it and run the install command again",
  "集群成员节点统一命名为「名称|Cluster」：退出或被移出集群时两边的节点都会删干净，成员改名时自定义配置里的代理组和规则跟着改，后台每小时核对一次；修复多处稳定性问题": "Cluster member nodes are now named \"name|Cluster\": leaving or being removed from a cluster cleans up the nodes on both sides, proxy groups and rules in a custom config follow a member's new name, and members are checked about once an hour; several stability fixes",
  "自定义服务端的编辑框不再显示集群互联的入站和出站，不会被误改，保存时自动带上；节点端口和集群互联撞了会直接提示": "The custom server editor no longer shows the cluster link inbound and outbounds, so they cannot be changed by mistake; they are added back on save. A node on the cluster link's port is reported right away",
- "修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节": "Fixed routing file permissions and validation, SS-2022 password rotation, IPv6, and certificate script bugs; simplified frontend/backend code and polished modals, buttons, skins, and mobile layouts"
+ "修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节": "Fixed routing file permissions and validation, SS-2022 password rotation, IPv6, and certificate script bugs; simplified frontend/backend code and polished modals, buttons, skins, and mobile layouts",
+ "「玻璃」皮肤升级为液态玻璃质感（高通透折射高光、胶囊控件与弹性交互）；圣诞节前后三天（12 月 22–28 日）默认切换圣诞主题彩蛋": "Upgraded the Glass skin to a Liquid Glass look (optical translucency, specular rims, capsule controls, and springy feedback); defaults to the Christmas theme as an Easter egg around Christmas (Dec 22–28)"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

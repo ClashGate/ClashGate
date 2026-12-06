@@ -1,118 +1,179 @@
-/* ClashGate "Glass" skin (1.46). Active only on <html data-theme="glass">; the default skin is untouched.
-   Frosted, translucent cards over a soft colour field: backdrop-filter blur + saturate, a bright rim and a
-   top highlight for thickness. Only large surfaces blur (cards, status rail, top bar, sidebar, dialogs,
-   menus); buttons and rows are just translucent, so long pages stay smooth on slow devices.
-   Cards stay ~65% opaque so text keeps its contrast. No refraction (Chromium-only SVG filters): the
-   skin looks the same in every browser. Without backdrop-filter, or with "reduce transparency",
-   surfaces fall back to near-opaque white. Hand-written; not generated like theme-dark.css. */
+/* ClashGate "Liquid Glass" skin (1.46, refined for iOS-style optical liquid glass).
+   Active only on <html data-theme="glass">; the default skin is untouched.
+   Translucent crystal surfaces over a luminous atmospheric colour field: high-saturation
+   backdrop blur, layered specular refraction rims, capsule controls, and tactile spring
+   feedback. Only large surfaces blur (cards, status rail, top bar, sidebar, dialogs, menus)
+   so long pages stay smooth. Cross-browser pure CSS (no Chromium-only SVG filters), with
+   near-opaque fallbacks when backdrop-filter is unavailable or reduced transparency is on. */
 html[data-theme="glass"] {
-  --cgg-card: rgba(255, 255, 255, 0.62);
-  --cgg-card-strong: rgba(255, 255, 255, 0.8);
-  --cgg-soft: rgba(255, 255, 255, 0.55);
+  --cgg-card: rgba(255, 255, 255, 0.48);
+  --cgg-card-strong: rgba(255, 255, 255, 0.72);
+  --cgg-soft: rgba(255, 255, 255, 0.44);
+  --cgg-soft-hover: rgba(255, 255, 255, 0.76);
   --cgg-rim: rgba(255, 255, 255, 0.78);
-  --cgg-edge: rgba(120, 140, 175, 0.22);
-  --cgg-blur: saturate(1.7) blur(22px);
-  --cgg-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 38%);
+  --cgg-edge: rgba(255, 255, 255, 0.56);
+  --cgg-blur: blur(26px) saturate(2.1) brightness(1.05);
+  --cgg-blur-strong: blur(34px) saturate(2.25) brightness(1.04);
+  --cgg-shine:
+    linear-gradient(
+      138deg,
+      rgba(255, 255, 255, 0.72) 0%,
+      rgba(255, 255, 255, 0.2) 28%,
+      rgba(255, 255, 255, 0.02) 56%,
+      rgba(255, 255, 255, 0.3) 100%
+    );
   --cgg-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.28),
-    0 1px 2px rgba(20, 40, 80, 0.05),
-    0 18px 40px -22px rgba(24, 52, 110, 0.32);
-  background: #eef2fa;
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 1px 0 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.42),
+    inset 0 -12px 26px -16px rgba(29, 111, 224, 0.16),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 16px 38px -18px rgba(20, 48, 108, 0.24),
+    0 0 0 0.5px rgba(255, 255, 255, 0.55);
+  --cgg-pill-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.32),
+    0 2px 8px -3px rgba(20, 44, 96, 0.14),
+    0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  --cgg-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  background: #e6eefc;
 }
 
-/* The colour field the glass shows through: fixed, so it does not scroll with the page. */
+/* Luminous atmospheric mesh behind the glass: fixed so cards glide across the light field. */
 html[data-theme="glass"] body {
-  background-color: #eef2fa;
+  background-color: #e6eefc;
   background-image:
-    radial-gradient(42vmax 42vmax at 8% 6%, rgba(29, 111, 224, 0.26), transparent 70%),
-    radial-gradient(38vmax 38vmax at 92% 10%, rgba(124, 92, 255, 0.2), transparent 70%),
-    radial-gradient(40vmax 40vmax at 78% 92%, rgba(0, 172, 199, 0.17), transparent 70%),
-    radial-gradient(34vmax 34vmax at 14% 88%, rgba(255, 128, 180, 0.13), transparent 70%),
-    linear-gradient(160deg, #f5f8fe 0%, #e8eef8 100%);
+    radial-gradient(46vmax 46vmax at 6% 4%, rgba(29, 111, 224, 0.34), transparent 64%),
+    radial-gradient(42vmax 42vmax at 94% 8%, rgba(129, 140, 248, 0.3), transparent 64%),
+    radial-gradient(44vmax 44vmax at 82% 94%, rgba(14, 165, 233, 0.26), transparent 64%),
+    radial-gradient(38vmax 38vmax at 12% 90%, rgba(244, 114, 182, 0.2), transparent 64%),
+    radial-gradient(32vmax 32vmax at 52% 46%, rgba(255, 255, 255, 0.58), transparent 68%),
+    linear-gradient(155deg, #f3f7ff 0%, #e4ecfb 52%, #edf3fe 100%);
   background-attachment: fixed;
 }
 html[data-theme="glass"] ::selection {
-  background-color: rgba(29, 111, 224, 0.2);
+  background-color: rgba(29, 111, 224, 0.22);
 }
 
-/* ---- frosted surfaces ---- */
+/* ---- Liquid Glass surfaces ---- */
 html[data-theme="glass"] .cg-surface,
 html[data-theme="glass"] .cg-surface-emerald,
 html[data-theme="glass"] .cg-login-card {
   background-color: var(--cgg-card);
   background-image: var(--cgg-shine);
   border-color: var(--cgg-rim);
+  border-radius: 22px;
   box-shadow: var(--cgg-shadow);
   -webkit-backdrop-filter: var(--cgg-blur);
   backdrop-filter: var(--cgg-blur);
+  transition:
+    box-shadow 260ms var(--cgg-spring),
+    border-color 260ms var(--cgg-spring),
+    background-color 260ms var(--cgg-spring);
 }
 html[data-theme="glass"] .cg-surface-emerald {
-  background-image: var(--cgg-shine), linear-gradient(180deg, rgba(29, 111, 224, 0.08), transparent 50%);
+  background-image:
+    var(--cgg-shine),
+    linear-gradient(160deg, rgba(29, 111, 224, 0.12), rgba(56, 189, 248, 0.04) 55%, transparent);
 }
 html[data-theme="glass"] .cg-feature {
-  background-image: var(--cgg-shine), linear-gradient(135deg, rgba(29, 111, 224, 0.1), transparent 46%);
+  background-image:
+    var(--cgg-shine),
+    linear-gradient(135deg, rgba(29, 111, 224, 0.13), rgba(129, 140, 248, 0.06) 52%, transparent);
 }
 html[data-theme="glass"] .cg-about-hero {
   background-image:
     var(--cgg-shine),
-    radial-gradient(120% 140% at 0% 0%, rgba(29, 111, 224, 0.14), transparent 55%),
-    radial-gradient(90% 120% at 100% 100%, rgba(19, 138, 78, 0.08), transparent 60%);
+    radial-gradient(120% 140% at 0% 0%, rgba(29, 111, 224, 0.18), transparent 55%),
+    radial-gradient(90% 120% at 100% 100%, rgba(14, 165, 233, 0.14), transparent 60%);
 }
 html[data-theme="glass"] .cg-login-card::before {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.98), transparent);
 }
 
-/* Status rail: the frosted container draws the separators, the cells are lighter glass. */
+/* Status rail: unified liquid-glass lens bar with subtle refractive dividers. */
 html[data-theme="glass"] .cg-rail {
-  background: rgba(255, 255, 255, 0.4);
+  background-color: rgba(255, 255, 255, 0.34);
+  background-image: var(--cgg-shine);
   border-color: var(--cgg-rim);
+  border-radius: 22px;
   box-shadow: var(--cgg-shadow);
   -webkit-backdrop-filter: var(--cgg-blur);
   backdrop-filter: var(--cgg-blur);
 }
-html[data-theme="glass"] .cg-rail-cell { background: rgba(255, 255, 255, 0.5); }
-html[data-theme="glass"] .cg-rail-cell.tone-bad { background: rgba(255, 238, 238, 0.66); }
-html[data-theme="glass"] .cg-rail-cell.is-pending { background: rgba(255, 246, 228, 0.7); }
-html[data-theme="glass"] .cg-rail-cell.is-action:hover { background: rgba(255, 243, 220, 0.78); }
+html[data-theme="glass"] .cg-rail-cell {
+  background: rgba(255, 255, 255, 0.38);
+  transition: background-color 220ms var(--cgg-spring);
+}
+html[data-theme="glass"] .cg-rail-cell.tone-bad { background: rgba(255, 232, 235, 0.62); }
+html[data-theme="glass"] .cg-rail-cell.is-pending { background: rgba(255, 244, 220, 0.64); }
+html[data-theme="glass"] .cg-rail-cell.is-action:hover { background: rgba(255, 240, 206, 0.78); }
 
-/* Top bar and sidebar. */
+/* Top bar and sidebar: airy floating chrome with crisp glass edge. */
 html[data-theme="glass"] .cg-top {
-  background: rgba(255, 255, 255, 0.46);
+  background-color: rgba(255, 255, 255, 0.42);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
   border-bottom-color: var(--cgg-edge);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.65), 0 8px 24px -18px rgba(20, 48, 108, 0.25);
   -webkit-backdrop-filter: var(--cgg-blur);
   backdrop-filter: var(--cgg-blur);
 }
 html[data-theme="glass"] .cg-side {
-  background: rgba(255, 255, 255, 0.38);
+  background-color: rgba(255, 255, 255, 0.36);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.1));
   border-inline-end-color: var(--cgg-edge);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.72);
   -webkit-backdrop-filter: var(--cgg-blur);
   backdrop-filter: var(--cgg-blur);
 }
-html[data-theme="glass"] .cg-nav:hover { background: rgba(255, 255, 255, 0.55); }
+html[data-theme="glass"] .cg-nav {
+  border-radius: 9999px;
+  transition:
+    background-color 200ms var(--cgg-spring),
+    box-shadow 200ms var(--cgg-spring),
+    transform 180ms var(--cgg-spring);
+}
+html[data-theme="glass"] .cg-nav:hover {
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+html[data-theme="glass"] .cg-nav:active:not(.is-locked) {
+  transform: scale(0.985);
+}
 html[data-theme="glass"] .cg-nav.is-active,
 html[data-theme="glass"] .cg-mobile-nav .cg-nav.is-active {
-  background: linear-gradient(180deg, #3a86f0, #1d6fe0);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 18px -10px rgba(29, 111, 224, 0.8);
+  background: linear-gradient(180deg, rgba(64, 142, 250, 0.94) 0%, rgba(29, 111, 224, 0.96) 62%, rgba(22, 95, 204, 0.98) 100%);
+  border-color: rgba(255, 255, 255, 0.38);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -1px 1px rgba(10, 42, 102, 0.25),
+    0 10px 22px -10px rgba(29, 111, 224, 0.85);
 }
-html[data-theme="glass"] .cg-nav.is-locked:hover { background: transparent; }
+html[data-theme="glass"] .cg-nav.is-locked:hover {
+  background: transparent;
+  box-shadow: none;
+}
 html[data-theme="glass"] .cg-mobile-nav .cg-nav {
   background: var(--cgg-soft);
   border-color: var(--cgg-rim);
+  box-shadow: var(--cgg-pill-shadow);
 }
 
-/* Dialogs and menus: a stronger frost, they sit over busy content. */
+/* Dialogs, menus and toasts: thicker optical crystal lens over active content. */
 html[data-theme="glass"] .cg-modal-panel,
 html[data-theme="glass"] .cg-lang-menu {
   background-color: var(--cgg-card-strong);
   background-image: var(--cgg-shine);
-  border-color: var(--cgg-rim);
-  box-shadow: var(--cgg-shadow), 0 30px 60px -30px rgba(15, 30, 70, 0.45);
-  -webkit-backdrop-filter: saturate(1.8) blur(28px);
-  backdrop-filter: saturate(1.8) blur(28px);
+  border-color: rgba(255, 255, 255, 0.86);
+  border-radius: 24px;
+  box-shadow:
+    var(--cgg-shadow),
+    0 32px 68px -28px rgba(15, 30, 72, 0.42);
+  -webkit-backdrop-filter: var(--cgg-blur-strong);
+  backdrop-filter: var(--cgg-blur-strong);
 }
 
-/* ---- controls: translucent, no blur of their own ---- */
+/* ---- Liquid Glass capsule controls (translucent, no per-button blur) ---- */
 html[data-theme="glass"] .cg-btn-secondary,
 html[data-theme="glass"] .cg-btn-danger,
 html[data-theme="glass"] .cg-tool,
@@ -122,53 +183,123 @@ html[data-theme="glass"] .cg-credit,
 html[data-theme="glass"] .cg-about-back,
 html[data-theme="glass"] .cg-about-pill {
   background-color: var(--cgg-soft);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.08));
   border-color: var(--cgg-rim);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(20, 40, 80, 0.06);
+  box-shadow: var(--cgg-pill-shadow);
+  transition:
+    background-color 200ms var(--cgg-spring),
+    box-shadow 200ms var(--cgg-spring),
+    transform 160ms var(--cgg-spring),
+    border-color 200ms var(--cgg-spring);
+}
+html[data-theme="glass"] .cg-btn-secondary,
+html[data-theme="glass"] .cg-btn-danger,
+html[data-theme="glass"] .cg-btn-primary,
+html[data-theme="glass"] .cg-tool,
+html[data-theme="glass"] .cg-lang-btn,
+html[data-theme="glass"] .cg-about-back,
+html[data-theme="glass"] .cg-about-pill {
+  border-radius: 9999px;
 }
 html[data-theme="glass"] .cg-btn-secondary:hover:not(:disabled),
 html[data-theme="glass"] .cg-tool:hover:not(:disabled),
 html[data-theme="glass"] .cg-lang-btn:hover,
 html[data-theme="glass"] .cg-move-btn:hover:not(:disabled),
-html[data-theme="glass"] .cg-about-back:hover {
-  background-color: rgba(255, 255, 255, 0.85);
+html[data-theme="glass"] .cg-about-back:hover,
+html[data-theme="glass"] .cg-about-pill.is-link:hover {
+  background-color: var(--cgg-soft-hover);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 6px 16px -6px rgba(20, 48, 108, 0.22);
 }
-html[data-theme="glass"] .cg-btn-danger:hover:not(:disabled) { background-color: rgba(255, 241, 242, 0.85); }
-html[data-theme="glass"] .cg-credit:hover { background-color: rgba(255, 255, 255, 0.8); }
-html[data-theme="glass"] .cg-about-pill.is-link:hover { background-color: rgba(255, 255, 255, 0.85); }
-html[data-theme="glass"] .cg-about-pill.is-main { background: #1d6fe0; border-color: #1d6fe0; color: #fff; }
+html[data-theme="glass"] .cg-btn-danger:hover:not(:disabled) {
+  background-color: rgba(255, 236, 240, 0.86);
+  border-color: rgba(244, 63, 94, 0.38);
+}
+html[data-theme="glass"] .cg-credit:hover {
+  background-color: rgba(255, 255, 255, 0.78);
+  border-color: rgba(255, 255, 255, 0.96);
+}
+html[data-theme="glass"] .cg-btn-secondary:active:not(:disabled),
+html[data-theme="glass"] .cg-btn-danger:active:not(:disabled),
+html[data-theme="glass"] .cg-btn-primary:active:not(:disabled),
+html[data-theme="glass"] .cg-tool:active:not(:disabled),
+html[data-theme="glass"] .cg-lang-btn:active {
+  transform: scale(0.975);
+}
+html[data-theme="glass"] .cg-about-pill.is-main {
+  background: linear-gradient(180deg, rgba(64, 142, 250, 0.94), rgba(29, 111, 224, 0.96));
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #fff;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.5), 0 6px 16px -8px rgba(29, 111, 224, 0.8);
+}
 
-/* The brand blue stays; a top sheen makes it look like a lit glass pill. */
+/* Primary action pill: lit cobalt liquid glass with specular arc highlight. */
 html[data-theme="glass"] .cg-btn-primary,
 html[data-theme="glass"] .cg-tool.is-update {
-  background: linear-gradient(180deg, #3a86f0 0%, #1d6fe0 60%, #1a64cc 100%);
-  border-color: #1d6fe0;
+  background: linear-gradient(180deg, rgba(68, 146, 252, 0.94) 0%, rgba(29, 111, 224, 0.96) 58%, rgba(21, 93, 200, 0.98) 100%);
+  border-color: rgba(255, 255, 255, 0.36);
   color: #fff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08),
-    0 8px 20px -10px rgba(29, 111, 224, 0.75);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.54),
+    inset 0 -1.5px 2px rgba(10, 42, 108, 0.28),
+    0 10px 24px -10px rgba(29, 111, 224, 0.82);
+  transition:
+    background 200ms var(--cgg-spring),
+    box-shadow 200ms var(--cgg-spring),
+    transform 160ms var(--cgg-spring);
 }
 html[data-theme="glass"] .cg-btn-primary:hover:not(:disabled),
 html[data-theme="glass"] .cg-tool.is-update:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2f7ce8 0%, #1863cc 60%, #1558b8 100%);
+  background: linear-gradient(180deg, rgba(80, 156, 255, 0.96) 0%, rgba(35, 118, 232, 0.98) 58%, rgba(24, 100, 210, 1) 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.68),
+    inset 0 -1.5px 2px rgba(10, 42, 108, 0.24),
+    0 14px 28px -10px rgba(29, 111, 224, 0.92);
 }
 html[data-theme="glass"] .cg-btn-primary:disabled { box-shadow: none; }
 
+/* Recessed optical inputs and glossy liquid switches. */
 html[data-theme="glass"] .cg-input {
-  background-color: rgba(255, 255, 255, 0.7);
-  border-color: rgba(140, 158, 190, 0.32);
+  background-color: rgba(255, 255, 255, 0.56);
+  border-color: rgba(148, 168, 204, 0.38);
+  box-shadow:
+    inset 0 1px 2px rgba(18, 40, 88, 0.07),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85);
+  transition:
+    background-color 200ms var(--cgg-spring),
+    border-color 200ms var(--cgg-spring),
+    box-shadow 200ms var(--cgg-spring);
 }
 html[data-theme="glass"] .cg-input:focus {
-  background-color: rgba(255, 255, 255, 0.92);
-  border-color: #1d6fe0;
+  background-color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(29, 111, 224, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(29, 111, 224, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
-html[data-theme="glass"] .cg-switch { background: rgba(140, 155, 180, 0.45); }
-html[data-theme="glass"] .cg-switch.is-on { background: #1d6fe0; }
-html[data-theme="glass"] .cg-empty { background-color: rgba(255, 255, 255, 0.3); }
+html[data-theme="glass"] .cg-switch {
+  background: rgba(140, 158, 190, 0.42);
+  box-shadow: inset 0 1px 2px rgba(15, 35, 85, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+}
+html[data-theme="glass"] .cg-switch.is-on {
+  background: linear-gradient(180deg, #3b88f2, #1d6fe0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 4px 12px -4px rgba(29, 111, 224, 0.75);
+}
+html[data-theme="glass"] .cg-switch > span {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 5px rgba(15, 30, 70, 0.22);
+}
+html[data-theme="glass"] .cg-empty {
+  background-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.68);
+}
 /* White panels inside a card (segmented controls, small boxes) turn to light glass too. */
 html[data-theme="glass"] .cg-surface .bg-white:not(.cg-input),
 html[data-theme="glass"] .cg-surface-emerald .bg-white:not(.cg-input) {
-  background-color: rgba(255, 255, 255, 0.55);
+  background-color: rgba(255, 255, 255, 0.46);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 /* ---- fallbacks ---- */
@@ -191,4 +322,12 @@ html[data-theme="glass"] .cg-surface-emerald .bg-white:not(.cg-input) {
   html[data-theme="glass"] .cg-lang-menu { background-color: rgba(255, 255, 255, 0.95); }
   html[data-theme="glass"] .cg-top,
   html[data-theme="glass"] .cg-side { background: rgba(250, 252, 255, 0.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="glass"] .cg-nav:active,
+  html[data-theme="glass"] .cg-btn-secondary:active,
+  html[data-theme="glass"] .cg-btn-danger:active,
+  html[data-theme="glass"] .cg-btn-primary:active,
+  html[data-theme="glass"] .cg-tool:active,
+  html[data-theme="glass"] .cg-lang-btn:active { transform: none; }
 }

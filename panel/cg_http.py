@@ -125,8 +125,9 @@ def asset_url(rel: str) -> str:
 
 # Panel skin (Settings): applied before first paint so the page never flashes the default look.
 # The only inline script on the page; the CSP below allows exactly this text by its hash.
-_THEME_JS = ("try{var t=localStorage.getItem('clashgate_theme');if(t==='christmas'||t==='dark'||t==='glass')"
-             "document.documentElement.dataset.theme=t}catch(e){}")
+_THEME_JS = ("try{var t=localStorage.getItem('clashgate_theme');if(!t){var n=new Date();"
+             "if(n.getMonth()===11&&n.getDate()>=22&&n.getDate()<=28)t='christmas'}"
+             "if(t==='christmas'||t==='dark'||t==='glass')document.documentElement.dataset.theme=t}catch(e){}")
 _THEME_JS_SHA = base64.b64encode(hashlib.sha256(_THEME_JS.encode()).digest()).decode()
 # Scripts only from this panel (the bundles) plus the skin snippet; no eval, no other origins.
 # Styles allow inline (Vue :style bindings, the small <style> in the page head).
