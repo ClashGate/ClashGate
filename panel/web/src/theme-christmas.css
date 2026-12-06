@@ -266,3 +266,22 @@ html[data-theme="christmas"] .cg-top::after {
 }
 html[data-theme="christmas"] .cg-spinner:not(.is-light) { color: var(--cgx-green); }
 html[data-theme="christmas"] .cg-progress::after { background: linear-gradient(90deg, transparent, var(--cgx-green) 45%, transparent); }
+html[data-theme="christmas"] .cg-about-hero {
+  background: radial-gradient(520px 260px at 88% -20%, rgba(26, 127, 71, 0.08), transparent 65%), #fff;
+}
+html[data-theme="christmas"] .cg-about-pill.is-main {
+  background: var(--cgx-green-soft);
+  border-color: rgba(26, 127, 71, 0.24);
+  color: var(--cgx-green);
+}
+html[data-theme="christmas"] .cg-timeline-item.is-current .cg-timeline-dot {
+  background: var(--cgx-green);
+  border-color: var(--cgx-green);
+  box-shadow: 0 0 0 3px rgba(26, 127, 71, 0.16);
+}
+html[data-theme="christmas"] .cg-about-back:hover,
+html[data-theme="christmas"] .cg-about-pill.is-link:hover,
+html[data-theme="christmas"] .cg-credit:hover {
+  border-color: rgba(26, 127, 71, 0.38);
+  color: var(--cgx-green);
+}

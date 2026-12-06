@@ -516,8 +516,8 @@ open_firewall() { # 本机启用了 ufw 或 firewalld 时自动放行所需端�
     ports+=("$CONTROLLER_PORT/tcp")
   fi
   while IFS=$'\t' read -r _ p _; do [[ -n $p ]] && ports+=("$p/tcp" "$p/udp"); done < "$STATE"
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    local st; st=$(ufw status 2>/dev/null || true)
+  if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
+    local st; st=$(LC_ALL=C ufw status 2>/dev/null || true)
     for p in "${ports[@]}"; do
       grep -qE "^${p}[[:space:]]+ALLOW" <<<"$st" && continue   # 用户自己早已放行的规则
       ufw allow "$p" >/dev/null 2>&1 || true

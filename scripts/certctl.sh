@@ -48,8 +48,14 @@ err() {
 }
 
 [[ -r $ENV_FILE ]] || { err "缺少配置文件 $ENV_FILE"; exit 1; }
-# shellcheck disable=SC1090
-. "$ENV_FILE"
+while IFS='=' read -r _k _v; do
+  _v=${_v%\"}; _v=${_v#\"}
+  case "$_k" in
+    DOMAIN|TLS|CERT_MODE|CF_TOKEN|EMAIL|REPO_NAME|CLASHGATE_LANG|CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP)
+      printf -v "$_k" '%s' "$_v" ;;
+  esac
+done < "$ENV_FILE"
+unset _k _v
 [[ -n "${DOMAIN:-}" ]] || { err "未设置 DOMAIN"; exit 1; }
 if [[ ${REPO_NAME:-ClashGate} == ClashGateBeat ]]; then
   TLS=${TLS:-staging}
@@ -96,7 +102,11 @@ deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化 / 无效返回 
   local crt=$1 key=$2
   valid_pair "$crt" "$key" || return 1
   install -d -m 750 -o root -g mihomo "$DEST"
-  if cmp -s "$crt" "$DEST/fullchain.pem" && cmp -s "$key" "$DEST/privkey.pem"; then return 1; fi
+  if [[ -f $DEST/fullchain.pem && -f $DEST/privkey.pem ]] && cmp -s "$crt" "$DEST/fullchain.pem" && cmp -s "$key" "$DEST/privkey.pem"; then
+    chown root:mihomo "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
+    chmod 640 "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
+    return 1
+  fi
   install -m 640 -o root -g mihomo "$crt" "$DEST/fullchain.pem.new"
   install -m 640 -o root -g mihomo "$key" "$DEST/privkey.pem.new"
   mv -f "$DEST/privkey.pem.new" "$DEST/privkey.pem"

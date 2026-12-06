@@ -4,137 +4,16 @@ import CgSpinner from '../CgSpinner.vue'
 import { usePanel } from '../composables/usePanel.js'
 
 const {
-  boot,
-  pageMode,
-  isXmas,
   state,
-  normalizeCluster,
-  showPendingDiff,
-  showVersionPanel,
-  showTrafficDetail,
-  showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
-  cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
-  cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
-  showPasswordModal,
-  passwordForm,
-  openPasswordModal,
-  closePasswordModal,
-  submitChangePassword,
-  confirmDialog,
-  openConfirmDialog,
-  closeConfirmDialog,
-  cancelConfirmDialog,
-  acceptConfirmDialog,
-  confirmDiscardPending,
-  formatPendingItem,
-  topbarVersionText,
-  pageTitle,
-  coreUpdate,
-  panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
-  upgradeInProgress,
-  panelHasUpdate,
-  coreHasUpdate,
-  versionLabel,
-  updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
-  converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
-  activeTab,
-  scrollActiveNavIntoView,
   busyKey,
   clusterBusy,
   leaveBlocked,
-  copiedKey,
-  langOpen,
-  langMenuStyle,
-  toast,
-  toastTimer,
-  toggleLangMenu,
-  pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
-  converterInput,
-  converterOutput,
-  converterError,
-  certModeForm,
-  certRegenLock,
-  certModeValue,
-  certModeLabel,
-  certDomainDisplay,
-  certIssuerDisplay,
-  certExpiresDisplay,
-  certDaysValue,
-  certIsTemp,
-  certBaselineMode,
-  certModeDirty,
-  certRegenDisabled,
-  submitCertMode,
-  trafficDisplay,
-  trafficDetail,
-  updateCoreDirect,
-  toggleVersionPanel,
-  checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
-  copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
   nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
   nodeNameOverLimit,
   nodeNameHint,
   saveNodeName,
   clusterForm,
   clusterTouched,
-  clusterUrlError,
   clusterUrlErr,
   clusterPwErr,
   submitAddCluster,
@@ -144,55 +23,6 @@ const {
   leaveCluster,
   dismissPending,
   retryClusterMember,
-  loadFileInto,
-  fillCurrentInboundsToConverter,
-  convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
-  createRoutingForm,
-  importRoutingForm,
-  routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
-  createRoutingGroup,
-  importRoutingGroup,
-  confirmDeleteRouting,
-  renameRouting,
-  renameDialog,
-  closeRenameDialog,
-  acceptRenameDialog,
-  routingPanelOpen,
-  routingRuleDraft,
-  routingProvForm,
-  isLocalRoutingGroup,
-  toggleRoutingPanel,
-  saveLocalRoutingRules,
-  addRoutingProvider,
-  deleteRoutingProvider,
-  routingDragIdx,
-  routingDragOver,
-  onRoutingDragStart,
-  onRoutingDrop,
-  tabLockedMsg,
-  selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
 } = usePanel()
 </script>
 
@@ -289,7 +119,7 @@ const {
                   </form>
                   <div class="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-3 space-y-1">
                     <div class="text-xs font-semibold text-slate-700">{{ t('本机面板地址') }}</div>
-                    <div v-if="state.cluster.self_url" class="text-xs text-slate-600 font-mono cg-wrap" dir="ltr">{{ state.cluster.self_url }}</div>
+                    <div v-if="state.cluster.self_url" class="text-xs text-slate-600 font-mono cg-wrap text-start" dir="ltr">{{ state.cluster.self_url }}</div>
                     <div v-else class="text-xs text-amber-700">{{ t('本机没有可用的面板地址（域名或服务器 IP），其他面板无法连回本机') }}</div>
                     <p class="text-xs text-slate-500 leading-relaxed">{{ t('对方会通过这个地址连回本机，并校验 HTTPS 证书。') }}</p>
                   </div>
@@ -302,7 +132,7 @@ const {
                     <div class="min-w-0">
                       <div class="flex items-center gap-2.5" data-cg-title-row>
                         <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员') }}</h2>
-                        <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-sky-50 text-sky-700 border border-sky-200/70 tabular-nums">{{ state.cluster.members.length }}</span>
+                        <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 tabular-nums">{{ state.cluster.members.length }}</span>
                       </div>
                       <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('集群里每两台面板之间都有一条双向的 VLESS 后量子加密连接。') }}</p>
                     </div>
@@ -319,8 +149,8 @@ const {
                     class="cg-empty py-6 px-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 text-center text-xs text-slate-500"
                   >{{ t('本机还没有加入集群') }}</div>
                   <div v-else class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
-                    <div v-for="m in state.cluster.members" :key="m.id" class="p-4 flex items-center justify-between gap-3">
-                      <div class="space-y-1 min-w-0 flex-1">
+                    <div v-for="m in state.cluster.members" :key="m.id" class="p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}</span>
                           <span
@@ -331,9 +161,9 @@ const {
                             v-else-if="m.missing && m.missing.length"
                             class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"
                           >{{ t('互联不完整') }}</span>
-                          <span v-else class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-sky-50 text-sky-700 border border-sky-200/70">{{ t('双向互联') }}</span>
+                          <span v-else class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70">{{ t('双向互联') }}</span>
                         </div>
-                        <div class="text-xs text-slate-500 font-mono cg-wrap" dir="ltr">{{ m.url }}</div>
+                        <div class="text-xs text-slate-500 font-mono cg-wrap text-start" dir="ltr">{{ m.url }}</div>
                         <p v-if="m.ok === false && m.error" class="text-xs text-amber-700 cg-wrap">{{ m.error }}</p>
                         <p v-else-if="m.missing && m.missing.length" class="text-xs text-amber-700 cg-wrap">
                           {{ t('还没和「{names}」互联，点「重试」再试一次', { names: m.missing.join(listSep) }) }}
@@ -355,13 +185,13 @@ const {
                         ><CgSpinner v-if="clusterBusy === `cl-rm-${m.id}`" :size="13" inherit />{{ clusterBusy === `cl-rm-${m.id}` ? t('移除中…') : t('移除') }}</button>
                       </div>
                     </div>
-                    <div v-for="p in state.cluster.pending" :key="'p-' + p.id" class="p-4 flex items-center justify-between gap-3">
-                      <div class="space-y-1 min-w-0 flex-1">
+                    <div v-for="p in state.cluster.pending" :key="'p-' + p.id" class="p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ p.name }}</span>
                           <span class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 border border-slate-200">{{ t('等待互联') }}</span>
                         </div>
-                        <div class="text-xs text-slate-500 font-mono cg-wrap" dir="ltr">{{ p.url }}</div>
+                        <div class="text-xs text-slate-500 font-mono cg-wrap text-start" dir="ltr">{{ p.url }}</div>
                         <p v-if="p.error" class="text-xs text-amber-700 cg-wrap">{{ p.error }}</p>
                       </div>
                       <div class="flex items-center gap-2 shrink-0">

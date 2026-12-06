@@ -261,10 +261,15 @@ def _masque_worker():
 
 def start_masque_registrar(force: bool = False):
     _ensure_bound()
-    if force:
-        try:
-            os.remove(MASQUE_JSON)
-        except OSError:
-            pass
-    threading.Thread(target=_masque_worker, name="masque-reg", daemon=True).start()
+
+    def _run():
+        if force:
+            with _MASQUE_LOCK:
+                try:
+                    os.remove(MASQUE_JSON)
+                except OSError:
+                    pass
+        _masque_worker()
+
+    threading.Thread(target=_run, name="masque-reg", daemon=True).start()
 

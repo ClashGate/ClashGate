@@ -1,194 +1,19 @@
 <script setup>
 import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
+import CgSpinner from '../CgSpinner.vue'
 import { usePanel } from '../composables/usePanel.js'
 
 const {
-  boot,
-  pageMode,
-  isXmas,
-  state,
-  normalizeCluster,
-  showPendingDiff,
-  showVersionPanel,
-  showTrafficDetail,
-  showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
-  cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
-  cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
-  showPasswordModal,
-  passwordForm,
-  openPasswordModal,
-  closePasswordModal,
-  submitChangePassword,
-  confirmDialog,
-  openConfirmDialog,
-  closeConfirmDialog,
-  cancelConfirmDialog,
-  acceptConfirmDialog,
-  confirmDiscardPending,
-  formatPendingItem,
-  topbarVersionText,
-  pageTitle,
-  coreUpdate,
-  panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
-  upgradeInProgress,
-  panelHasUpdate,
-  coreHasUpdate,
-  versionLabel,
-  updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
   converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
-  activeTab,
-  scrollActiveNavIntoView,
   busyKey,
   copiedKey,
-  langOpen,
-  langMenuStyle,
-  toast,
-  toastTimer,
-  toggleLangMenu,
-  pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
   converterInput,
   converterOutput,
   converterError,
-  certModeForm,
-  certRegenLock,
-  certModeValue,
-  certModeLabel,
-  certDomainDisplay,
-  certIssuerDisplay,
-  certExpiresDisplay,
-  certDaysValue,
-  certIsTemp,
-  certBaselineMode,
-  certModeDirty,
-  certRegenDisabled,
-  submitCertMode,
-  trafficDisplay,
-  trafficDetail,
-  updateCoreDirect,
-  toggleVersionPanel,
-  checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
   copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
-  nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
-  nodeNameOverLimit,
-  nodeNameHint,
-  saveNodeName,
-  clusterForm,
-  clusterTouched,
-  clusterUrlError,
-  clusterUrlErr,
-  clusterPwErr,
-  submitAddCluster,
-  removeClusterMember,
-  listSep,
-  syncCluster,
-  leaveCluster,
-  loadFileInto,
   fillCurrentInboundsToConverter,
   convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
-  createRoutingForm,
-  importRoutingForm,
-  routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
-  createRoutingGroup,
-  importRoutingGroup,
-  confirmDeleteRouting,
-  renameRouting,
-  renameDialog,
-  closeRenameDialog,
-  acceptRenameDialog,
-  routingPanelOpen,
-  routingRuleDraft,
-  routingProvForm,
-  isLocalRoutingGroup,
-  toggleRoutingPanel,
-  saveLocalRoutingRules,
-  addRoutingProvider,
-  deleteRoutingProvider,
-  routingDragIdx,
-  routingDragOver,
-  onRoutingDragStart,
-  onRoutingDrop,
-  tabLockedMsg,
-  selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
 } = usePanel()
 </script>
 
@@ -249,7 +74,7 @@ const {
                       @click="convertConfigFormat('readable')"
                       class="cg-btn-primary cg-btn-sm"
                     >
-                      {{ t('转换为易读配置') }}
+                      <CgSpinner v-if="busyKey === 'convert-readable'" :size="13" light />{{ t('转换为易读配置') }}
                     </button>
                     <button
                       type="button"
@@ -257,16 +82,17 @@ const {
                       @click="convertConfigFormat('single')"
                       class="cg-btn-sm cg-btn-secondary"
                     >
-                      {{ t('转换为单行配置') }}
+                      <CgSpinner v-if="busyKey === 'convert-single'" :size="13" />{{ t('转换为单行配置') }}
                     </button>
                   </div>
                 </div>
                 <textarea
                   id="converter-input"
                   v-model="converterInput"
+                  dir="ltr"
                   rows="14"
                   :placeholder="converterPlaceholder"
-                  class="cg-input w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fc] font-mono text-xs text-slate-900 leading-relaxed focus:bg-white"
+                  class="cg-input w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fc] font-mono text-xs text-slate-900 leading-relaxed focus:bg-white text-left"
                 ></textarea>
               </div>
 
@@ -286,9 +112,10 @@ const {
                   id="converter-output"
                   v-model="converterOutput"
                   readonly
+                  dir="ltr"
                   rows="14"
                   :placeholder="t('点击「转换为易读配置」后在此显示多行 YAML 结果…')"
-                  class="w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fc] font-mono text-xs text-slate-800 leading-relaxed focus:outline-none"
+                  class="w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fc] font-mono text-xs text-slate-800 leading-relaxed focus:outline-none text-left"
                 ></textarea>
               </div>
             </div>

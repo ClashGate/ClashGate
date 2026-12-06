@@ -30,6 +30,7 @@ html[data-theme="dark"] {
   --color-amber-300: oklch(31.8% 0.070 91.605);
   --color-amber-400: oklch(82.8% 0.189 84.429);
   --color-amber-500: oklch(76.9% 0.188 70.080);
+  --color-amber-600: oklch(66.6% 0.179 58.318);
   --color-amber-700: oklch(60.6% 0.163 48.998);
   --color-amber-800: oklch(67.9% 0.137 46.201);
   --color-amber-900: oklch(73.2% 0.112 45.904);
@@ -498,6 +499,12 @@ html[data-theme="dark"] .cg-app h2 {
 html[data-theme="dark"] .cg-app button.bg-white.border {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.088);
 }
+html[data-theme="dark"] .cg-qr-box {
+  background-color: #15191e;
+}
 html[data-theme="dark"] body {
   background: #0f1318;
+}
+html[data-theme="dark"] .cg-qr-box {
+  background-color: #ffffff;
 }

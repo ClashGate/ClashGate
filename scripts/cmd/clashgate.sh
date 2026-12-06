@@ -620,7 +620,7 @@ do_cert() {
   fi
 
   STEP=0; TOTAL=6
-  CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF")
+  CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
   cert_backup || die "无法备份当前配置，没有做任何修改"
   # 1. 新证书：申请失败就把一切恢复原样
   if [[ ${CERT_MODE:-port} == manual ]]; then
@@ -656,13 +656,12 @@ do_cert() {
   write_panel_cfg
   builtin printf '[]\n' > "$CS_ETC/inbounds.json"; chmod 600 "$CS_ETC/inbounds.json"
   : > "$FRAG_EXTRA"
-  gen_nodes
-  if ! ( render_server ); then
+  if ! ( gen_nodes && render_server ); then
     cert_restore
     systemctl restart mihomo || true
     die "新配置未通过校验（mihomo -t），已恢复原来的域名、证书和节点"
   fi
-  STEP=$((STEP + 1))   # render_server ran in a subshell
+  STEP=$((STEP + 2))   # gen_nodes and render_server ran in a subshell
   # 证书方式变了：手动证书不续期，其余方式由 clashgate-cert.timer 每天检查续期
   if [[ ${CERT_MODE:-port} == manual && $old_mode != manual ]]; then
     systemctl disable --now clashgate-cert.timer >/dev/null 2>&1 || true
@@ -842,7 +841,7 @@ do_uninstall() {
       rm -rf "$acme_bak"
     fi
   fi
-  if id mihomo >/dev/null 2>&1; then userdel -f mihomo 2>/dev/null || true; fi
+  if [[ ${CS_IN_REINSTALL:-0} != 1 ]] && id mihomo >/dev/null 2>&1; then userdel -f mihomo 2>/dev/null || true; fi
   echo "已卸载：Mihomo、管理面板、证书（含 acme.sh）、配置和客户端文件。"
 }
 
@@ -852,17 +851,17 @@ while (($#)); do
     install|update|uninstall|info|status|sub|restart|log|menu|reset-password|reset-sub|lang|cert) ACTION=$1 ;;
     help) usage; exit 0 ;;
     # 以下为开发/测试用隐藏参数，不写入用户文档
-    -d|--domain) DOMAIN=${2:?缺少域名}; MODE=auto-cert; MODE_SET=1; shift ;;
+    -d|--domain) DOMAIN=${2:?缺少域名}; DOMAIN_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
     --cert-mode)
       case ${2:-} in port|dns|manual) CERT_MODE=$2; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;; *) die "未知证书方式：${2:-}（可选 port|dns|manual）" ;; esac
       shift ;;
     --manual-cert) CERT_MODE=manual; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;;
-    --cf-token) CF_TOKEN=${2:?缺少 Cloudflare API Token}; CERT_MODE=dns; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
-    --panel-port) PANEL_PORT=${2:?缺少面板端口}; shift ;;
-    --controller-port) CONTROLLER_PORT=${2:?缺少控制端口}; shift ;;
-    --staging|--tls-staging) TLS=staging ;;
-    --production|--tls-production) TLS=production ;;
-    --tls-internal) TLS=internal ;;
+    --cf-token) CF_TOKEN=${2:?缺少 Cloudflare API Token}; CF_TOKEN_SET=1; CERT_MODE=dns; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
+    --panel-port) PANEL_PORT=${2:?缺少面板端口}; PANEL_PORT_SET=1; shift ;;
+    --controller-port) CONTROLLER_PORT=${2:?缺少控制端口}; CONTROLLER_PORT_SET=1; shift ;;
+    --staging|--tls-staging) TLS=staging; TLS_SET=1 ;;
+    --production|--tls-production) TLS=production; TLS_SET=1 ;;
+    --tls-internal) TLS=internal; TLS_SET=1 ;;
     -h|--help) usage; exit 0 ;;
     *)
       # one positional argument: the language for `lang`, the new domain for `cert`

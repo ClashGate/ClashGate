@@ -190,44 +190,20 @@ export function usePanel() {
   const subUrlEl = ref(null)
   const cfTokenEl = ref(null)
 
-  function revealZbUrl() {
-    if (!state.zb_url) return
-    zbUrlRevealed.value = true
+  function revealField(flagRef, elRef, hasValue = true) {
+    if (!hasValue) return
+    flagRef.value = true
     nextTick(() => {
-      if (zbUrlEl.value && typeof zbUrlEl.value.focus === 'function') {
-        zbUrlEl.value.focus()
+      if (elRef.value && typeof elRef.value.focus === 'function') {
+        elRef.value.focus()
       }
     })
   }
 
-  function revealZbSecret() {
-    if (!state.mihomo_secret) return
-    zbSecretRevealed.value = true
-    nextTick(() => {
-      if (zbSecretEl.value && typeof zbSecretEl.value.focus === 'function') {
-        zbSecretEl.value.focus()
-      }
-    })
-  }
-
-  function revealSubUrl() {
-    if (!state.sub_url) return
-    subUrlRevealed.value = true
-    nextTick(() => {
-      if (subUrlEl.value && typeof subUrlEl.value.focus === 'function') {
-        subUrlEl.value.focus()
-      }
-    })
-  }
-
-  function revealCfToken() {
-    cfTokenRevealed.value = true
-    nextTick(() => {
-      if (cfTokenEl.value && typeof cfTokenEl.value.focus === 'function') {
-        cfTokenEl.value.focus()
-      }
-    })
-  }
+  const revealZbUrl = () => revealField(zbUrlRevealed, zbUrlEl, !!state.zb_url)
+  const revealZbSecret = () => revealField(zbSecretRevealed, zbSecretEl, !!state.mihomo_secret)
+  const revealSubUrl = () => revealField(subUrlRevealed, subUrlEl, !!state.sub_url)
+  const revealCfToken = () => revealField(cfTokenRevealed, cfTokenEl, true)
 
   function maskAllSensitive() {
     zbUrlRevealed.value = false
@@ -259,8 +235,8 @@ export function usePanel() {
     if (!ev || ev.key !== 'Escape') return
     if (langOpen.value) langOpen.value = false
     else if (confirmDialog.show) closeConfirmDialog()
-    else if (renameDialog.show) closeRenameDialog()
-    else if (showPasswordModal.value) closePasswordModal()
+    else if (routing.renameDialog.show) routing.closeRenameDialog()
+    else if (settings.showPasswordModal.value) settings.closePasswordModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }
 
@@ -569,9 +545,13 @@ export function usePanel() {
   }
 
   let statePollTimer = null
+  let statePollInFlight = false
+  let stateGen = 0
 
   async function refreshServerStateSilent() {
-    if (pageMode.value !== 'dashboard' || busyKey.value) return
+    if (pageMode.value !== 'dashboard' || busyKey.value || statePollInFlight || document.hidden) return
+    statePollInFlight = true
+    const genAtStart = stateGen
     try {
       const res = await fetch('/api/state', {
         headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
@@ -585,51 +565,19 @@ export function usePanel() {
       }
       if (res.ok) {
         const data = await res.json()
-        if (data) {
-          if (data.mihomo_version) state.mihomo_version = data.mihomo_version
-          if (data.pending_reload_count !== undefined) {
-            state.pending_reload_count = Number(data.pending_reload_count || 0)
-            if (state.pending_reload_count === 0) showPendingDiff.value = false
-          }
-          if (Array.isArray(data.pending_reload_items)) {
-            state.pending_reload_items = data.pending_reload_items
-          }
-          // Node status (running / pending) changes when a config is applied elsewhere.
-          if (Array.isArray(data.inbounds)) state.inbounds = data.inbounds
-          if (data.status) {
-            Object.assign(state.status, data.status)
-            if (data.status.mihomo_version) state.mihomo_version = data.status.mihomo_version
-            noteTrafficSample()
-          }
-          if (data.certs_present !== undefined) state.certs_present = data.certs_present
-          if (data.mode !== undefined) state.mode = data.mode
-          if (data.cert_mode !== undefined) state.cert_mode = data.cert_mode
-          if (data.domain !== undefined) state.domain = data.domain
-          if (data.cert_issuer !== undefined) state.cert_issuer = data.cert_issuer
-          if (data.cert_expires !== undefined) state.cert_expires = data.cert_expires
-          if (data.cert_days !== undefined) state.cert_days = data.cert_days
-          if (data.cert_hours !== undefined) state.cert_hours = data.cert_hours
-          if (data.custom_server_enabled !== undefined) state.custom_server_enabled = !!data.custom_server_enabled
-          if (data.auto_update !== undefined) state.auto_update = !!data.auto_update
-          if (data.update_channel !== undefined) state.update_channel = data.update_channel === 'test' ? 'test' : 'stable'
-          if (data.update_channel_label !== undefined) state.update_channel_label = data.update_channel_label || state.update_channel_label
-          if (data.masque) {
-            state.masque = {
-              status: data.masque.status || state.masque.status,
-              name: data.masque.name || state.masque.name,
-              endpoint: data.masque.endpoint || '',
-              yaml: data.masque.yaml || '',
-              error: data.masque.error || '',
-            }
-          }
-          if (data.update_check) applyUpdateCheck(data.update_check)
+        if (data && !busyKey.value && genAtStart === stateGen) {
+          applyServerState(data, { silent: true })
         }
       }
-    } catch {}
+    } catch {
+    } finally {
+      statePollInFlight = false
+    }
   }
 
-  function applyServerState(newState) {
+  function applyServerState(newState, opts = {}) {
     if (!newState) return
+    stateGen += 1
     if (newState.version) state.version = newState.version
     if (newState.mihomo_version) state.mihomo_version = newState.mihomo_version
     if (newState.csrf) state.csrf = newState.csrf
@@ -652,12 +600,17 @@ export function usePanel() {
     if (newState.controller_listening !== undefined) state.controller_listening = newState.controller_listening
     if (newState.certs_present !== undefined) state.certs_present = newState.certs_present
     if (newState.mode !== undefined) state.mode = newState.mode
-    if (newState.cert_mode !== undefined) state.cert_mode = newState.cert_mode
+    if (newState.cert_mode !== undefined) {
+      if (newState.cert_mode !== state.cert_mode && certs.certModeForm.mode === (state.cert_mode || 'port')) {
+        certs.certModeForm.mode = newState.cert_mode || 'port'
+      }
+      state.cert_mode = newState.cert_mode
+    }
     if (newState.domain !== undefined) state.domain = newState.domain
     if (newState.cf_token !== undefined) {
       if (newState.cf_token !== state.cf_token) cfTokenRevealed.value = false
       state.cf_token = newState.cf_token
-      if (newState.cf_token) certModeForm.cf_token = newState.cf_token
+      if (newState.cf_token) certs.certModeForm.cf_token = newState.cf_token
     }
     if (newState.cert_failure !== undefined) state.cert_failure = newState.cert_failure || null
     if (newState.cert_issuer !== undefined) state.cert_issuer = newState.cert_issuer
@@ -681,10 +634,10 @@ export function usePanel() {
         error: newState.masque.error || '',
       }
     }
-    if (newState.update_check) applyUpdateCheck(newState.update_check)
+    if (newState.update_check) updates.applyUpdateCheck(newState.update_check)
     if (newState.custom_config_raw !== undefined) {
       state.custom_config_raw = newState.custom_config_raw
-      customConfigText.value = newState.custom_config_raw
+      if (!opts.silent) customConfigText.value = newState.custom_config_raw
     }
     if (newState.pending_reload_count !== undefined) {
       state.pending_reload_count = Number(newState.pending_reload_count || 0)
@@ -706,8 +659,8 @@ export function usePanel() {
     if (newState.cluster && typeof newState.cluster === 'object') {
       state.cluster = normalizeCluster(newState.cluster)
       // Keep what the user is typing; follow the server only while the field is untouched.
-      if (nodeNameInput.value === nodeNameSaved.value) nodeNameInput.value = state.cluster.node_name
-      nodeNameSaved.value = state.cluster.node_name
+      if (cluster.nodeNameInput.value === cluster.nodeNameSaved.value) cluster.nodeNameInput.value = state.cluster.node_name
+      cluster.nodeNameSaved.value = state.cluster.node_name
     }
   }
 
@@ -735,7 +688,7 @@ export function usePanel() {
         if (data.sub_url) state.sub_url = data.sub_url
       }
       if (!opts.silentToast) showToast(data.msg || (data.ok ? t('操作成功') : t('操作失败')), !!data.ok, data.detail)
-      if (url === '/action/upgrade-self' && data.ok) await reloadPanelAfterUpgrade(versionBefore)
+      if (url === '/action/upgrade-self' && data.ok) await updates.reloadPanelAfterUpgrade(versionBefore)
       return data
     } catch (err) {
       if (timer) clearTimeout(timer)
@@ -760,7 +713,7 @@ export function usePanel() {
         }
       } catch {}
       if (url === '/action/upgrade-self') {
-        await reloadPanelAfterUpgrade(versionBefore)
+        await updates.reloadPanelAfterUpgrade(versionBefore)
         return null
       }
       showToast(formatFetchError(err), false)
@@ -866,6 +819,22 @@ export function usePanel() {
     } catch {}
   }
 
+  function handlePopstate() {
+    const next = tabFromPath()
+    const locked = tabLockedMsg(next)
+    if (locked) {
+      activeTab.value = 'inbounds'
+      try { window.history.replaceState({ tab: 'inbounds' }, '', '/') } catch {}
+      showToast(locked, false)
+      return
+    }
+    activeTab.value = next
+  }
+
+  function closeLangMenu() {
+    if (langOpen.value) langOpen.value = false
+  }
+
   onMounted(() => {
     if (boot.flash_msg) {
       showToast(boot.flash_msg, boot.flash_ok !== false)
@@ -876,23 +845,15 @@ export function usePanel() {
       try { window.history.replaceState({ tab: 'inbounds' }, '', '/') } catch {}
       showToast(lockedMsg, false)
     }
-    window.addEventListener('popstate', () => {
-      const next = tabFromPath()
-      const locked = tabLockedMsg(next)
-      if (locked) {
-        activeTab.value = 'inbounds'
-        try { window.history.replaceState({ tab: 'inbounds' }, '', '/') } catch {}
-        showToast(locked, false)
-        return
-      }
-      activeTab.value = next
-    })
-    resumeUpgradeIfRunning()
+    window.addEventListener('popstate', handlePopstate)
+    updates.resumeUpgradeIfRunning()
     if (pageMode.value === 'dashboard') {
-      resumeCertTaskIfRunning()
-      resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') autoCheckCluster() })
+      certs.resumeCertTaskIfRunning()
+      cluster.resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') cluster.autoCheckCluster() })
     }
     window.addEventListener('blur', maskAllSensitive)
+    window.addEventListener('resize', closeLangMenu)
+    window.addEventListener('scroll', closeLangMenu, true)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('pointerdown', handleDocumentPointerDown)
     document.addEventListener('keydown', handleKeydown)
@@ -912,7 +873,11 @@ export function usePanel() {
 
   onUnmounted(() => {
     if (statePollTimer) clearInterval(statePollTimer)
+    if (toastTimer) clearTimeout(toastTimer)
+    window.removeEventListener('popstate', handlePopstate)
     window.removeEventListener('blur', maskAllSensitive)
+    window.removeEventListener('resize', closeLangMenu)
+    window.removeEventListener('scroll', closeLangMenu, true)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     document.removeEventListener('pointerdown', handleDocumentPointerDown)
     document.removeEventListener('keydown', handleKeydown)
@@ -920,154 +885,28 @@ export function usePanel() {
 
   // Page-specific state and actions live in their own modules and share the state above.
   const shared = { activeTab, applyServerState, busyKey, customConfigText, maskAllSensitive, openConfirmDialog, postAction, selectTab, showToast, showVersionPanel, state }
-  const {
-    certModeForm,
-    certRegenLock,
-    certModeValue,
-    certModeLabel,
-    certDomainDisplay,
-    certIssuerDisplay,
-    certExpiresDisplay,
-    certDaysValue,
-    certIsTemp,
-    certAlert,
-    certBaselineMode,
-    certModeDirty,
-    certRegenDisabled,
-    certTokenOnly,
-    certFailureTime,
-    certTaskElapsed,
-    resumeCertTaskIfRunning,
-    confirmCertRenew,
-    submitCertMode,
-  } = useCerts(shared)
-  const {
-    createRoutingForm,
-    importRoutingForm,
-    routingGroups,
-    routingNameTaken,
-    createRoutingGroup,
-    importRoutingGroup,
-    confirmDeleteRouting,
-    renameRouting,
-    renameDialog,
-    closeRenameDialog,
-    acceptRenameDialog,
-    routingPanelOpen,
-    routingRuleDraft,
-    routingProvForm,
-    isLocalRoutingGroup,
-    toggleRoutingPanel,
-    saveLocalRoutingRules,
-    addRoutingProvider,
-    deleteRoutingProvider,
-    routingDragIdx,
-    routingDragOver,
-    onRoutingDragStart,
-    onRoutingDrop,
-    moveRoutingGroup,
-  } = useRouting(shared)
-  const {
-    nodeNameInput,
-    nodeNameSaved,
-    nodeNameLength,
-    nodeNameOverLimit,
-    nodeNameHint,
-    saveNodeName,
-    clusterForm,
-    clusterTouched,
-    clusterUrlErr,
-    clusterPwErr,
-    submitAddCluster,
-    removeClusterMember,
-    listSep,
-    syncCluster,
-    leaveCluster,
-    clusterTask,
-    clusterBusy,
-    leaveBlocked,
-    resumeClusterTaskIfRunning,
-    dismissPending,
-    retryClusterMember,
-    autoCheckCluster,
-  } = useCluster(shared)
+  const certs = useCerts(shared)
+  const routing = useRouting(shared)
+  const cluster = useCluster(shared)
   // 1.43: opening the cluster page runs 检查 once (quietly): another panel may have added this one
-  watch(activeTab, (tab) => { if (tab === 'cluster' && pageMode.value === 'dashboard') autoCheckCluster() })
-  const {
-    converterInput,
-    converterOutput,
-    converterError,
-    loadFileInto,
-    fillCurrentInboundsToConverter,
-    convertConfigFormat,
-  } = useConverter(shared)
-  const {
-    saveCustomConfig,
-    submitCustomConfig,
-    resetTemplateConfig,
-  } = useCustomConfig(shared)
-  const {
-    providerForm,
-    proxiesRaw,
-    submitAddProvider,
-    deleteProvider,
-    submitAddProxies,
-    deleteProxy,
-    masqueNodeName,
-    masqueYamlNamed,
-    addMasqueOutbound,
-    retryMasque,
-  } = useOutbounds(shared)
-  const {
-    ADV_FIELDS,
-    PROTOCOLS,
-    DEFAULT_NAMES,
-    PROTOCOL_MAP,
-    inboundForm,
-    currentProtocol,
-    currentDefaultName,
-    PROTOCOL_HAS_OPTION,
-    sniEditable,
-    pendingAddReqId,
-    submitAddInbound,
-    resetInboundPassword,
-    deleteInbound,
-  } = useInbounds(shared)
-  const {
-    coreUpdate,
-    panelUpdate,
-    cgVersionTuple,
-    cgVersionNewer,
-    cgShowUpdate,
-    cgSlotAfterUpgrade,
-    upgradeInProgress,
-    panelHasUpdate,
-    coreHasUpdate,
-    versionLabel,
-    updateHint,
-    applyUpdateCheck,
-    mergeUpdateSlot,
-    confirmUpdateCore,
-    updateCoreDirect,
-    toggleVersionPanel,
-    checkUpdateAndPrompt,
-    resumeUpgradeIfRunning,
-    reloadPanelAfterUpgrade,
-  } = useUpdates(shared)
-  const {
-    showPasswordModal,
-    passwordForm,
-    openPasswordModal,
-    closePasswordModal,
-    submitChangePassword,
-    toggleCustomServer,
-    applyCustomServer,
-    toggleAutoUpdate,
-    setUpdateChannel,
-    applyUpdateChannel,
-  } = useSettings(shared)
+  watch(activeTab, (tab) => { if (tab === 'cluster' && pageMode.value === 'dashboard') cluster.autoCheckCluster() })
+  const converter = useConverter(shared)
+  const customConfig = useCustomConfig(shared)
+  const outbounds = useOutbounds(shared)
+  const inbounds = useInbounds(shared)
+  const updates = useUpdates(shared)
+  const settings = useSettings(shared)
 
   return (_panel = {
+    ...certs,
+    ...routing,
+    ...cluster,
+    ...converter,
+    ...customConfig,
+    ...outbounds,
+    ...inbounds,
+    ...updates,
+    ...settings,
     boot,
     pageMode,
     isXmas,
@@ -1093,11 +932,6 @@ export function usePanel() {
     handleDocumentPointerDown,
     handleKeydown,
     handleVisibilityChange,
-    showPasswordModal,
-    passwordForm,
-    openPasswordModal,
-    closePasswordModal,
-    submitChangePassword,
     confirmDialog,
     openConfirmDialog,
     closeConfirmDialog,
@@ -1107,19 +941,6 @@ export function usePanel() {
     formatPendingItem,
     topbarVersionText,
     pageTitle,
-    coreUpdate,
-    panelUpdate,
-    cgVersionTuple,
-    cgVersionNewer,
-    cgShowUpdate,
-    cgSlotAfterUpgrade,
-    upgradeInProgress,
-    panelHasUpdate,
-    coreHasUpdate,
-    versionLabel,
-    updateHint,
-    applyUpdateCheck,
-    mergeUpdateSlot,
     converterPlaceholder,
     VALID_TABS,
     TAB_PATHS,
@@ -1136,38 +957,7 @@ export function usePanel() {
     toggleLangMenu,
     pickLang,
     showToast,
-    ADV_FIELDS,
-    PROTOCOLS,
-    DEFAULT_NAMES,
-    PROTOCOL_MAP,
-    inboundForm,
-    currentProtocol,
-    currentDefaultName,
-    PROTOCOL_HAS_OPTION,
-    sniEditable,
-    providerForm,
-    proxiesRaw,
     customConfigText,
-    converterInput,
-    converterOutput,
-    converterError,
-    certModeForm,
-    certRegenLock,
-    certTaskElapsed,
-    certModeValue,
-    certModeLabel,
-    certDomainDisplay,
-    certIssuerDisplay,
-    certExpiresDisplay,
-    certDaysValue,
-    certIsTemp,
-    certAlert,
-    certBaselineMode,
-    certModeDirty,
-    certRegenDisabled,
-    certTokenOnly,
-    certFailureTime,
-    submitCertMode,
     trafficDisplay,
     trafficDetail,
     trafficUp,
@@ -1178,13 +968,8 @@ export function usePanel() {
     uptimeText,
     liveNodeCount,
     togglePendingDiff,
-    updateCoreDirect,
-    confirmUpdateCore,
-    confirmCertRenew,
     toggleToastDetail,
     closeToast,
-    toggleVersionPanel,
-    checkUpdateAndPrompt,
     statePollTimer,
     refreshServerStateSilent,
     applyServerState,
@@ -1192,91 +977,21 @@ export function usePanel() {
     postAction,
     applyConfig,
     copyRaw,
-    pendingAddReqId,
-    submitAddInbound,
-    resetInboundPassword,
-    deleteInbound,
     resetSubUrl,
     resetZbSecret,
-    submitAddProvider,
-    deleteProvider,
-    submitAddProxies,
-    deleteProxy,
     CG_NODE_NAME_MAX,
     CG_NODE_NAME_BAD,
     CG_RESERVED_PROXY_NAMES,
     nodeNameError,
-    nodeNameInput,
-    nodeNameSaved,
-    nodeNameLength,
-    nodeNameOverLimit,
-    nodeNameHint,
-    saveNodeName,
-    clusterForm,
-    clusterTouched,
     clusterUrlError,
-    clusterUrlErr,
-    clusterPwErr,
-    submitAddCluster,
-    removeClusterMember,
-    listSep,
-    syncCluster,
-    leaveCluster,
-    clusterTask,
-    clusterBusy,
-    leaveBlocked,
-    dismissPending,
-    retryClusterMember,
-    autoCheckCluster,
-    loadFileInto,
-    fillCurrentInboundsToConverter,
-    convertConfigFormat,
     CG_CERT_PATH,
     CG_KEY_PATH,
     isCertPathValue,
     fixCertPaths,
-    saveCustomConfig,
-    submitCustomConfig,
-    resetTemplateConfig,
-    resumeUpgradeIfRunning,
-    reloadPanelAfterUpgrade,
-    createRoutingForm,
-    importRoutingForm,
-    routingGroups,
     CLASSICAL_RULE_TYPES,
-    routingNameTaken,
     validateClassicalRulesPaste,
     validateHttpUrl,
-    createRoutingGroup,
-    importRoutingGroup,
-    confirmDeleteRouting,
-    renameRouting,
-    renameDialog,
-    closeRenameDialog,
-    acceptRenameDialog,
-    routingPanelOpen,
-    routingRuleDraft,
-    routingProvForm,
-    isLocalRoutingGroup,
-    toggleRoutingPanel,
-    saveLocalRoutingRules,
-    addRoutingProvider,
-    deleteRoutingProvider,
-    routingDragIdx,
-    routingDragOver,
-    onRoutingDragStart,
-    onRoutingDrop,
-    moveRoutingGroup,
     tabLockedMsg,
     selectTab,
-    toggleCustomServer,
-    applyCustomServer,
-    toggleAutoUpdate,
-    setUpdateChannel,
-    applyUpdateChannel,
-    masqueNodeName,
-    masqueYamlNamed,
-    addMasqueOutbound,
-    retryMasque,
   })
 }

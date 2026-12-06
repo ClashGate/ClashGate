@@ -17,6 +17,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+try:
+    import grp
+except ImportError:  # pragma: no cover (non-POSIX)
+    grp = None
 
 from routing_mgr import RoutingManager, parse_yaml_document_factory
 
@@ -389,20 +393,30 @@ def live_nodes_and_inbounds() -> tuple:
     return read_nodes(), load_inbounds()
 
 
+_CTRL_PORT_PATS = (
+    r'^\s*external-controller-tls\s*:\s*["\']?(?:\[[^\]]+\]|[^"\':\s]+):(\d+)',
+    r'^\s*external-controller\s*:\s*["\']?(?:\[[^\]]+\]|[^"\':\s]+):(\d+)',
+)
+
+
+def parse_controller_port_text(txt: str):
+    """Extract controller port (IPv4/IPv6/hostname) from YAML text, or None."""
+    for pat in _CTRL_PORT_PATS:
+        m = re.search(pat, txt or "", re.M)
+        if m:
+            p = int(m.group(1))
+            if 1 <= p <= 65535:
+                return p
+    return None
+
+
 def get_controller_port(env: dict = None) -> int:
     if is_custom_config_mode():
         try:
             with open(CUSTOM_CONF) as f:
-                txt = f.read()
-            for pat in (
-                r'^\s*external-controller-tls\s*:\s*["\']?[^"\':\s]+:(\d+)',
-                r'^\s*external-controller\s*:\s*["\']?[^"\':\s]+:(\d+)',
-            ):
-                m = re.search(pat, txt, re.M)
-                if m:
-                    p = int(m.group(1))
-                    if 1 <= p <= 65535:
-                        return p
+                p = parse_controller_port_text(f.read())
+            if p is not None:
+                return p
         except Exception:
             pass
     if env is None:
@@ -415,14 +429,9 @@ def get_controller_port(env: dict = None) -> int:
         pass
     try:
         with open(CONF) as f:
-            txt = f.read()
-        for pat in (
-            r'^\s*external-controller-tls\s*:\s*["\']?[^"\':\s]+:(\d+)',
-            r'^\s*external-controller\s*:\s*["\']?[^"\':\s]+:(\d+)',
-        ):
-            m = re.search(pat, txt, re.M)
-            if m:
-                return int(m.group(1))
+            p = parse_controller_port_text(f.read())
+        if p is not None:
+            return p
     except Exception:
         pass
     return 7896
@@ -466,30 +475,43 @@ def used_ports(env) -> set:
     return ports
 
 
-def port_is_available(port: int) -> bool:
-    """True if a new TCP listener can bind 0.0.0.0:port the way Mihomo does (no SO_REUSEADDR).
+def port_is_available(port: int, protos=("tcp",)) -> bool:
+    """True if a new listener can bind the port on the server's address family (no SO_REUSEADDR).
 
     used_ports() only knows this panel's reserved ports. On a host that also has other
     processes (or TIME_WAIT leftovers), bind() is the check that matches listen errors.
     """
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    except OSError:
-        return False
-    try:
-        s.bind(("0.0.0.0", int(port)))
-        return True
-    except OSError:
-        return False
-    finally:
-        s.close()
+    fam = socket.AF_INET6 if ipv6_only() else socket.AF_INET
+    addr = "::" if fam == socket.AF_INET6 else "0.0.0.0"
+    for proto in protos:
+        stype = socket.SOCK_DGRAM if proto == "udp" else socket.SOCK_STREAM
+        try:
+            s = socket.socket(fam, stype)
+        except OSError:
+            return False
+        try:
+            s.bind((addr, int(port)))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
 
 
-def pick_port(env) -> int:
+def _protos_for_kind(kind: str):
+    if kind in ("hysteria2", "tuic", "shadowquic"):
+        return ("udp",)
+    if kind in ("shadowsocks", "snell", "trusttunnel", "mieru", "socks"):
+        return ("tcp", "udp")
+    return ("tcp",)
+
+
+def pick_port(env, kind: str = "") -> int:
     used = used_ports(env)
+    protos = _protos_for_kind(kind) if kind else ("tcp",)
     for _ in range(1000):
         p = random.randint(20000, 39999)
-        if p not in used and port_is_available(p):
+        if p not in used and port_is_available(p, protos):
             return p
     raise RuntimeError("没有可用的随机端口")
 
@@ -563,12 +585,13 @@ def zashboard_url(env: dict) -> str:
     host = env.get("DOMAIN", "").removeprefix("*.") or env.get("SERVER_IP", "")
     if not host:
         return ""
+    url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     cport = get_controller_port(env)
     secret = get_mihomo_secret(env)
     if not secret:
-        return f"https://{host}:{cport}/ui/"
+        return f"https://{url_host}:{cport}/ui/"
     qs = f"hostname={quote(host, safe='')}&port={cport}&secret={quote(secret, safe='')}&https=true"
-    return f"https://{host}:{cport}/ui/#/setup?{qs}"
+    return f"https://{url_host}:{cport}/ui/#/setup?{qs}"
 
 
 def write_env_var(key: str, val: str):
@@ -1081,7 +1104,7 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
                 finally:
                     probe.close()
     else:
-        port = pick_port(env)
+        port = pick_port(env, kind)
     existing_names = {n["name"] for n in read_nodes()} | {i["name"] for i in load_inbounds()}
     name = form.get("name", "").strip()
     default_base = DEFAULT_NODE_NAMES.get(kind, kind)
@@ -1191,8 +1214,8 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
             raise ValueError(f"Snell V6 需要 Mihomo 内核 v{SNELL_V6_MIN_CORE} 或更高版本，请先到「设置」页点「更新内核」")
         # Snell v6 (Mihomo v1.19.34+): PSK-derived traffic shaping replaces simple-obfs,
         # so no obfs-opts; mode omitted = "default" on both sides.
-        psk = adv("psk", lambda v: bool(re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,128}", v)),
-                  "PSK 无效（8-128 位字母、数字或 base64 字符）") or new_snell_psk()
+        psk = adv("psk", lambda v: bool(re.fullmatch(r"[A-Za-z0-9._~+/=-]{12,128}", v)),
+                  "PSK 无效（12-128 位字母、数字或 base64 字符）") or new_snell_psk()
         listener = {**base, "type": "snell", "psk": psk, "version": SNELL_VERSION, "udp": True}
         client = {"name": label, "type": "snell", "server": ip, "port": port,
                   "psk": psk, "version": SNELL_VERSION, "udp": True}
@@ -1333,43 +1356,50 @@ def rotate_inbound_credentials(inb: dict) -> dict:
         uid = str(uuidlib.uuid4())
         priv, pub = reality_keypair()
         sid = secrets.token_hex(4)
-        dec, enc = vless_x25519_keypair()
         u_name = "user"
         if isinstance(lst.get("users"), list) and lst["users"] and isinstance(lst["users"][0], dict):
             u_name = str(lst["users"][0].get("username") or "user")
         lst["users"] = [{"username": u_name, "uuid": uid, "flow": "xtls-rprx-vision"}]
-        lst["decryption"] = dec
+        if lst.get("decryption"):
+            dec, enc = vless_x25519_keypair()
+            lst["decryption"] = dec
+            cli["encryption"] = enc
         rcfg = lst.setdefault("reality-config", {})
         rcfg["private-key"] = priv
         rcfg["short-id"] = [sid]
         cli["uuid"] = uid
-        cli["encryption"] = enc
         ropts = cli.setdefault("reality-opts", {})
         ropts["public-key"] = pub
         ropts["short-id"] = sid
     elif kind in ("vless-enc", "vless-xhttp"):
         uid = str(uuidlib.uuid4())
-        dec, enc = vless_mlkem768_keypair()
         if isinstance(lst.get("users"), list) and lst["users"] and isinstance(lst["users"][0], dict):
             lst["users"][0]["uuid"] = uid
         else:
             lst["users"] = [{"username": "user", "uuid": uid,
                              **({"flow": "xtls-rprx-vision"} if kind == "vless-enc" else {})}]
-        lst["decryption"] = dec
+        if kind == "vless-enc" or lst.get("decryption"):
+            dec, enc = vless_mlkem768_keypair()
+            lst["decryption"] = dec
+            cli["encryption"] = enc
         cli["uuid"] = uid
-        cli["encryption"] = enc
     elif kind == "vless":
         uid = str(uuidlib.uuid4())
-        dec, enc = vless_x25519_keypair()
         if isinstance(lst.get("users"), list) and lst["users"] and isinstance(lst["users"][0], dict):
             lst["users"][0]["uuid"] = uid
         else:
             lst["users"] = [{"username": "user", "uuid": uid}]
-        lst["decryption"] = dec
+        if lst.get("decryption"):
+            dec, enc = vless_x25519_keypair()
+            lst["decryption"] = dec
+            cli["encryption"] = enc
         cli["uuid"] = uid
-        cli["encryption"] = enc
     elif kind == "shadowsocks":
-        pw = secrets.token_urlsafe(16)
+        cipher = str(lst.get("cipher") or "")
+        if cipher.startswith("2022-"):
+            pw = base64.b64encode(secrets.token_bytes(_ss2022_key_len(cipher))).decode()
+        else:
+            pw = secrets.token_urlsafe(16)
         lst["password"] = pw
         cli["password"] = pw
     elif kind == "hysteria2":
@@ -1624,15 +1654,28 @@ def atomic_write(path: str, data: str, mode=0o640):
     d = os.path.dirname(path)
     os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
-    with os.fdopen(fd, "w") as f:
-        f.write(data)
-    os.chmod(tmp, mode)
     try:
-        st = os.stat(path)
-        os.chown(tmp, st.st_uid, st.st_gid)
-    except (FileNotFoundError, PermissionError):
-        pass
-    os.replace(tmp, path)
+        with os.fdopen(fd, "w") as f:
+            f.write(data)
+        os.chmod(tmp, mode)
+        try:
+            st = os.stat(path)
+            os.chown(tmp, st.st_uid, st.st_gid)
+        except FileNotFoundError:
+            if (mode & 0o040) and grp is not None and hasattr(os, "chown"):
+                try:
+                    os.chown(tmp, 0, grp.getgrnam("mihomo").gr_gid)
+                except (KeyError, PermissionError, OSError):
+                    pass
+        except (PermissionError, AttributeError, OSError):
+            pass
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _load_sessions_file() -> dict:
@@ -2103,7 +2146,7 @@ def validate_config(path=CONF, bin_path: str = ""):
                     continue
                 src_p = os.path.join(CS_ROOT, entry)
                 dst_p = os.path.join(d, entry)
-                if (entry in ("ruleset", "zerotier", "tailscale")
+                if (entry in ("ruleset", "routing", "zerotier", "tailscale")
                         or entry.endswith((".mmdb", ".metadb", ".dat", ".yaml", ".yml", ".mrs"))):
                     if not os.path.exists(dst_p):
                         try:
@@ -2832,10 +2875,11 @@ def apply_custom_config(raw_yaml: str):
 def new_default_reality_node(env: dict) -> dict:
     """A fresh install-style VlessReality node on a random free-looking port."""
     reserved = {80, 443, int(env.get("PANEL_PORT", "0") or 0), get_controller_port(env)}
+    reserved |= cluster_reserved_ports()
     port = 28443
     for _ in range(1000):
         cand = random.randint(20000, 39999)
-        if cand not in reserved:
+        if cand not in reserved and port_is_available(cand):
             port = cand
             break
     priv, pub = reality_keypair()
@@ -2979,8 +3023,13 @@ def reset_to_template_config():
     """Restore server config to clean default template and generate a default VlessReality node."""
     env = read_env()
     old_specs = collect_ufw_specs(read_nodes(), load_inbounds())
-    files = (CUSTOM_CONF, CUSTOM_SAVED, CONF, ENV_FILE, NODES_TSV, INBOUNDS, PROXIES_JSON, PROVIDERS_JSON,
-             FRAG_REALITY, FRAG_EXTRA, FRAG_PROXIES, FRAG_PROVIDERS, FRAG_CONTROLLER)
+    files = [CUSTOM_CONF, CUSTOM_SAVED, CONF, ENV_FILE, NODES_TSV, INBOUNDS, PROXIES_JSON, PROVIDERS_JSON,
+             FRAG_REALITY, FRAG_EXTRA, FRAG_PROXIES, FRAG_PROVIDERS, FRAG_CONTROLLER,
+             ROUTING_JSON, FRAG_RULE_PROVIDERS, FRAG_PROXY_GROUPS, FRAG_RULES]
+    if os.path.isdir(ROUTING_DIR):
+        for fn in os.listdir(ROUTING_DIR):
+            if fn.endswith((".yaml", ".yml")):
+                files.append(os.path.join(ROUTING_DIR, fn))
     backup = _snapshot_files(files)
     try:
         if os.path.exists(CUSTOM_CONF):
@@ -3071,6 +3120,7 @@ def render_subscription(env: dict, live: bool = True) -> str:
 
 
 _STATUS_CACHE = {}
+_STATUS_CACHE_LOCK = threading.Lock()
 
 
 def _cached_by_file(kind: str, path: str, compute):
@@ -3081,12 +3131,14 @@ def _cached_by_file(kind: str, path: str, compute):
         key = (path, st.st_mtime_ns, st.st_size)
     except OSError:
         return compute()
-    hit = _STATUS_CACHE.get(kind)
+    with _STATUS_CACHE_LOCK:
+        hit = _STATUS_CACHE.get(kind)
     if hit and hit[0] == key:
         return hit[1]
     val = compute()
     if val:
-        _STATUS_CACHE[kind] = (key, val)
+        with _STATUS_CACHE_LOCK:
+            _STATUS_CACHE[kind] = (key, val)
     return val
 
 

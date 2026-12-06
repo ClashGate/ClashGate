@@ -195,11 +195,17 @@ def _make_qr_matrix(text: str) -> list:
     return grid
 
 
+_QR_CACHE = {}
+_QR_CACHE_LOCK = __import__("threading").Lock()
+
+
 def qr_png_data_url(text: str, scale: int = 4, border: int = 2) -> str:
     """Render a QR code PNG data URL for sub_url using stdlib only."""
     if not text:
         return ""
-    cached = _QR_CACHE.get(text)
+    cache_key = (text, scale, border)
+    with _QR_CACHE_LOCK:
+        cached = _QR_CACHE.get(cache_key)
     if cached:
         return cached
     try:
@@ -226,9 +232,10 @@ def qr_png_data_url(text: str, scale: int = 4, border: int = 2) -> str:
         ihdr = struct.pack(">IIBBBBB", dim, dim, 8, 0, 0, 0, 0)
         png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(raw, 9)) + _chunk(b"IEND", b"")
         res = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-        if len(_QR_CACHE) > 16:
-            _QR_CACHE.clear()
-        _QR_CACHE[text] = res
+        with _QR_CACHE_LOCK:
+            if len(_QR_CACHE) > 16:
+                _QR_CACHE.clear()
+            _QR_CACHE[cache_key] = res
         return res
     except Exception as e:
         sys.stderr.write(f"qr_png_data_url warning: {e}\n")

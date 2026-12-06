@@ -1435,3 +1435,7 @@ textarea.cg-input:focus {
   visibility: hidden;
   pointer-events: none;
 }
+
+.cg-qr-box {
+  background-color: #ffffff;
+}

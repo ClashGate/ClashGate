@@ -227,6 +227,10 @@ export function useInbounds(p) {
   )
 
   let pendingAddReqId = ''
+  watch(
+    () => [inboundForm.kind, inboundForm.name, inboundForm.port],
+    () => { pendingAddReqId = '' }
+  )
 
   async function submitAddInbound() {
     if (busyKey.value) return

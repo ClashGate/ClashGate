@@ -2,6 +2,7 @@
 import sys
 import argparse
 import base64
+import calendar
 import hashlib
 import hmac
 import html
@@ -178,7 +179,7 @@ def parse_cert(info: str) -> dict:
     m = re.search(r"notAfter=(.+)", info)
     if m:
         try:
-            exp = time.mktime(time.strptime(m.group(1).strip(), "%b %d %H:%M:%S %Y %Z"))
+            exp = calendar.timegm(time.strptime(m.group(1).strip(), "%b %d %H:%M:%S %Y %Z"))
             out["expires"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(exp))
             out["days"] = int((exp - time.time()) // 86400)
             out["hours"] = max(0, int((exp - time.time()) // 3600))
@@ -223,7 +224,8 @@ class Panel(BaseHTTPRequestHandler):
     trusted: dict = {}
 
     def _is_trusted(self, bucket: str, now: float) -> bool:
-        return now - self.trusted.get(bucket, 0) < SESSION_TTL
+        with _SESSION_LOCK:
+            return now - self.trusted.get(bucket, 0) < SESSION_TTL
 
     def _trust(self, bucket: str, now: float):
         with _SESSION_LOCK:
@@ -969,7 +971,8 @@ class Panel(BaseHTTPRequestHandler):
                 pass
         user, pw = form.get("username", ""), form.get("password", "")
         if hmac.compare_digest(user, self.cfg["username"]) and verify_password(pw, self.cfg["password_hash"]):
-            self.fails.pop(ip, None)
+            with _SESSION_LOCK:
+                self.fails.pop(ip, None)
             self._trust(ip, now)
             tok = secrets.token_urlsafe(32)
             sess = {"csrf": secrets.token_urlsafe(24), "exp": now + SESSION_TTL}
@@ -1293,6 +1296,8 @@ class Panel(BaseHTTPRequestHandler):
                 return self._run_cluster_job(job)
             finally:
                 _CLUSTER_BATCH.cancellable = False
+                if cancellable:
+                    _CLUSTER_CANCEL.clear()
                 if locked:
                     _CLUSTER_OP_LOCK.release()
 
@@ -1576,7 +1581,7 @@ class Panel(BaseHTTPRequestHandler):
                 env_draft["MIHOMO_SECRET"] = new_secret
                 atomic_write(FRAG_CONTROLLER, render_controller_fragment(env_draft), 0o640)
                 if custom_backup is not None:
-                    updated_c = re.sub(r'^(\s*secret\s*:\s*).*$', f'\\1"{new_secret}"', custom_backup, flags=re.M)
+                    updated_c = re.sub(r'^(secret\s*:\s*).*$', f'\\1"{new_secret}"', custom_backup, flags=re.M)
                     atomic_write(CUSTOM_CONF, updated_c, 0o640)
             cur_nodes = read_nodes()
             cur_inbs = load_inbounds()
@@ -1764,8 +1769,7 @@ class Panel(BaseHTTPRequestHandler):
             with LOCK:
                 if rc != 0:
                     write_env_var("CERT_MODE", prev_mode or "port")
-                    if prev_mode == "dns" and prev_token:
-                        write_env_var("CF_TOKEN", prev_token)
+                    write_env_var("CF_TOKEN", prev_token if prev_mode == "dns" else "")
                     return False, cert_failure_message(out, mode), raw_detail(out)
                 if prev_mode == "manual":
                     enable_cert_renew_timer()
@@ -2168,6 +2172,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.respond_mutation(s, "请粘贴至少一条分流规则（如 - DOMAIN-SUFFIX,example.com）", False)
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 entry = get_routing().add_group(name=name, rules_raw=rules_raw, yaml_raw=yaml_raw)
                 record_pending_reload(
@@ -2189,6 +2195,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.respond_mutation(s, "请填写外部规则集 URL", False)
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 entry = get_routing().import_group(name=name, url=url)
                 record_pending_reload(
@@ -2205,6 +2213,8 @@ class Panel(BaseHTTPRequestHandler):
         gid = (form.get("id") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 name = get_routing().delete_group(gid)
                 if not name:
@@ -2224,6 +2234,8 @@ class Panel(BaseHTTPRequestHandler):
         new_name = (form.get("name") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 old_name, new_name = get_routing().rename_group(gid, new_name)
                 if old_name != new_name:
@@ -2264,6 +2276,8 @@ class Panel(BaseHTTPRequestHandler):
         raw = (form.get("order") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 if raw.startswith("["):
                     order = json.loads(raw)
                 else:

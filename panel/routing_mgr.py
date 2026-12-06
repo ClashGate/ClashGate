@@ -1,4 +1,4 @@
-"""ClashGate 1.50 server-side routing (服务端分流).
+"""ClashGate 1.51 server-side routing (服务端分流).
 
 Groups live as separate YAML files under /etc/clashgate/routing/, indexed by
 routing.json. Assemble merges them into rule-providers / proxy-groups / rules
@@ -74,7 +74,7 @@ def parse_classical_rules_raw(rules_raw: str, group_name: str) -> list:
                 f"不支持的规则类型「{parts[0]}」。请使用 DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR 等经典规则"
             )
         # Already has no-resolve + target
-        if parts[-1] == "no-resolve" and len(parts) >= 3:
+        if parts[-1] == "no-resolve" and len(parts) >= 4:
             target = parts[-2].strip('"')
             if target != group_name:
                 parts[-2] = group_name

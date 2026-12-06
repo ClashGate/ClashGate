@@ -5,168 +5,15 @@ import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
 
 const {
-  boot,
-  pageMode,
-  isXmas,
   state,
-  normalizeCluster,
-  showPendingDiff,
-  showVersionPanel,
-  showTrafficDetail,
-  showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
-  cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
-  cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
-  showPasswordModal,
-  passwordForm,
-  openPasswordModal,
-  closePasswordModal,
-  submitChangePassword,
-  confirmDialog,
-  openConfirmDialog,
-  closeConfirmDialog,
-  cancelConfirmDialog,
-  acceptConfirmDialog,
-  confirmDiscardPending,
-  formatPendingItem,
-  topbarVersionText,
-  pageTitle,
-  coreUpdate,
-  panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
-  upgradeInProgress,
-  panelHasUpdate,
-  coreHasUpdate,
-  versionLabel,
-  updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
-  converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
-  activeTab,
-  scrollActiveNavIntoView,
   busyKey,
-  copiedKey,
-  langOpen,
-  langMenuStyle,
-  toast,
-  toastTimer,
-  toggleLangMenu,
-  pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
-  converterInput,
-  converterOutput,
-  converterError,
-  certModeForm,
-  certRegenLock,
-  certModeValue,
-  certModeLabel,
-  certDomainDisplay,
-  certIssuerDisplay,
-  certExpiresDisplay,
-  certDaysValue,
-  certIsTemp,
-  certBaselineMode,
-  certModeDirty,
-  certRegenDisabled,
-  submitCertMode,
-  trafficDisplay,
-  trafficDetail,
-  updateCoreDirect,
-  toggleVersionPanel,
-  checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
-  copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
-  nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
-  nodeNameOverLimit,
-  nodeNameHint,
-  saveNodeName,
-  clusterForm,
-  clusterTouched,
-  clusterUrlError,
-  clusterUrlErr,
-  clusterPwErr,
-  submitAddCluster,
-  removeClusterMember,
-  listSep,
-  syncCluster,
-  leaveCluster,
-  loadFileInto,
-  fillCurrentInboundsToConverter,
-  convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
   createRoutingForm,
   importRoutingForm,
   routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
   createRoutingGroup,
   importRoutingGroup,
   confirmDeleteRouting,
   renameRouting,
-  renameDialog,
-  closeRenameDialog,
-  acceptRenameDialog,
   routingPanelOpen,
   routingRuleDraft,
   routingProvForm,
@@ -180,17 +27,6 @@ const {
   onRoutingDragStart,
   onRoutingDrop,
   moveRoutingGroup,
-  tabLockedMsg,
-  selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
 } = usePanel()
 </script>
 
@@ -293,8 +129,9 @@ const {
                   <p class="text-xs text-slate-500">{{ t('每行一条经典规则，例如 - DOMAIN-SUFFIX,example.com。保存后写入本地规则文件，由主配置引入。') }}</p>
                   <textarea
                     v-model="routingRuleDraft[g.id]"
+                    dir="ltr"
                     rows="6"
-                    class="cg-input w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                    class="cg-input w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-left"
                     :placeholder="'- DOMAIN-SUFFIX,example.com\n- DOMAIN-KEYWORD,openai'"
                   ></textarea>
                   <div class="flex justify-end">
@@ -338,7 +175,7 @@ const {
               <div>
                 <div class="flex items-center gap-2">
                   <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold border border-slate-200 px-1.5">URL</span>
-                  <h3 class="text-sm font-bold text-slate-900">{{ t('引入外部分流') }}</h3>
+                  <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('引入外部分流') }}</h2>
                 </div>
                 <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('只填名称和规则集 URL。会写入 rule-providers、proxy-groups，并在 rules 里加 RULE-SET（不下载远程内容）。') }}</p>
               </div>
@@ -364,7 +201,7 @@ const {
               <div>
                 <div class="flex items-center gap-2">
                   <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold border border-slate-200 px-1.5">{{ t('本地') }}</span>
-                  <h3 class="text-sm font-bold text-slate-900">{{ t('新建分流组') }}</h3>
+                  <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('新建分流组') }}</h2>
                 </div>
                 <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('粘贴 DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR 等经典规则，保存为本地规则文件并由主配置引入。') }}</p>
               </div>
@@ -374,8 +211,9 @@ const {
               <label class="block text-xs font-medium text-slate-500 flex-1">{{ t('规则（每行一条）') }}
                 <textarea
                   v-model="createRoutingForm.rules_raw"
+                  dir="ltr"
                   rows="5"
-                  class="cg-input mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono min-h-[7.5rem]"
+                  class="cg-input mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono min-h-[7.5rem] text-left"
                   :placeholder="'- DOMAIN-SUFFIX,example.com\n- DOMAIN-KEYWORD,openai\n- IP-CIDR,1.1.1.1/32'"
                 ></textarea>
               </label>

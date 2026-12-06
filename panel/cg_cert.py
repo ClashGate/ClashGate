@@ -110,16 +110,10 @@ def rewrite_cert_paths_in_yaml(raw_yaml: str, env: dict = None) -> tuple:
 def sync_env_from_custom_config(raw_yaml: str):
     """Sync CONTROLLER_PORT and MIHOMO_SECRET from a custom server config if present."""
     P = _panel()
-    for pat in (
-        r'^\s*external-controller-tls\s*:\s*["\']?[^"\':\s]+:(\d+)["\']?',
-        r'^\s*external-controller\s*:\s*["\']?[^"\':\s]+:(\d+)["\']?',
-    ):
-        m_port = re.search(pat, raw_yaml, re.M)
-        if m_port:
-            p = int(m_port.group(1))
-            if 1 <= p <= 65535:
-                P.write_env_var("CONTROLLER_PORT", str(p))
-                break
+    from cg_config import parse_controller_port_text
+    p = parse_controller_port_text(raw_yaml)
+    if p is not None:
+        P.write_env_var("CONTROLLER_PORT", str(p))
     sec = P.extract_yaml_secret(raw_yaml)
     if sec:
         P.write_env_var("MIHOMO_SECRET", sec)
@@ -301,25 +295,39 @@ def install_manual_cert(cert_dir: str, crt: str, key: str) -> bool:
 
     def put(path, data):
         tmp = path + ".new"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        fix_mode(tmp)
-        os.replace(tmp, path)
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            fix_mode(tmp)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def fix_mode(path):
         os.chmod(path, 0o640)
         if gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             os.chown(path, 0, gid)
 
+    key_written = False
     try:
         if changed:
             put(dest_k, new_k)   # key first, like certctl deploy
+            key_written = True
             put(dest_c, new_c)
         else:
             fix_mode(dest_k)
             fix_mode(dest_c)
     except OSError as e:
+        if key_written and old_k is not None:
+            try:
+                put(dest_k, old_k)
+            except OSError:
+                pass
         raise ManualCertError("写入证书失败：{}".format(e.strerror or e))
     if not _mihomo_can_read(dest_k):
         if changed and old_c is not None and old_k is not None:

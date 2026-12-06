@@ -72,7 +72,7 @@ auto_discover_manual_cert() {
   if [[ ! -s $dir/privkey.pem ]]; then
     for f in "$dir"/privkey.* "$dir"/key.pem "$dir"/*.key "$dir"/*.pem; do
       [[ -s $f && $f != "$dir/fullchain.pem" ]] || continue
-      if grep -qE 'BEGIN (EC |RSA |PRIVATE )?KEY' "$f" 2>/dev/null; then
+      if grep -qE 'BEGIN (EC |RSA |ENCRYPTED )?PRIVATE KEY' "$f" 2>/dev/null; then
         cp -f "$f" "$dir/privkey.pem"; break
       fi
     done
@@ -81,26 +81,12 @@ auto_discover_manual_cert() {
 
 check_manual_cert_files() {
   local dir=$CONF_DIR/certs crt=$CONF_DIR/certs/fullchain.pem key=$CONF_DIR/certs/privkey.pem
-  local base_dom=${DOMAIN#\*.} a b
   auto_discover_manual_cert
   if [[ ! -s $crt || ! -s $key ]]; then
     printf '未找到有效的证书文件，请将证书放入 %s：\n  - 证书链：%s\n  - 私钥：  %s\n' "$dir" "$crt" "$key" >&2
     return 1
   fi
-  if ! openssl x509 -noout -checkend 0 -in "$crt" >/dev/null 2>&1; then
-    printf '证书无效或已过期：%s\n' "$crt" >&2
-    return 1
-  fi
-  if [[ -n $base_dom ]] && ! openssl x509 -noout -checkhost "$base_dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
-    printf '证书不包含域名 %s（请检查证书与所填域名是否一致）：%s\n' "$base_dom" "$crt" >&2
-    return 1
-  fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
-  b=$(openssl pkey -in "$key" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
-  if [[ -z $a || $a != "$b" ]]; then
-    printf '证书与私钥不匹配：%s 与 %s\n' "$crt" "$key" >&2
-    return 1
-  fi
+  cert_pair_ok "$crt" "$key" "$DOMAIN" || return 1
   chown root:mihomo "$crt" "$key" 2>/dev/null || true
   chmod 640 "$crt" "$key"
   if id mihomo >/dev/null 2>&1; then
@@ -115,7 +101,7 @@ cert_pair_ok() { # cert_pair_ok <证书> <私钥> <域名>：未过期、包含�
     printf '证书无效或已过期：%s\n' "$crt" >&2
     return 1
   fi
-  if ! openssl x509 -noout -checkhost "$dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
+  if [[ -n $dom ]] && ! openssl x509 -noout -checkhost "$dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
     printf '证书不包含域名 %s（请检查证书与所填域名是否一致）：%s\n' "$dom" "$crt" >&2
     return 1
   fi

@@ -5,88 +5,10 @@ import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
 
 const {
-  boot,
-  pageMode,
-  isXmas,
   state,
-  normalizeCluster,
-  showPendingDiff,
-  showVersionPanel,
-  showTrafficDetail,
-  showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
   cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
   cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
-  showPasswordModal,
-  passwordForm,
-  openPasswordModal,
-  closePasswordModal,
-  submitChangePassword,
-  confirmDialog,
-  openConfirmDialog,
-  closeConfirmDialog,
-  cancelConfirmDialog,
-  acceptConfirmDialog,
-  confirmDiscardPending,
-  formatPendingItem,
-  topbarVersionText,
-  pageTitle,
-  coreUpdate,
-  panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
-  upgradeInProgress,
-  panelHasUpdate,
-  coreHasUpdate,
-  versionLabel,
-  updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
-  converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
-  activeTab,
-  scrollActiveNavIntoView,
   busyKey,
-  copiedKey,
-  langOpen,
-  langMenuStyle,
-  toast,
-  toastTimer,
-  toggleLangMenu,
-  pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
-  converterInput,
-  converterOutput,
-  converterError,
   certModeForm,
   certRegenLock,
   certTaskElapsed,
@@ -97,102 +19,10 @@ const {
   certExpiresDisplay,
   certDaysValue,
   certIsTemp,
-  certBaselineMode,
-  certModeDirty,
   certRegenDisabled,
   certTokenOnly,
   certFailureTime,
   submitCertMode,
-  trafficDisplay,
-  trafficDetail,
-  updateCoreDirect,
-  toggleVersionPanel,
-  checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
-  copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
-  nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
-  nodeNameOverLimit,
-  nodeNameHint,
-  saveNodeName,
-  clusterForm,
-  clusterTouched,
-  clusterUrlError,
-  clusterUrlErr,
-  clusterPwErr,
-  submitAddCluster,
-  removeClusterMember,
-  listSep,
-  syncCluster,
-  leaveCluster,
-  loadFileInto,
-  fillCurrentInboundsToConverter,
-  convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
-  createRoutingForm,
-  importRoutingForm,
-  routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
-  createRoutingGroup,
-  importRoutingGroup,
-  confirmDeleteRouting,
-  renameRouting,
-  renameDialog,
-  closeRenameDialog,
-  acceptRenameDialog,
-  routingPanelOpen,
-  routingRuleDraft,
-  routingProvForm,
-  isLocalRoutingGroup,
-  toggleRoutingPanel,
-  saveLocalRoutingRules,
-  addRoutingProvider,
-  deleteRoutingProvider,
-  routingDragIdx,
-  routingDragOver,
-  onRoutingDragStart,
-  onRoutingDrop,
-  tabLockedMsg,
-  selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
   confirmCertRenew,
 } = usePanel()
 </script>
@@ -245,7 +75,8 @@ const {
                 @click="confirmCertRenew"
                 class="cg-tool shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border-slate-200 text-slate-800"
               >
-                <CgIcon name="refresh" :size="14" />
+                <CgSpinner v-if="busyKey === '/action/cert'" :size="14" />
+                <CgIcon v-else name="refresh" :size="14" />
                 <span>{{ busyKey === '/action/cert' ? t('正在申请证书…') : t('立即申请 / 续期') }}</span>
                 <span v-if="busyKey === '/action/cert' && certTaskElapsed" class="tabular-nums text-slate-500">{{ certTaskElapsed }}s</span>
               </button>
@@ -371,7 +202,7 @@ const {
                   <label for="cf-token" class="block text-xs font-semibold text-slate-700 mb-1.5">
                     {{ t('Cloudflare API Token') }}
                   </label>
-                  <div id="cf-token-wrap" class="relative">
+                  <div id="cf-token-wrap" dir="ltr" class="relative">
                     <input
                       id="cf-token"
                       ref="cfTokenEl"
@@ -382,13 +213,13 @@ const {
                       spellcheck="false"
                       dir="ltr"
                       :placeholder="t('请输入或粘贴具备 Zone.DNS 编辑权限的 Cloudflare API Token')"
-                      class="cg-input w-full h-10 ps-3.5 pe-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition"
+                      class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition"
                       :class="cfTokenRevealed ? 'text-slate-800' : 'text-slate-600 tracking-widest'"
                     />
                     <button
                       id="cf-token-eye"
                       type="button"
-                      class="absolute inset-y-0 end-0 w-10 flex items-center justify-center rounded-e-xl text-slate-500 hover:text-slate-800 cursor-pointer"
+                      class="absolute inset-y-0 right-0 w-10 flex items-center justify-center rounded-r-xl text-slate-500 hover:text-slate-800 cursor-pointer"
                       :aria-label="cfTokenRevealed ? t('隐藏 Token') : t('显示 Token')"
                       :title="cfTokenRevealed ? t('隐藏 Token') : t('显示 Token')"
                       :aria-pressed="cfTokenRevealed ? 'true' : 'false'"
@@ -413,17 +244,17 @@ const {
                   :disabled="certRegenDisabled"
                   class="cg-btn-primary w-full h-10 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                 >
-                  <CgSpinner v-if="certRegenLock || busyKey === '/action/cert-mode' || busyKey === '/action/cert-token'" :size="14" light />
+                  <CgSpinner v-if="busyKey === '/action/cert-mode' || busyKey === '/action/cert-token'" :size="14" light />
                   {{
                     busyKey === '/action/cert-token'
                       ? t('正在更新 Token…')
                       : certModeForm.mode === 'manual'
-                        ? certRegenLock || busyKey === '/action/cert-mode'
+                        ? busyKey === '/action/cert-mode'
                           ? t('正在校验证书…')
                           : certModeValue === 'manual'
                             ? t('重新校验证书')
                             : t('校验并切换')
-                        : certRegenLock || busyKey === '/action/cert-mode'
+                        : busyKey === '/action/cert-mode'
                           ? t('正在重新生成证书…') + (certTaskElapsed ? ` ${certTaskElapsed}s` : '')
                           : certTokenOnly
                             ? t('更新 Cloudflare API Token')

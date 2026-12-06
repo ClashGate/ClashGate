@@ -4,9 +4,9 @@
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"   # CLASHGATE_LANG=zh|en|ru
 
-# Compared as integer tuples by installed panels (1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.39.
-CS_VERSION=1.50
-CS_SOURCE_SHA=20261127-v1.50
+# Compared as integer tuples by installed panels (1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.52.
+CS_VERSION=1.51
+CS_SOURCE_SHA=20261207-v1.51
 REPO_OWNER=${REPO_OWNER:-ClashGate}
 REPO_NAME=${REPO_NAME:-ClashGate}
 REPO_SLUG=${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}
@@ -213,7 +213,14 @@ load_env() { # persisted install settings; CLI flags given this run win
       VPS_NAME)   [[ -n $VPS_NAME ]]  || VPS_NAME=$v ;;
       SERVER_IP)  [[ -n $SERVER_IP ]] || SERVER_IP=$v ;;
       REPO_OWNER|REPO_NAME|REPO_SLUG|REPO_BRANCH|UPDATE_CHANNEL) printf -v "$k" '%s' "$v" ;;
-      MODE|CERT_MODE|CF_TOKEN|DOMAIN|TLS|EMAIL|PANEL_PORT|CONTROLLER_PORT|MIHOMO_SECRET) printf -v "$k" '%s' "$v" ;;
+      MODE)            [[ ${MODE_SET:-0} == 1 ]]            || MODE=$v ;;
+      CERT_MODE)       [[ ${CERT_MODE_SET:-0} == 1 ]]       || CERT_MODE=$v ;;
+      CF_TOKEN)        [[ ${CF_TOKEN_SET:-0} == 1 ]]        || CF_TOKEN=$v ;;
+      DOMAIN)          [[ ${DOMAIN_SET:-0} == 1 ]]          || DOMAIN=$v ;;
+      TLS)             [[ ${TLS_SET:-0} == 1 ]]             || TLS=$v ;;
+      PANEL_PORT)      [[ ${PANEL_PORT_SET:-0} == 1 ]]      || PANEL_PORT=$v ;;
+      CONTROLLER_PORT) [[ ${CONTROLLER_PORT_SET:-0} == 1 ]] || CONTROLLER_PORT=$v ;;
+      EMAIL|MIHOMO_SECRET) printf -v "$k" '%s' "$v" ;;
     esac
   done < "$ENV_FILE"
   # Legacy Beat installs without UPDATE_CHANNEL keep ClashGateBeat until the panel sets a channel.
@@ -231,8 +238,11 @@ load_env() { # persisted install settings; CLI flags given this run win
 
 save_env() {
   install -d -m 775 "$CS_ROOT"
-  umask 077
-  cat > "$ENV_FILE" <<EOF
+  local tmp
+  tmp=$(mktemp "$ENV_FILE.XXXXXX")
+  (
+    umask 077
+    cat > "$tmp" <<EOF
 MODE="$MODE"
 CERT_MODE="$CERT_MODE"
 VPS_NAME="$VPS_NAME"
@@ -250,14 +260,16 @@ REPO_NAME="${REPO_NAME:-ClashGate}"
 REPO_SLUG="${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 EOF
-  # 开发用（不写入用户文档）：指向本地 pebble 等 ACME 测试服务，定时续期也沿用
-  if [[ -n ${CS_ACME_SERVER:-} ]]; then printf 'CS_ACME_SERVER="%s"\n' "$CS_ACME_SERVER" >> "$ENV_FILE"; fi
-  if [[ -n ${CS_ACME_INSECURE:-} ]]; then printf 'CS_ACME_INSECURE="%s"\n' "$CS_ACME_INSECURE" >> "$ENV_FILE"; fi
-  if [[ -n ${CS_DNS_HOOK:-} ]]; then printf 'CS_DNS_HOOK="%s"\n' "$CS_DNS_HOOK" >> "$ENV_FILE"; fi
-  if [[ -n ${CS_DNSSLEEP:-} ]]; then printf 'CS_DNSSLEEP="%s"\n' "$CS_DNSSLEEP" >> "$ENV_FILE"; fi
-  # 命令行语言（安装时的语言选择 / clashgate lang）；也是面板在浏览器未选过语言时的默认语言
-  if [[ -n ${CS_LANG_SAVED:-} ]]; then printf 'CLASHGATE_LANG="%s"\n' "$CS_LANG_SAVED" >> "$ENV_FILE"; fi
-  chmod 600 "$ENV_FILE"
+    # 开发用（不写入用户文档）：指向本地 pebble 等 ACME 测试服务，定时续期也沿用
+    if [[ -n ${CS_ACME_SERVER:-} ]]; then printf 'CS_ACME_SERVER="%s"\n' "$CS_ACME_SERVER" >> "$tmp"; fi
+    if [[ -n ${CS_ACME_INSECURE:-} ]]; then printf 'CS_ACME_INSECURE="%s"\n' "$CS_ACME_INSECURE" >> "$tmp"; fi
+    if [[ -n ${CS_DNS_HOOK:-} ]]; then printf 'CS_DNS_HOOK="%s"\n' "$CS_DNS_HOOK" >> "$tmp"; fi
+    if [[ -n ${CS_DNSSLEEP:-} ]]; then printf 'CS_DNSSLEEP="%s"\n' "$CS_DNSSLEEP" >> "$tmp"; fi
+    # 命令行语言（安装时的语言选择 / clashgate lang）；也是面板在浏览器未选过语言时的默认语言
+    if [[ -n ${CS_LANG_SAVED:-} ]]; then printf 'CLASHGATE_LANG="%s"\n' "$CS_LANG_SAVED" >> "$tmp"; fi
+  )
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$ENV_FILE"
 }
 
 save_cli_lang() { # $1 = zh|en|ru -> CLASHGATE_LANG in $ENV_FILE (other settings untouched)
@@ -326,20 +338,26 @@ record_update_source() { # persist channel tip id after a successful self-update
     [[ -n $sha ]] && sha="$sha+$(sed -n 's/^CS_VERSION=//p' "$LIB_DIR/scripts/lib/common.sh" | head -n1)"
   fi
   if [[ -z $sha ]]; then
-    sha=$(curl -fsSL --retry 2 -H 'Accept: application/vnd.github+json'       "https://api.github.com/repos/$slug/commits/$branch" 2>/dev/null       | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -n1)
+    sha=$(curl -fsSL --connect-timeout 15 --max-time 30 --retry 2 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$slug/commits/$branch" 2>/dev/null \
+      | jq -r '.sha // empty' 2>/dev/null || true)
   fi
   [[ -n $sha ]] || return 0
-  umask 077
-  cat > "$CS_ROOT/update_source.json" <<EOF
-{"channel":"$channel","repo":"$slug","branch":"$branch","sha":"$sha","version":"$CS_VERSION","updated_at":$(date +%s)}
-EOF
-  chmod 600 "$CS_ROOT/update_source.json" 2>/dev/null || true
+  local tmp; tmp=$(mktemp "$CS_ROOT/update_source.json.XXXXXX")
+  (
+    umask 077
+    jq -n --arg channel "$channel" --arg repo "$slug" --arg branch "$branch" \
+      --arg sha "$sha" --arg version "$CS_VERSION" --argjson updated_at "$(date +%s)" \
+      '{channel:$channel,repo:$repo,branch:$branch,sha:$sha,version:$version,updated_at:$updated_at}' > "$tmp"
+  )
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$CS_ROOT/update_source.json"
 }
 
 fetch_repo() { # 下载公开仓库当前通道分支到目录 $1（直连 GitHub，不用任何代理）
   local branch=${REPO_BRANCH:-main}
   printf '正在从 GitHub (%s @ %s) 下载安装文件……\n' "$REPO_SLUG" "$branch"
-  curl -fsSL --retry 3 "$REPO_TARBALL" | tar -xz -C "$1" --strip-components=1 \
+  curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 "$REPO_TARBALL" | tar -xz -C "$1" --strip-components=1 \
     || { rm -rf "$1"; die "下载失败：$REPO_TARBALL（请确认服务器可以访问 GitHub）"; }
   [[ -f $1/install.sh && -f $1/scripts/cmd/clashgate.sh ]] || { rm -rf "$1"; die "下载的文件不完整"; }
 }
@@ -349,7 +367,9 @@ install_files() { # 把源码树 $CS_HOME 安装到统一目录 /etc/clashgate�
   install -d -m 700 "$CLIENT_DIR"
   local stage=$CS_ROOT/.stage.$$ d
   rm -rf "$stage"; install -d -m 755 "$stage"
-  for d in "${CS_TREE_PARTS[@]}"; do cp -r "$CS_HOME/$d" "$stage/"; done
+  for d in "${CS_TREE_PARTS[@]}"; do
+    cp -r "$CS_HOME/$d" "$stage/" || { rm -rf "$stage"; return 1; }
+  done
   rm -rf "$stage/panel/__pycache__" "$stage/panel/web/node_modules"
   chmod 755 "$stage/install.sh" "$stage/uninstall.sh" "$stage/scripts/cmd/clashgate.sh" "$stage/scripts/certctl.sh" "$stage/panel/panel.py"
   for d in "${CS_TREE_PARTS[@]}"; do

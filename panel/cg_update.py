@@ -784,7 +784,7 @@ _CORE_UPDATE_TASK = {
 }
 
 
-def update_mihomo_core_direct() -> tuple:
+def update_mihomo_core_direct(swap_lock=None) -> tuple:
     """Check GitHub for latest Mihomo release and upgrade binary + restart service if needed.
     Returns (changed: bool, current_ver: str, latest_tag: str, msg: str)."""
     local_ver = get_local_mihomo_version()
@@ -841,22 +841,41 @@ def update_mihomo_core_direct() -> tuple:
             if ran:
                 raise RuntimeError(f"下载的 Mihomo 内核无法运行：{v_out}")
             raise last_err or RuntimeError(f"GitHub 版本 {latest_tag} 中没有适合 {arch} 的 Mihomo 内核文件")
-        # Validate the live config with the NEW binary before swapping it in, so a
-        # failed check leaves the working core untouched.
-        rc, out = validate_config(bin_path=tmp_bin)
-        if rc != 0:
-            raise RuntimeError("配置校验失败（mihomo -t），已保留原内核：" + out[-300:])
-        if os.path.isfile(bin_path):
-            shutil.copy2(bin_path, old_bin)
-        os.replace(tmp_bin, bin_path)
-        if bin_path != "/usr/local/bin/mihomo" and not ROOT:
+        # Validate and swap under LOCK if the background worker deferred locking until after download.
+        def _apply_swap():
+            rc, out = validate_config(bin_path=tmp_bin)
+            if rc != 0:
+                raise RuntimeError("配置校验失败（mihomo -t），已保留原内核：" + out[-300:])
+            if os.path.isfile(bin_path):
+                shutil.copy2(bin_path, old_bin)
+            os.replace(tmp_bin, bin_path)
+            if bin_path != "/usr/local/bin/mihomo" and not ROOT:
+                try:
+                    if os.path.islink("/usr/local/bin/mihomo") or not os.path.exists("/usr/local/bin/mihomo"):
+                        if os.path.lexists("/usr/local/bin/mihomo"):
+                            os.remove("/usr/local/bin/mihomo")
+                        os.symlink(bin_path, "/usr/local/bin/mihomo")
+                except OSError:
+                    pass
+            rc, out = run([SYSTEMCTL, "restart", "mihomo"])
+            if rc != 0:
+                if os.path.isfile(old_bin):
+                    os.replace(old_bin, bin_path)
+                    run([SYSTEMCTL, "restart", "mihomo"])
+                raise RuntimeError("重启 Mihomo 失败，已恢复原内核：" + out[-300:])
+            if os.path.exists(old_bin):
+                os.remove(old_bin)
+            wait_mihomo_ports()
             try:
-                if os.path.islink("/usr/local/bin/mihomo") or not os.path.exists("/usr/local/bin/mihomo"):
-                    if os.path.lexists("/usr/local/bin/mihomo"):
-                        os.remove("/usr/local/bin/mihomo")
-                    os.symlink(bin_path, "/usr/local/bin/mihomo")
-            except OSError:
-                pass
+                migrate_snell_to_v6()   # caller holds LOCK; picks up Snell inbounds deferred for an old core
+            except Exception as e:
+                sys.stderr.write(f"snell v6 migration error: {e}\n")
+
+        if swap_lock is not None:
+            with swap_lock:
+                _apply_swap()
+        else:
+            _apply_swap()
     finally:
         for p in (tmp_gz, tmp_bin):
             if os.path.exists(p):
@@ -865,19 +884,6 @@ def update_mihomo_core_direct() -> tuple:
                 except OSError:
                     pass
 
-    rc, out = run([SYSTEMCTL, "restart", "mihomo"])
-    if rc != 0:
-        if os.path.isfile(old_bin):
-            os.replace(old_bin, bin_path)
-            run([SYSTEMCTL, "restart", "mihomo"])
-        raise RuntimeError("重启 Mihomo 失败，已恢复原内核：" + out[-300:])
-    if os.path.exists(old_bin):
-        os.remove(old_bin)
-    wait_mihomo_ports()
-    try:
-        migrate_snell_to_v6()   # caller holds LOCK; picks up Snell inbounds deferred for an old core
-    except Exception as e:
-        sys.stderr.write(f"snell v6 migration error: {e}\n")
     changed = True
     if local_ver:
         msg = f"Mihomo 内核已从 {local_ver} 更新至 {latest_tag} 并重启生效。"
@@ -902,9 +908,8 @@ def start_background_core_update() -> dict:
         ok = False
         msg = ""
         try:
-            with LOCK:
-                _, _, _, msg = update_mihomo_core_direct()
-                ok = True
+            _, _, _, msg = update_mihomo_core_direct(swap_lock=LOCK)
+            ok = True
         except Exception as e:
             msg = f"更新内核失败：{e}"
             ok = False
