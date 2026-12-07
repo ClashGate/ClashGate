@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.52**. Next version number: **1.53**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.53**. Next version number: **1.54**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -260,8 +260,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.50 | The custom-server editor never shows cluster entries, in custom mode too (owner: users editing them by hand broke the cluster): `build_client_state` sends `custom_config_raw` as `strip_cluster_entries(cur_cfg, cluster_proxy_names())`; the file on disk and routing keep the full config. Saving puts cluster.json's current entries back (`apply_custom_config` → `custom_conf_with_cluster`), so edited or pasted cluster entries are replaced and the user's proxy-groups / rules may still name `<name>|Cluster`. A user listener on the cluster port (`cluster_reserved_ports` + `_CLUSTER_PORT_HOLD`) is refused before anything is written: 节点「{}」的端口 {} 已被集群互联使用，请换一个端口. |
 | 1.51 | Stability, bug fixes, code simplification, and UI polish across Python backend, shell scripts, and Vue frontend: fixed `atomic_write` group ownership (`mihomo`) and temp-file cleanup, `validate_config` `routing/` symlink, 3-field `no-resolve` rule corruption, SS-2022 credential rotation, IPv6 controller port / Zashboard URL / cluster live apply, `_CLUSTER_CANCEL` reset for `cluster_watch`, UTC `parse_cert`, non-blocking core download lock, custom-mode guards on routing endpoints, `certctl.sh` safe env parsing and `deploy()` permission fix, RSA/EC manual key discovery, `load_env` CLI flag precedence, atomic `save_env`, `LC_ALL=C ufw`, frontend check-update error toast, poll race guard, RTL & mobile fixes, unified modal/button/skin styling, and pruned ~1,800 lines of unused frontend boilerplate. |
 | 1.52 | Upgraded the `glass` skin (`theme-glass.css`) to an iOS-style Liquid Glass aesthetic (optical translucency, layered specular rims, atmospheric mesh backdrop, capsule controls, spring feedback, preserving cross-browser pure CSS and fallbacks); added a Christmas Easter egg (`theme.js` + `_THEME_JS` in `cg_http.py`) that defaults to `christmas` during Dec 22–28 when no manual skin is saved, while persisting explicit `'default'` choices so users can opt out. |
+| 1.53 | Add-node card switches from the tallest-protocol ghost stack to natural per-protocol height with smooth `ResizeObserver` animation (`.cg-opt-wrap`), and `.cg-home` uses two independent desktop columns (`.cg-home-col`) so row heights never force blank space; tightened verbose UI copy across Inbounds, Advanced, Certs, Cluster, Routing, and Converter pages (synced across zh/en/ru/fa); clicking revealed sensitive fields toggles them hidden; unified `api.js` `getJson`/`postForm`, `App.vue` `navItems`, and `_controller` (with IPv6 `[::1]` fallback), plus added fine-grained locks on `Panel.cfg`/`sessions` and `UPDATE_CHECK_JSON`. |
 
-Next version: **1.53**.
+Next version: **1.54**.
 
 ---
 

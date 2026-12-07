@@ -4,7 +4,7 @@
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from '../i18n.js'
 import { theme, setTheme } from '../theme.js'
-import { formatFetchError, postForm } from './api.js'
+import { formatFetchError, getJson, postForm } from './api.js'
 import {
   CG_NODE_NAME_MAX,
   CG_NODE_NAME_BAD,
@@ -192,6 +192,11 @@ export function usePanel() {
 
   function revealField(flagRef, elRef, hasValue = true) {
     if (!hasValue) return
+    if (flagRef.value) {
+      const sel = window.getSelection ? String(window.getSelection()) : ''
+      if (!sel) flagRef.value = false
+      return
+    }
     flagRef.value = true
     nextTick(() => {
       if (elRef.value && typeof elRef.value.focus === 'function') {
@@ -553,21 +558,9 @@ export function usePanel() {
     statePollInFlight = true
     const genAtStart = stateGen
     try {
-      const res = await fetch('/api/state', {
-        headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-      if (res.status === 401) {
-        // Session expired (password changed elsewhere, or 7 days passed): show the login page.
-        window.location.href = '/login'
-        return
-      }
-      if (res.ok) {
-        const data = await res.json()
-        if (data && !busyKey.value && genAtStart === stateGen) {
-          applyServerState(data, { silent: true })
-        }
+      const { data } = await getJson('/api/state')
+      if (data && !busyKey.value && genAtStart === stateGen) {
+        applyServerState(data, { silent: true })
       }
     } catch {
     } finally {
@@ -849,7 +842,7 @@ export function usePanel() {
     updates.resumeUpgradeIfRunning()
     if (pageMode.value === 'dashboard') {
       certs.resumeCertTaskIfRunning()
-      cluster.resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') cluster.autoCheckCluster() })
+      resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') autoCheckCluster() })
     }
     window.addEventListener('blur', maskAllSensitive)
     window.addEventListener('resize', closeLangMenu)
@@ -888,8 +881,9 @@ export function usePanel() {
   const certs = useCerts(shared)
   const routing = useRouting(shared)
   const cluster = useCluster(shared)
+  const { autoCheckCluster, resumeClusterTaskIfRunning } = cluster
   // 1.43: opening the cluster page runs 检查 once (quietly): another panel may have added this one
-  watch(activeTab, (tab) => { if (tab === 'cluster' && pageMode.value === 'dashboard') cluster.autoCheckCluster() })
+  watch(activeTab, (tab) => { if (tab === 'cluster' && pageMode.value === 'dashboard') autoCheckCluster() })
   const converter = useConverter(shared)
   const customConfig = useCustomConfig(shared)
   const outbounds = useOutbounds(shared)

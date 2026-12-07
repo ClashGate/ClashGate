@@ -74,7 +74,7 @@ const {
                   <div>
                     <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('添加面板到集群') }}</h2>
                     <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                      {{ t('填写另一台 VPS 上 ClashGate 面板的地址和密码。两边会互相生成 VLESS 后量子加密节点，并写入各自的服务端出站，名称就是对方的本机名称。') }}
+                      {{ t('输入另一台面板的地址与密码，自动建立双向加密互联并加入服务端出站。') }}
                     </p>
                   </div>
                   <form @submit.prevent="submitAddCluster" class="space-y-3" novalidate>
@@ -109,7 +109,7 @@ const {
                         :class="clusterTouched.password && clusterPwErr ? 'border-rose-300' : 'border-slate-200'"
                       />
                       <p v-if="clusterTouched.password && clusterPwErr" class="text-xs text-rose-600 mt-1">{{ clusterPwErr }}</p>
-                      <p v-else class="text-xs text-slate-500 mt-1">{{ t('密码只用这一次，不会保存在任何一台面板上；以后改面板密码也不影响已有的互联。') }}</p>
+                      <p v-else class="text-xs text-slate-500 mt-1">{{ t('密码仅用于本次配对，不保存；后续修改面板密码不影响已有互联。') }}</p>
                     </div>
                     <button
                       type="submit"
@@ -134,7 +134,7 @@ const {
                         <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员') }}</h2>
                         <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 tabular-nums">{{ state.cluster.members.length }}</span>
                       </div>
-                      <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('集群里每两台面板之间都有一条双向的 VLESS 后量子加密连接。') }}</p>
+                      <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('成员之间自动保持双向后量子加密互联。') }}</p>
                     </div>
                     <button
                       type="button"

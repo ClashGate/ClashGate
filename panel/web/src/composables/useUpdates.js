@@ -2,6 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, computed } from 'vue'
 import { t } from '../i18n.js'
+import { getJson, postForm } from './api.js'
 
 export function useUpdates(p) {
   const { applyServerState, busyKey, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
@@ -98,25 +99,10 @@ export function useUpdates(p) {
   async function updateCoreDirect() {
     if (busyKey.value) return
     busyKey.value = '/action/update-core'
-    const body = new URLSearchParams({ csrf: state.csrf, async: '1' }).toString()
     try {
       try {
-        const startRes = await fetch('/action/update-core', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'X-Requested-With': 'fetch',
-            Accept: 'application/json',
-          },
-          body,
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (startRes.status === 401) {
-          window.location.href = '/login'
-          return
-        }
-        const startData = await startRes.json().catch(() => null)
+        const { data: startData, unauthorized } = await postForm('/action/update-core', { async: '1' }, { csrf: state.csrf })
+        if (unauthorized) return
         if (startData && startData.running === false) {
           if (startData.state) applyServerState(startData.state)
           showToast(startData.msg || (startData.ok ? t('内核更新成功') : t('更新内核失败')), !!startData.ok)
@@ -130,17 +116,8 @@ export function useUpdates(p) {
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1200))
         try {
-          const pollRes = await fetch('/api/update-core-status', {
-            headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
-            credentials: 'same-origin',
-            cache: 'no-store',
-          })
-          if (pollRes.status === 401) {
-            window.location.href = '/login'
-            return
-          }
-          if (!pollRes.ok) continue
-          const pollData = await pollRes.json()
+          const { data: pollData, unauthorized } = await getJson('/api/update-core-status')
+          if (unauthorized) return
           if (pollData && pollData.running === false) {
             if (pollData.state) applyServerState(pollData.state)
             showToast(pollData.msg || (pollData.ok ? t('内核更新成功') : t('更新内核失败')), !!pollData.ok)

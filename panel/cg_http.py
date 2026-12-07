@@ -628,9 +628,10 @@ class Panel(BaseHTTPRequestHandler):
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "cs_session":
-                s = self.sessions.get(v)
-                if s and s["exp"] > now:
-                    return v, s
+                with _SESSION_LOCK:
+                    s = self.sessions.get(v)
+                    if s and s["exp"] > now:
+                        return v, dict(s)
         if os.environ.get("CLASHGATE_PREVIEW") == "1":
             return "preview", {"csrf": "preview", "exp": now + SESSION_TTL}
         return None, None
@@ -967,11 +968,15 @@ class Panel(BaseHTTPRequestHandler):
                 with open(self.cfg_path) as f:
                     d = json.load(f)
                 if isinstance(d, dict) and d.get("password_hash"):
-                    self.cfg["password_hash"] = d["password_hash"]
+                    with _SESSION_LOCK:
+                        self.cfg["password_hash"] = d["password_hash"]
             except Exception:
                 pass
         user, pw = form.get("username", ""), form.get("password", "")
-        if hmac.compare_digest(user, self.cfg["username"]) and verify_password(pw, self.cfg["password_hash"]):
+        with _SESSION_LOCK:
+            cfg_user = self.cfg["username"]
+            cfg_hash = self.cfg["password_hash"]
+        if hmac.compare_digest(user, cfg_user) and verify_password(pw, cfg_hash):
             with _SESSION_LOCK:
                 self.fails.pop(ip, None)
             self._trust(ip, now)
@@ -1039,10 +1044,13 @@ class Panel(BaseHTTPRequestHandler):
                     with open(self.cfg_path) as f:
                         d = json.load(f)
                     if isinstance(d, dict) and d.get("password_hash"):
-                        self.cfg["password_hash"] = d["password_hash"]
+                        with _SESSION_LOCK:
+                            self.cfg["password_hash"] = d["password_hash"]
                 except Exception:
                     pass
-            if not verify_password(str(form.get("password") or ""), self.cfg.get("password_hash", "")):
+            with _SESSION_LOCK:
+                pw_hash = self.cfg.get("password_hash", "")
+            if not verify_password(str(form.get("password") or ""), pw_hash):
                 self._cluster_note_fail()
                 return self._cjson(401, {"ok": False, "code": "bad_password", "msg": "面板密码错误"})
             with _SESSION_LOCK:

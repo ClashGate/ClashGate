@@ -44,7 +44,7 @@ const {
             <div class="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <h3 class="text-sm font-bold text-slate-900">{{ t('分流组') }}</h3>
-                <p class="text-xs text-slate-500 mt-1">{{ t('拖动或用上下箭头调整顺序（与主配置一致），点顶部「应用配置」后生效。') }}</p>
+                <p class="text-xs text-slate-500 mt-1">{{ t('拖动或点上下箭头调整匹配顺序，点顶部「应用配置」生效。') }}</p>
               </div>
             </div>
             <div
@@ -126,7 +126,7 @@ const {
                   draggable="true"
                   @dragstart.stop.prevent
                 >
-                  <p class="text-xs text-slate-500">{{ t('每行一条经典规则，例如 - DOMAIN-SUFFIX,example.com。保存后写入本地规则文件，由主配置引入。') }}</p>
+                  <p class="text-xs text-slate-500">{{ t('每行一条经典规则，如 - DOMAIN-SUFFIX,example.com。') }}</p>
                   <textarea
                     v-model="routingRuleDraft[g.id]"
                     dir="ltr"
@@ -177,7 +177,7 @@ const {
                   <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold border border-slate-200 px-1.5">URL</span>
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('引入外部分流') }}</h2>
                 </div>
-                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('只填名称和规则集 URL。会写入 rule-providers、proxy-groups，并在 rules 里加 RULE-SET（不下载远程内容）。') }}</p>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('填写名称与远程规则集 URL，按规则集自动分流。') }}</p>
               </div>
               <label class="block text-xs font-medium text-slate-500">{{ t('分流组名称') }}
                 <input v-model="importRoutingForm.name" class="cg-input mt-1 w-full h-10 px-3 rounded-xl border border-slate-200 text-sm" :placeholder="t('例如 AI')" />
@@ -203,7 +203,7 @@ const {
                   <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold border border-slate-200 px-1.5">{{ t('本地') }}</span>
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('新建分流组') }}</h2>
                 </div>
-                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('粘贴 DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR 等经典规则，保存为本地规则文件并由主配置引入。') }}</p>
+                <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">{{ t('粘贴 DOMAIN-SUFFIX、IP-CIDR 等经典规则（每行一条）。') }}</p>
               </div>
               <label class="block text-xs font-medium text-slate-500">{{ t('分流组名称') }}
                 <input v-model="createRoutingForm.name" class="cg-input mt-1 w-full h-10 px-3 rounded-xl border border-slate-200 text-sm" :placeholder="t('例如 MyRules')" />

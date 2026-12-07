@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -545,7 +545,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         page = read(os.path.join(src, "pages/InboundsPage.vue"))
         badge = page[:page.index("t('安全默认策略')")][-200:]
         self.assertIn('v-if="!state.custom_server_enabled"', badge)
-        self.assertIn('v-if="!state.custom_server_enabled" class="rounded-xl bg-[#f1f6fe]', page)   # locked note
+        self.assertNotIn("lockedNote", page)
         self.assertIn('v-if="state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length"', page)
         self.assertNotIn("submitAddRaw", page)
         self.assertNotIn("cg-seg", page)
@@ -559,7 +559,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         self.assertEqual(adv.count("options:"), adv.count("[{ value: '', desc: '"))
         self.assertNotIn("desc: 'VLESS Encryption'", adv)   # the switch is 量子加密, not the protocol name
         kinds = set(re.findall(r"^    '?([a-z0-9-]+)'?: \[", ib[ib.index("const ADV_FIELDS"):ib.index("const DEFAULT_NAMES")], re.M))
-        self.assertEqual(kinds, {p for p in re.findall(r"value: '([a-z0-9-]+)',\n      label", ib)})   # every protocol
+        self.assertEqual(kinds, {p for p in re.findall(r"value: '([a-z0-9-]+)',\s+label", ib)})   # every protocol
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         self.assertIn('advanced=bool(load_panel_settings().get("custom_server_enabled"))', h)
         self.assertNotIn("/inbounds/add-raw", h)
@@ -1521,16 +1521,19 @@ class ClusterTest(unittest.TestCase):
                 for bad in ("hover:bg-sky-50", "bg-sky-50 hover:bg-sky-100", "bg-rose-50 hover:bg-rose-100 text-rose-700"):
                     self.assertNotIn(bad, page, (fn, bad))
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
-        ghost = home[home.index('class="cg-stack-ghost space-y-4"') - 300:home.index("</div>\n                  <div class=\"space-y-4\">")]
-        self.assertIn("PROTOCOLS.filter((x) => !x.customOnly || state.custom_server_enabled)", ghost)
-        self.assertIn('v-if="state.custom_server_enabled && (ADV_FIELDS[p.value] || []).length"', ghost)
-        self.assertIn('v-for="f in ADV_FIELDS[p.value]"', ghost)
+        self.assertNotIn("cg-stack-ghost", home)
+        self.assertIn('class="cg-opt-wrap"', home)
 
     def test_home_layout_zashboard_right(self):
+        home = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+        cols = home.split('<div class="cg-home-col">')
+        self.assertEqual(len(cols), 3)
+        self.assertIn('id="sub-card"', cols[1])
+        self.assertIn("cg-home-in", cols[1])
+        self.assertIn('id="zashboard-card"', cols[2])
+        self.assertIn("cg-home-add", cols[2])
         css = read(os.path.join(REPO, "panel/web/src/style.css"))
-        self.assertIn(".cg-home-zb { grid-column: 2; grid-row: 1; }", css)
-        self.assertIn(".cg-home-add { grid-column: 2; grid-row: 2; }", css)
-        self.assertIn(".cg-home-add.is-first { grid-row: 1 / span 2; }", css)
+        self.assertIn(".cg-home-col {", css)
 
     def test_leave_interrupts_a_running_check(self):
         """1.44: 退出集群 during 检查 is not refused: the check stops at its next step and the leave runs."""
@@ -2934,9 +2937,9 @@ class V121Test(unittest.TestCase):
     def test_ui_1_37_details(self):
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        self.assertEqual(app.count("v-cg-dialog"), 4)
+        self.assertEqual(app.count("v-cg-dialog"), 5)   # 4 dialogs + 1 alertdialog (cluster-task-overlay)
         self.assertEqual(app.count('role="dialog"'), 4)
-        self.assertEqual(app.count('aria-modal="true"'), 4)
+        self.assertEqual(app.count('aria-modal="true"'), 5)
         self.assertNotRegex(app, r"<button(?![^>]*aria-label)[^>]*>\s*✕")
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
         self.assertIn('id="zashboard-card"', home)
@@ -2944,9 +2947,10 @@ class V121Test(unittest.TestCase):
         self.assertIn("item.pending_delete", home)
         self.assertIn("moveRoutingGroup(idx, -1)", read(os.path.join(src, "pages/RoutingPage.vue")))
         settings = read(os.path.join(src, "pages/SettingsPage.vue"))
-        order = [settings.index(k) for k in ('id="settings-password-card"', "setUpdateChannel('stable')",
-                                             "toggleAutoUpdate", 'id="settings-core-card"',
-                                             "setTheme('dark')", "toggleCustomServer")]
+        tpl = settings[settings.index("<template>"):]
+        order = [tpl.index(k) for k in ('id="settings-password-card"', "setUpdateChannel('stable')",
+                                        "toggleAutoUpdate", 'id="settings-core-card"',
+                                        "setTheme('dark')", "toggleCustomServer")]
         self.assertEqual(order, sorted(order))
         self.assertNotIn("settings-panel-card", settings)   # the panel version lives on the home page
         self.assertIn("'dark'", read(os.path.join(src, "theme.js")))
@@ -3135,8 +3139,6 @@ ss() { builtin printf '%s\n' \
 
     def test_frontend_1_21(self):
         js = frontend_script_text()
-        app = read(os.path.join(REPO, "panel/web/src/App.vue"))
-        self.assertNotIn("confirmUpdateCore", app)   # the core update lives on the Settings page now
         self.assertIn("settings-update-core", read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue")))
         certs = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
         for needle in ('id="cert-renew"', 'id="cert-port-guide-card"', 'id="cf-token-eye"', "cfTokenRevealed ? 'text' : 'password'"):

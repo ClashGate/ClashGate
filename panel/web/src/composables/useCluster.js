@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed } from 'vue'
 import { t, lang } from '../i18n.js'
-import { postForm } from './api.js'
+import { getJson, postForm } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
@@ -20,16 +20,9 @@ export function useCluster(p) {
   const isPreemptable = (key) => PREEMPTABLE.includes(key) || key.startsWith('cl-rt-')
 
   async function fetchClusterTask() {
-    const res = await fetch('/api/cluster-task-status', {
-      headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
-      credentials: 'same-origin',
-      cache: 'no-store',
-    })
-    if (res.status === 401) {
-      window.location.href = '/login'
-      return { gone: true }
-    }
-    return res.ok ? res.json() : null
+    const { data, unauthorized } = await getJson('/api/cluster-task-status')
+    if (unauthorized) return { gone: true }
+    return data
   }
 
   // expectId: the task this page started (null when the start request failed and the id is unknown).

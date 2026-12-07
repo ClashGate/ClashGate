@@ -31,7 +31,7 @@ const {
                   </span>
                 </div>
                 <p class="text-xs text-slate-500 mt-1">
-                  {{ t('在此粘贴单行 JSON / Flow 节点配置或多行 YAML，一键转换为结构清晰的多行易读 YAML 格式。') }}
+                  {{ t('粘贴节点配置，在单行 JSON 与多行 YAML 之间互转。') }}
                 </p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">

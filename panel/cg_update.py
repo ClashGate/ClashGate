@@ -64,31 +64,12 @@ def _controller_uses_tls(env: dict = None) -> bool:
 
 def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
     """Query Mihomo controller /connections for (uploadTotal, downloadTotal) in bytes."""
-    if env is None:
-        env = read_env()
-    cport = get_controller_port(env)
-    secret = get_mihomo_secret(env)
-    headers = {"Accept": "application/json"}
-    if secret:
-        headers["Authorization"] = f"Bearer {secret}"
-    schemes = ("https", "http") if _controller_uses_tls(env) else ("http", "https")
-    for scheme in schemes:
-        url = f"{scheme}://127.0.0.1:{cport}/connections"
-        req = urllib.request.Request(url, headers=headers)
-        try:
-            if scheme == "https":
-                ctx = ssl._create_unverified_context()
-                with urllib.request.urlopen(req, context=ctx, timeout=1.5) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
-            else:
-                with urllib.request.urlopen(req, timeout=1.5) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
-            if isinstance(data, dict) and ("uploadTotal" in data or "downloadTotal" in data):
-                up = max(0, int(data.get("uploadTotal") or 0))
-                down = max(0, int(data.get("downloadTotal") or 0))
-                return up, down
-        except Exception:
-            continue
+    from cg_cluster import _controller
+    data = _controller("GET", "/connections", env=env, timeout=1.5)
+    if isinstance(data, dict) and ("uploadTotal" in data or "downloadTotal" in data):
+        up = max(0, int(data.get("uploadTotal") or 0))
+        down = max(0, int(data.get("downloadTotal") or 0))
+        return up, down
     return None, None
 
 
@@ -582,36 +563,41 @@ def _blank_update_slot(current: str = "") -> dict:
     return {"checked_at": 0, "current": current, "latest": "", "has_update": False}
 
 
+_UPDATE_CHECK_LOCK = threading.RLock()
+
+
 def load_update_check() -> dict:
     data = {
         "core": _blank_update_slot(),
         "panel": _blank_update_slot(VERSION),
         "auto_applied_at": 0,
     }
-    try:
-        with open(UPDATE_CHECK_JSON) as f:
-            raw = json.load(f)
-        if isinstance(raw, dict):
-            for key in ("core", "panel"):
-                slot = raw.get(key)
-                if isinstance(slot, dict):
-                    data[key].update({
-                        "checked_at": int(slot.get("checked_at") or 0),
-                        "current": str(slot.get("current") or data[key]["current"]),
-                        "latest": str(slot.get("latest") or ""),
-                        "has_update": bool(slot.get("has_update")),
-                    })
-            try:
-                data["auto_applied_at"] = int(raw.get("auto_applied_at") or 0)
-            except (TypeError, ValueError):
-                data["auto_applied_at"] = 0
-    except Exception:
-        pass
+    with _UPDATE_CHECK_LOCK:
+        try:
+            with open(UPDATE_CHECK_JSON) as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                for key in ("core", "panel"):
+                    slot = raw.get(key)
+                    if isinstance(slot, dict):
+                        data[key].update({
+                            "checked_at": int(slot.get("checked_at") or 0),
+                            "current": str(slot.get("current") or data[key]["current"]),
+                            "latest": str(slot.get("latest") or ""),
+                            "has_update": bool(slot.get("has_update")),
+                        })
+                try:
+                    data["auto_applied_at"] = int(raw.get("auto_applied_at") or 0)
+                except (TypeError, ValueError):
+                    data["auto_applied_at"] = 0
+        except Exception:
+            pass
     return data
 
 
 def save_update_check(data: dict):
-    atomic_write(UPDATE_CHECK_JSON, json.dumps(data, ensure_ascii=False, indent=2) + "\n", 0o600)
+    with _UPDATE_CHECK_LOCK:
+        atomic_write(UPDATE_CHECK_JSON, json.dumps(data, ensure_ascii=False, indent=2) + "\n", 0o600)
 
 
 def public_update_check(core_current: str = "") -> dict:
@@ -664,26 +650,28 @@ def _update_due(slot: dict) -> bool:
 
 
 def record_core_check(current: str, latest: str, has_update: bool):
-    data = load_update_check()
-    data["core"] = {
-        "checked_at": int(time.time()),
-        "current": (current or "").lstrip("vV"),
-        "latest": (latest or "").lstrip("vV"),
-        "has_update": bool(has_update),
-    }
-    save_update_check(data)
+    with _UPDATE_CHECK_LOCK:
+        data = load_update_check()
+        data["core"] = {
+            "checked_at": int(time.time()),
+            "current": (current or "").lstrip("vV"),
+            "latest": (latest or "").lstrip("vV"),
+            "has_update": bool(has_update),
+        }
+        save_update_check(data)
 
 
 def record_panel_check(latest: str, has_update: bool, tip_sha: str = ""):
-    data = load_update_check()
-    data["panel"] = {
-        "checked_at": int(time.time()),
-        "current": VERSION,
-        "latest": (latest or "").lstrip("vV"),
-        "has_update": bool(has_update),
-        "latest_sha": (tip_sha or ""),
-    }
-    save_update_check(data)
+    with _UPDATE_CHECK_LOCK:
+        data = load_update_check()
+        data["panel"] = {
+            "checked_at": int(time.time()),
+            "current": VERSION,
+            "latest": (latest or "").lstrip("vV"),
+            "has_update": bool(has_update),
+            "latest_sha": (tip_sha or ""),
+        }
+        save_update_check(data)
 
 
 def check_core_update() -> bool:

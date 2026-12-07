@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
@@ -69,6 +70,29 @@ const {
   selectTab,
   confirmUpdateCore,
 } = usePanel()
+
+const navItems = computed(() => [
+  { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
+  { tab: 'outbounds', label: t('服务端出站'), icon: 'outbound', active: activeTab.value === 'outbounds' },
+  {
+    tab: 'routing',
+    label: t('服务端分流'),
+    icon: state.custom_server_enabled ? 'lock' : 'routing',
+    locked: state.custom_server_enabled,
+    active: !state.custom_server_enabled && activeTab.value === 'routing',
+  },
+  { tab: 'cluster', label: t('集群'), icon: 'cluster', active: activeTab.value === 'cluster' },
+  { tab: 'readable', label: t('节点转换'), icon: 'convert', active: activeTab.value === 'readable' },
+  { tab: 'certs', id: 'tab-certs', label: t('HTTPS 证书'), icon: 'shield', active: activeTab.value === 'certs' },
+  {
+    tab: 'advanced',
+    label: t('自定义服务端'),
+    icon: state.custom_server_enabled ? 'server' : 'lock',
+    locked: !state.custom_server_enabled,
+    active: state.custom_server_enabled && activeTab.value === 'advanced',
+  },
+  { tab: 'settings', label: t('设置'), icon: 'settings', active: activeTab.value === 'settings' || activeTab.value === 'about' },
+])
 </script>
 
 <template>
@@ -481,34 +505,16 @@ const {
         </div>
         <div class="cg-nav-label">{{ t('导航') }}</div>
         <nav class="flex flex-col gap-1" aria-label="pages">
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'inbounds' }" @click="selectTab('inbounds')">
-            <CgIcon name="house" />{{ t('首页') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'outbounds' }" @click="selectTab('outbounds')">
-            <CgIcon name="outbound" />{{ t('服务端出站') }}
-          </button>
-          <button type="button" class="cg-nav" :class="state.custom_server_enabled ? 'is-locked' : { 'is-active': activeTab === 'routing' }" @click="selectTab('routing')">
-            <CgIcon :name="state.custom_server_enabled ? 'lock' : 'routing'" />{{ t('服务端分流') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'cluster' }" @click="selectTab('cluster')">
-            <CgIcon name="cluster" />{{ t('集群') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'readable' }" @click="selectTab('readable')">
-            <CgIcon name="convert" />{{ t('节点转换') }}
-          </button>
-          <button id="tab-certs" type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'certs' }" @click="selectTab('certs')">
-            <CgIcon name="shield" />{{ t('HTTPS 证书') }}
-          </button>
           <button
+            v-for="item in navItems"
+            :key="item.tab"
+            :id="item.id"
             type="button"
             class="cg-nav"
-            :class="state.custom_server_enabled ? { 'is-active': activeTab === 'advanced' } : 'is-locked'"
-            @click="selectTab('advanced')"
+            :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
+            @click="selectTab(item.tab)"
           >
-            <CgIcon :name="state.custom_server_enabled ? 'server' : 'lock'" />{{ t('自定义服务端') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'settings' || activeTab === 'about' }" @click="selectTab('settings')">
-            <CgIcon name="settings" />{{ t('设置') }}
+            <CgIcon :name="item.icon" />{{ item.label }}
           </button>
         </nav>
         <div v-if="isXmas" class="cg-xmas-side" aria-hidden="true"><XmasArt kind="scene" /></div>
@@ -765,34 +771,15 @@ const {
       </div>
 
       <nav class="cg-mobile-nav lg:hidden" aria-label="pages">
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'inbounds' }" @click="selectTab('inbounds')">
-          <CgIcon name="house" :size="15" />{{ t('首页') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'outbounds' }" @click="selectTab('outbounds')">
-          <CgIcon name="outbound" :size="15" />{{ t('服务端出站') }}
-        </button>
-        <button type="button" class="cg-nav" :class="state.custom_server_enabled ? 'is-locked' : { 'is-active': activeTab === 'routing' }" @click="selectTab('routing')">
-          <CgIcon :name="state.custom_server_enabled ? 'lock' : 'routing'" :size="15" />{{ t('服务端分流') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'cluster' }" @click="selectTab('cluster')">
-          <CgIcon name="cluster" :size="15" />{{ t('集群') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'readable' }" @click="selectTab('readable')">
-          <CgIcon name="convert" :size="15" />{{ t('节点转换') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'certs' }" @click="selectTab('certs')">
-          <CgIcon name="shield" :size="15" />{{ t('HTTPS 证书') }}
-        </button>
         <button
+          v-for="item in navItems"
+          :key="'m-' + item.tab"
           type="button"
           class="cg-nav"
-          :class="state.custom_server_enabled ? { 'is-active': activeTab === 'advanced' } : 'is-locked'"
-          @click="selectTab('advanced')"
+          :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
+          @click="selectTab(item.tab)"
         >
-          <CgIcon :name="state.custom_server_enabled ? 'server' : 'lock'" :size="15" />{{ t('自定义服务端') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'settings' || activeTab === 'about' }" @click="selectTab('settings')">
-          <CgIcon name="settings" :size="15" />{{ t('设置') }}
+          <CgIcon :name="item.icon" :size="15" />{{ item.label }}
         </button>
       </nav>
 
