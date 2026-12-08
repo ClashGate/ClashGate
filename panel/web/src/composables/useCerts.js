@@ -5,7 +5,7 @@ import { t } from '../i18n.js'
 import { getJson, postForm } from './api.js'
 
 export function useCerts(p) {
-  const { applyServerState, busyKey, maskAllSensitive, openConfirmDialog, postAction, showToast, state } = p
+  const { applyServerState, busyKey, guardBusy, maskAllSensitive, openConfirmDialog, postAction, showToast, state } = p
 
   // HTTPS Certificate management state
   const certModeForm = reactive({
@@ -112,7 +112,7 @@ export function useCerts(p) {
   }
 
   async function runCertTask(url, params, key) {
-    if (busyKey.value) return
+    if (guardBusy()) return
     busyKey.value = key
     certRegenLock.value = true
     certTaskElapsed.value = 0

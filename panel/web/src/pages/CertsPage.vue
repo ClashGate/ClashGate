@@ -172,8 +172,13 @@ const {
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <!-- Left: 切换 Cloudflare DNS 模式表单 -->
             <section id="cert-dns-form-card" class="lg:col-span-6 cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
-              <div class="flex items-center gap-2.5">
-                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换证书模式') }}</h2>
+              <div>
+                <div class="flex items-center gap-2.5">
+                  <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换证书模式') }}</h2>
+                </div>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('切换自动证书模式后会立即重新申请；仅在 DNS 模式下更换 Token 不会重新申请证书。') }}
+                </p>
               </div>
 
               <form @submit.prevent="submitCertMode" class="space-y-4" novalidate>
@@ -302,18 +307,18 @@ const {
               </div>
               <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
                 <li>
-                  {{ t('打开') }} <a
+                  {{ t('打开 Cloudflare Dashboard → My Profile →') }} <a
                     href="https://dash.cloudflare.com/profile/api-tokens"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="text-emerald-700 hover:text-emerald-600 underline underline-offset-2 font-mono break-all"
-                  >Cloudflare API Tokens</a>。
+                  >API Tokens</a>。
                 </li>
                 <li>
                   {{ t('点击') }} <b class="font-semibold text-slate-900">Create Token</b> →
                   <b class="font-semibold text-slate-900">Edit zone DNS</b>{{ t('，授权当前域名所在 Zone 的') }} <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Zone.DNS Edit</code>。
                 </li>
-                <li>{{ t('复制生成的 Token 粘贴到左侧并提交。') }}</li>
+                <li>{{ t('复制生成的 Token（仅显示一次），粘贴到左侧并提交。') }}</li>
               </ol>
 
               <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">

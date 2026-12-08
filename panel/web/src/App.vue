@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
@@ -71,6 +71,9 @@ const {
   confirmUpdateCore,
 } = usePanel()
 
+const loginPwRevealed = ref(false)
+const loginSubmitting = ref(false)
+
 const navItems = computed(() => [
   { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
   { tab: 'outbounds', label: t('服务端出站'), icon: 'outbound', active: activeTab.value === 'outbounds' },
@@ -140,7 +143,7 @@ const navItems = computed(() => [
         <span>{{ boot.login_error }}</span>
       </div>
 
-      <form method="post" action="/login" class="space-y-4">
+      <form method="post" action="/login" class="space-y-4" @submit="loginSubmitting = true">
         <div>
           <label for="u" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('管理员账号') }}</label>
           <input
@@ -154,22 +157,36 @@ const navItems = computed(() => [
         </div>
         <div>
           <label for="p" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('面板密码') }}</label>
-          <input
-            id="p"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            :placeholder="t('请输入面板密码')"
-            required
-            autofocus
-            class="cg-input w-full h-10 px-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
-          />
+          <div dir="ltr" class="relative">
+            <input
+              id="p"
+              name="password"
+              :type="loginPwRevealed ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="t('请输入面板密码')"
+              required
+              autofocus
+              class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
+            />
+            <button
+              id="login-pw-eye"
+              type="button"
+              class="absolute inset-y-0 right-0 w-10 flex items-center justify-center rounded-r-xl text-slate-500 hover:text-slate-800 cursor-pointer"
+              :aria-label="loginPwRevealed ? t('隐藏密码') : t('显示密码')"
+              :title="loginPwRevealed ? t('隐藏密码') : t('显示密码')"
+              :aria-pressed="loginPwRevealed ? 'true' : 'false'"
+              @click="loginPwRevealed = !loginPwRevealed"
+            >
+              <CgIcon :name="loginPwRevealed ? 'eyeOff' : 'eye'" :size="16" />
+            </button>
+          </div>
         </div>
         <button
           type="submit"
-          class="cg-btn-primary w-full h-10 mt-2 rounded-xl font-semibold text-sm cursor-pointer"
+          :disabled="loginSubmitting"
+          class="cg-btn-primary w-full h-10 mt-2 rounded-xl disabled:opacity-50 font-semibold text-sm cursor-pointer inline-flex items-center justify-center gap-2"
         >
-          {{ t('登 录') }}
+          <CgSpinner v-if="loginSubmitting" :size="14" light />{{ loginSubmitting ? t('登录中…') : t('登 录') }}
         </button>
       </form>
     </div>

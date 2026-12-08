@@ -72,7 +72,7 @@ for path in SCRIPTS:
 
 # Harness: the real clashgate.sh functions (dispatcher cut off) with tty / system calls stubbed.
 src = open(os.path.join(REPO, "scripts", "cmd", "clashgate.sh"), encoding="utf-8").read()
-src = re.sub(r"(?m)^CS_HOME=.*$", f"CS_HOME={REPO}", src, count=1)
+src = re.sub(r"(?m)^CS_HOME=.*$", lambda _: f"CS_HOME={REPO}", src, count=1)
 src = src[: src.index('\nACTION=""\n')]
 HARNESS = r'''
 set +e; trap - ERR

@@ -5,7 +5,7 @@ import { t } from '../i18n.js'
 import { getJson, postForm } from './api.js'
 
 export function useUpdates(p) {
-  const { applyServerState, busyKey, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
+  const { applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
 
   const coreUpdate = computed(() => state.update_check.core || {})
   const panelUpdate = computed(() => state.update_check.panel || {})
@@ -86,7 +86,7 @@ export function useUpdates(p) {
   }
 
   function confirmUpdateCore() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     openConfirmDialog({
       title: t('更新内核'),
       message: t('将下载最新的 Mihomo 内核并重启。重启时所有连接会中断几秒钟，客户端会自动重连。'),
@@ -97,7 +97,7 @@ export function useUpdates(p) {
   }
 
   async function updateCoreDirect() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     busyKey.value = '/action/update-core'
     try {
       try {

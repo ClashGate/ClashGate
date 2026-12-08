@@ -48,8 +48,11 @@ const {
             </div>
 
             <!-- 证书路径提示 -->
-            <div class="rounded-2xl bg-amber-50/90 border border-amber-200/90 px-4 py-3 text-xs text-amber-950 leading-relaxed">
-              {{ t('证书位于') }} <code dir="ltr" class="font-mono font-semibold">/etc/clashgate/certs/</code>{{ t('（相对路径') }} <code dir="ltr" class="font-mono font-semibold">certs/fullchain.pem</code> {{ t('与') }} <code dir="ltr" class="font-mono font-semibold">certs/privkey.pem</code>{{ t('）。保存时若检测到其他证书路径，会自动询问是否替换。') }}
+            <div class="rounded-2xl bg-amber-50/90 border border-amber-200/90 px-4 py-3 text-xs text-amber-950 leading-relaxed space-y-1">
+              <div>
+                {{ t('Mihomo 运行目录为') }} <code dir="ltr" class="font-mono font-semibold">/etc/clashgate</code>{{ t('，证书位于') }} <code dir="ltr" class="font-mono font-semibold">certs/fullchain.pem</code> {{ t('与') }} <code dir="ltr" class="font-mono font-semibold">certs/privkey.pem</code>{{ t('（绝对路径') }} <code dir="ltr" class="font-mono font-semibold">/etc/clashgate/certs/</code>）。
+              </div>
+              <div>{{ t('保存时若检测到其他证书路径，会自动询问是否替换为本项目证书。') }}</div>
             </div>
 
             <div
@@ -66,6 +69,8 @@ const {
                 name="custom_config_raw"
                 dir="ltr"
                 rows="16"
+                @keydown.ctrl.s.prevent="submitCustomConfig"
+                @keydown.meta.s.prevent="submitCustomConfig"
                 :placeholder="t('在此粘贴完整的 Mihomo 服务端 YAML 配置…')"
                 class="cg-input w-full p-4 rounded-2xl border border-slate-200 bg-[#f7f9fc] text-slate-800 font-mono text-xs leading-relaxed focus:bg-white text-left"
               ></textarea>

@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.53**. Next version number: **1.54**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.54**. Next version number: **1.55**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -261,8 +261,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.51 | Stability, bug fixes, code simplification, and UI polish across Python backend, shell scripts, and Vue frontend: fixed `atomic_write` group ownership (`mihomo`) and temp-file cleanup, `validate_config` `routing/` symlink, 3-field `no-resolve` rule corruption, SS-2022 credential rotation, IPv6 controller port / Zashboard URL / cluster live apply, `_CLUSTER_CANCEL` reset for `cluster_watch`, UTC `parse_cert`, non-blocking core download lock, custom-mode guards on routing endpoints, `certctl.sh` safe env parsing and `deploy()` permission fix, RSA/EC manual key discovery, `load_env` CLI flag precedence, atomic `save_env`, `LC_ALL=C ufw`, frontend check-update error toast, poll race guard, RTL & mobile fixes, unified modal/button/skin styling, and pruned ~1,800 lines of unused frontend boilerplate. |
 | 1.52 | Upgraded the `glass` skin (`theme-glass.css`) to an iOS-style Liquid Glass aesthetic (optical translucency, layered specular rims, atmospheric mesh backdrop, capsule controls, spring feedback, preserving cross-browser pure CSS and fallbacks); added a Christmas Easter egg (`theme.js` + `_THEME_JS` in `cg_http.py`) that defaults to `christmas` during Dec 22–28 when no manual skin is saved, while persisting explicit `'default'` choices so users can opt out. |
 | 1.53 | Add-node card switches from the tallest-protocol ghost stack to natural per-protocol height with smooth `ResizeObserver` animation (`.cg-opt-wrap`), and `.cg-home` uses two independent desktop columns (`.cg-home-col`) so row heights never force blank space; tightened verbose UI copy across Inbounds, Advanced, Certs, Cluster, Routing, and Converter pages (synced across zh/en/ru/fa); clicking revealed sensitive fields toggles them hidden; unified `api.js` `getJson`/`postForm`, `App.vue` `navItems`, and `_controller` (with IPv6 `[::1]` fallback), plus added fine-grained locks on `Panel.cfg`/`sessions` and `UPDATE_CHECK_JSON`. |
+| 1.54 | Session cookies now use a 14-day TTL with daily sliding refresh and `SameSite=Lax`, and signed-in visits to `/login` redirect to `/`; login form gains a password visibility toggle and submit spinner; added `Ctrl+S`/`Cmd+S` save shortcuts on YAML/rule editors, `beforeunload` warning for unsaved custom configs, immediate state refresh on tab visibility return, unified busy-action toasts, balanced Certs/Advanced copy, authenticated-first `do_cluster_leave`, and cross-platform `check_shell_i18n.py` regex fix. |
 
-Next version: **1.54**.
+Next version: **1.55**.
 
 ---
 

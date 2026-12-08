@@ -290,6 +290,10 @@ class Panel(BaseHTTPRequestHandler):
                 pass
         data = body.encode() if isinstance(body, str) else body
         headers = dict(headers or {})
+        refresh_cookie = getattr(self, "_refresh_cookie", "")
+        if refresh_cookie and "Set-Cookie" not in headers:
+            headers["Set-Cookie"] = refresh_cookie
+            self._refresh_cookie = ""
         if self.accepts_gzip() and _compressible(ctype, data):
             data = _gzip_bytes(data, cache_key)
             headers["Content-Encoding"] = "gzip"
@@ -623,15 +627,32 @@ class Panel(BaseHTTPRequestHandler):
                 f"</div></div>")
         self.send(code, render_spa_html(title, {"page": "error", "version": VERSION}, body))
 
+    def _session_cookie(self, tok: str, max_age: int = None) -> str:
+        age = SESSION_TTL if max_age is None else max_age
+        cookie = f"cs_session={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={age}"
+        if self.is_https():
+            cookie += "; Secure"
+        return cookie
+
     def session(self):
         now = time.time()
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "cs_session":
+                found = None
+                need_refresh = False
                 with _SESSION_LOCK:
                     s = self.sessions.get(v)
                     if s and s["exp"] > now:
-                        return v, dict(s)
+                        if s["exp"] - now < SESSION_TTL - 86400:
+                            s["exp"] = now + SESSION_TTL
+                            need_refresh = True
+                        found = dict(s)
+                if found:
+                    if need_refresh:
+                        remember_session(v, found)
+                        self._refresh_cookie = self._session_cookie(v)
+                    return v, found
         if os.environ.get("CLASHGATE_PREVIEW") == "1":
             return "preview", {"csrf": "preview", "exp": now + SESSION_TTL}
         return None, None
@@ -680,6 +701,8 @@ class Panel(BaseHTTPRequestHandler):
                                      {"Cache-Control": "public, max-age=86400"}, cache_key=(fp, os.path.getmtime(fp)))
             return self.send(404, "not found", "text/plain")
         if path == "/login":
+            if self.session()[1]:
+                return self.redirect("/")
             return self.send(200, self.login_page())
         if path.startswith("/sub/"):
             return self.do_sub(path)
@@ -815,7 +838,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.simple(403, "会话校验失败", "页面已过期，请刷新后重试。")
         if path == "/logout":
             forget_session(tok)
-            return self.redirect("/login", "cs_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict")
+            self._refresh_cookie = ""
+            return self.redirect("/login", self._session_cookie("", 0))
         if path == "/action/reload":
             return self.do_action(s, "reload")
         if path == "/action/discard-pending":
@@ -983,9 +1007,7 @@ class Panel(BaseHTTPRequestHandler):
             tok = secrets.token_urlsafe(32)
             sess = {"csrf": secrets.token_urlsafe(24), "exp": now + SESSION_TTL}
             remember_session(tok, sess)
-            cookie = f"cs_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL}"
-            if self.is_https():
-                cookie += "; Secure"
+            cookie = self._session_cookie(tok)
             return self.redirect("/", cookie)
         recent.append(now)
         with _SESSION_LOCK:
@@ -1114,12 +1136,10 @@ class Panel(BaseHTTPRequestHandler):
 
     def do_cluster_leave(self, form):
         """The calling panel drops its link with us: drop ours (both directions)."""
-        inst = str(form.get("instance") or "")
-        if not _link_by(load_cluster(), instance=inst) and not self._cluster_rate_limited():
-            return self._cjson(200, {"ok": True, "gone": True})
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        inst = str(form.get("instance") or "")
         try:
             _drop_links({inst})
         except Exception as e:

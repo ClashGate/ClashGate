@@ -248,6 +248,15 @@ export function usePanel() {
   function handleVisibilityChange() {
     if (document.hidden) {
       maskAllSensitive()
+    } else if (pageMode.value === 'dashboard' && Date.now() - lastStateSyncAt > 3000) {
+      refreshServerStateSilent()
+    }
+  }
+
+  function handleBeforeUnload(ev) {
+    if (pageMode.value === 'dashboard' && state.custom_server_enabled && customConfigText.value !== (state.custom_config_raw || '')) {
+      ev.preventDefault()
+      ev.returnValue = ''
     }
   }
 
@@ -552,6 +561,7 @@ export function usePanel() {
   let statePollTimer = null
   let statePollInFlight = false
   let stateGen = 0
+  let lastStateSyncAt = Date.now()
 
   async function refreshServerStateSilent() {
     if (pageMode.value !== 'dashboard' || busyKey.value || statePollInFlight || document.hidden) return
@@ -571,6 +581,7 @@ export function usePanel() {
   function applyServerState(newState, opts = {}) {
     if (!newState) return
     stateGen += 1
+    lastStateSyncAt = Date.now()
     if (newState.version) state.version = newState.version
     if (newState.mihomo_version) state.mihomo_version = newState.mihomo_version
     if (newState.csrf) state.csrf = newState.csrf
@@ -717,8 +728,14 @@ export function usePanel() {
   }
 
   // 「应用配置」 with nothing pending still rebuilds the config and reloads the core: ask first.
+  function guardBusy() {
+    if (!busyKey.value) return false
+    showToast(t('上一个操作还在进行，请稍候'), false)
+    return true
+  }
+
   function applyConfig() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     if (state.pending_reload_count > 0) return postAction('/action/reload', {}, '/action/reload')
     openConfirmDialog({
       title: t('应用配置'),
@@ -845,6 +862,7 @@ export function usePanel() {
       resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') autoCheckCluster() })
     }
     window.addEventListener('blur', maskAllSensitive)
+    window.addEventListener('beforeunload', handleBeforeUnload)
     window.addEventListener('resize', closeLangMenu)
     window.addEventListener('scroll', closeLangMenu, true)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -869,6 +887,7 @@ export function usePanel() {
     if (toastTimer) clearTimeout(toastTimer)
     window.removeEventListener('popstate', handlePopstate)
     window.removeEventListener('blur', maskAllSensitive)
+    window.removeEventListener('beforeunload', handleBeforeUnload)
     window.removeEventListener('resize', closeLangMenu)
     window.removeEventListener('scroll', closeLangMenu, true)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
@@ -877,7 +896,7 @@ export function usePanel() {
   })
 
   // Page-specific state and actions live in their own modules and share the state above.
-  const shared = { activeTab, applyServerState, busyKey, customConfigText, maskAllSensitive, openConfirmDialog, postAction, selectTab, showToast, showVersionPanel, state }
+  const shared = { activeTab, applyServerState, busyKey, customConfigText, guardBusy, maskAllSensitive, openConfirmDialog, postAction, selectTab, showToast, showVersionPanel, state }
   const certs = useCerts(shared)
   const routing = useRouting(shared)
   const cluster = useCluster(shared)

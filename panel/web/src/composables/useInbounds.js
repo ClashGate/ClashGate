@@ -4,7 +4,7 @@ import { reactive, computed, watch } from 'vue'
 import { t } from '../i18n.js'
 
 export function useInbounds(p) {
-  const { busyKey, openConfirmDialog, postAction, state } = p
+  const { busyKey, guardBusy, openConfirmDialog, postAction, state } = p
 
   // 1.44, custom server: the options the safe defaults lock, as optional fields of the add-node form.
   // Blank = the default (random secret, default cipher ...), so nothing changes for users who skip
@@ -148,7 +148,7 @@ export function useInbounds(p) {
   )
 
   async function submitAddInbound() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     if (!pendingAddReqId) {
       pendingAddReqId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     }

@@ -131,6 +131,8 @@ const {
                     v-model="routingRuleDraft[g.id]"
                     dir="ltr"
                     rows="6"
+                    @keydown.ctrl.s.prevent="saveLocalRoutingRules(g)"
+                    @keydown.meta.s.prevent="saveLocalRoutingRules(g)"
                     class="cg-input w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-left"
                     :placeholder="'- DOMAIN-SUFFIX,example.com\n- DOMAIN-KEYWORD,openai'"
                   ></textarea>
