@@ -1660,7 +1660,15 @@ def atomic_write(path: str, data: str, mode=0o640):
         os.chmod(tmp, mode)
         try:
             st = os.stat(path)
-            os.chown(tmp, st.st_uid, st.st_gid)
+            uid, gid = st.st_uid, st.st_gid
+            # Repair legacy root:root ownership on group-readable files (e.g. config.yaml)
+            # so the `mihomo` service user can always read updated configs.
+            if gid == 0 and (mode & 0o040) and grp is not None:
+                try:
+                    gid = grp.getgrnam("mihomo").gr_gid
+                except KeyError:
+                    pass
+            os.chown(tmp, uid, gid)
         except FileNotFoundError:
             if (mode & 0o040) and grp is not None and hasattr(os, "chown"):
                 try:
@@ -2332,21 +2340,23 @@ def _wait_core_ports(want: set, timeout: float = 10.0) -> bool:
         time.sleep(0.2)
 
 
-def reload_core(expect_ports=None, wait=None, timeout: float = 10.0) -> tuple:
+def reload_core(expect_ports=None, wait=None, timeout: float = 10.0, restart: bool = False) -> tuple:
     """Load config.yaml into the running core without a restart (1.43). SIGHUP makes Mihomo apply the
     file in place: listeners whose settings did not change keep running with their connections, the
     controller is rebuilt, new connections only wait while the switch runs (about a second).
     `systemctl reload` returns as soon as the signal is sent, so the expected ports are awaited before
     anything is judged; a restart (it drops every connection) happens only when the reload is refused
     (core not running) or the ports still are not listening after `timeout` seconds.
-    Not for a new core binary or renewed certificates: listeners keep the certificate they loaded."""
+    Pass `restart=True` for full custom-config switches/updates where SIGHUP can silently keep old
+    runtime state (unchanged ports, same-port listener renames, TLS certs, cached proxy selections)."""
     want = {int(p) for p in (expect_ports if expect_ports is not None else core_expected_ports()) if p}
     waiter = wait or (lambda w: _wait_core_ports(w, timeout))
-    rc, out = run([SYSTEMCTL, "reload", "mihomo"])
-    if rc == 0 and (not want or waiter(want)):
-        return 0, out
-    if rc == 0:
-        sys.stderr.write(f"core reload: ports {sorted(want)} not listening after {timeout:.0f}s, restarting\n")
+    if not restart:
+        rc, out = run([SYSTEMCTL, "reload", "mihomo"])
+        if rc == 0 and (not want or waiter(want)):
+            return 0, out
+        if rc == 0:
+            sys.stderr.write(f"core reload: ports {sorted(want)} not listening after {timeout:.0f}s, restarting\n")
     rc, out = run([SYSTEMCTL, "restart", "mihomo"])
     if rc == 0 and want and not waiter(want):
         return 1, (out or "") + "重载后端口未能开始监听"
@@ -2850,7 +2860,7 @@ def apply_custom_config(raw_yaml: str):
         atomic_write(INBOUNDS, json.dumps(new_inbounds, indent=2, ensure_ascii=False), 0o600)
         atomic_write(PROXIES_JSON, json.dumps(new_proxies, indent=2, ensure_ascii=False), 0o600)
         atomic_write(PROVIDERS_JSON, json.dumps(new_providers, indent=2, ensure_ascii=False), 0o600)
-        rc, out = reload_core({int(i["port"]) for i in new_inbounds} | cluster_ports())
+        rc, out = reload_core({int(i["port"]) for i in new_inbounds} | cluster_ports(), restart=True)
         if rc != 0:
             raise RuntimeError("重载失败：" + out[-800:])
         if not was_custom:
@@ -2987,7 +2997,7 @@ def disable_custom_config() -> str:
             last_err = out[-800:]
             sys.stderr.write(f"disable_custom_config: {name} state failed mihomo -t, trying next\n")
         if used:
-            rc, out = reload_core()
+            rc, out = reload_core(restart=True)
             if rc != 0:
                 raise RuntimeError("重载失败：" + out[-800:])
     except Exception:
@@ -3057,7 +3067,7 @@ def reset_to_template_config():
         rc, out = validate_config()
         if rc != 0:
             raise RuntimeError("配置校验失败（mihomo -t）：" + out[-800:])
-        rc, out = reload_core()
+        rc, out = reload_core(restart=True)
         if rc != 0:
             raise RuntimeError("重载失败：" + out[-800:])
         for p in (NODES_TSV, INBOUNDS, PROXIES_JSON, PROVIDERS_JSON):

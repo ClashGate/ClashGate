@@ -1355,21 +1355,30 @@ class ClusterTest(unittest.TestCase):
             up["after"] = 0
             self.assertEqual(P.reload_core({1000}, timeout=1)[0], 0)
             self.assertEqual(calls, ["reload", "restart"])
+            calls.clear()
+            fake_run.refuse = False
+            up["after"] = 0
+            self.assertEqual(P.reload_core({1000}, timeout=1, restart=True)[0], 0)
+            self.assertEqual(calls, ["restart"])
 
     def test_config_changes_reload_instead_of_restart(self):
-        """Only a new core binary and renewed certificates still restart the core."""
+        """Regular panel edits hot-reload; full custom-config switches restart cleanly."""
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         act = h[h.index("def do_action"):]
         act = act[:act.index("\n    def ", 10)]
         self.assertIn("reload_core(", act)
         self.assertNotIn("mihomo_status()", act)   # no port check right after the signal
         cfg = read(os.path.join(REPO, "panel/cg_config.py"))
-        for fn in ("def apply_custom_config", "def disable_custom_config", "def reset_to_template_config",
-                   "def refresh_template_if_flagged"):
+        for fn in ("def apply_custom_config", "def disable_custom_config", "def reset_to_template_config"):
             body = cfg[cfg.index(fn):]
             body = body[:body.index("\ndef ", 10)]
             self.assertIn("reload_core(", body, fn)
+            self.assertIn("restart=True", body, fn)
             self.assertNotIn('rc, out = run([SYSTEMCTL, "restart", "mihomo"])', body, fn)
+        ref = cfg[cfg.index("def refresh_template_if_flagged"):]
+        ref = ref[:ref.index("\ndef ", 10)]
+        self.assertIn("reload_core(", ref)
+        self.assertNotIn("restart=True", ref)
         cl = read(os.path.join(REPO, "panel/cg_cluster.py"))
         live = cl[cl.index("def apply_cluster_live"):]
         live = live[:live.index("\ndef ", 10)]
