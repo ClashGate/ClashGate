@@ -356,7 +356,7 @@ TABLE = [
     ("{} 的密码必须是 {} 字节密钥的 base64", "The {} password must be the base64 of a {}-byte key"),
     ("密码无效（1-128 位，不能有空格）", "Invalid password (1-128 characters, no spaces)"),
     ("混淆密码无效（1-128 位，不能有空格）", "Invalid obfuscation password (1-128 characters, no spaces)"),
-    ("PSK 无效（8-128 位字母、数字或 base64 字符）", "Invalid PSK (8-128 letters, digits or base64 characters)"),
+    ("PSK 无效（12-128 位字母、数字或 base64 字符）", "Invalid PSK (12-128 letters, digits or base64 characters)"),
     ("用户名无效（1-32 位字母、数字及 . _ -）", "Invalid username (1-32 letters, digits, . _ -)"),
     ("不支持的 AEAD 加密", "Unsupported AEAD cipher"),
     ("不支持的表格类型", "Unsupported table type"),

@@ -1,4 +1,5 @@
 <script setup>
+import { computed, ref } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
@@ -21,33 +22,13 @@ const {
   pageMode,
   isXmas,
   state,
-  normalizeCluster,
   showPendingDiff,
-  showTrafficDetail,
   showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
-  cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
-  cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
   showPasswordModal,
   passwordForm,
-  openPasswordModal,
   closePasswordModal,
   submitChangePassword,
   confirmDialog,
-  openConfirmDialog,
   closeConfirmDialog,
   cancelConfirmDialog,
   acceptConfirmDialog,
@@ -57,65 +38,22 @@ const {
   pageTitle,
   coreUpdate,
   panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
   upgradeInProgress,
   panelHasUpdate,
   coreHasUpdate,
   versionLabel,
   updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
-  converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
   activeTab,
-  scrollActiveNavIntoView,
   busyKey,
-  copiedKey,
   langOpen,
   langMenuStyle,
   toast,
-  toastTimer,
   toggleToastDetail,
   closeToast,
   toggleLangMenu,
   pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
-  converterInput,
-  converterOutput,
-  converterError,
-  certModeForm,
-  certRegenLock,
-  certModeValue,
-  certModeLabel,
-  certDomainDisplay,
-  certIssuerDisplay,
-  certExpiresDisplay,
-  certDaysValue,
-  certIsTemp,
   certAlert,
-  certBaselineMode,
-  certModeDirty,
-  certRegenDisabled,
-  submitCertMode,
   trafficDisplay,
-  trafficDetail,
   trafficUp,
   trafficDown,
   trafficRate,
@@ -123,97 +61,41 @@ const {
   nodesOnlineText,
   uptimeText,
   togglePendingDiff,
-  updateCoreDirect,
   checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
   applyConfig,
-  copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
-  nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
-  nodeNameOverLimit,
-  nodeNameHint,
-  saveNodeName,
-  clusterForm,
-  clusterTouched,
-  clusterUrlError,
-  clusterUrlErr,
-  clusterPwErr,
-  submitAddCluster,
-  removeClusterMember,
-  listSep,
-  syncCluster,
-  leaveCluster,
   clusterTask,
-  loadFileInto,
-  fillCurrentInboundsToConverter,
-  convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
-  createRoutingForm,
-  importRoutingForm,
-  routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
-  createRoutingGroup,
-  importRoutingGroup,
-  confirmDeleteRouting,
-  renameRouting,
   renameDialog,
   closeRenameDialog,
   acceptRenameDialog,
-  routingPanelOpen,
-  routingRuleDraft,
-  routingProvForm,
-  isLocalRoutingGroup,
-  toggleRoutingPanel,
-  saveLocalRoutingRules,
-  addRoutingProvider,
-  deleteRoutingProvider,
-  routingDragIdx,
-  routingDragOver,
-  onRoutingDragStart,
-  onRoutingDrop,
-  tabLockedMsg,
   selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
   confirmUpdateCore,
 } = usePanel()
+
+const loginPwRevealed = ref(false)
+const loginSubmitting = ref(false)
+
+const navItems = computed(() => [
+  { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
+  { tab: 'outbounds', label: t('服务端出站'), icon: 'outbound', active: activeTab.value === 'outbounds' },
+  {
+    tab: 'routing',
+    label: t('服务端分流'),
+    icon: state.custom_server_enabled ? 'lock' : 'routing',
+    locked: state.custom_server_enabled,
+    active: !state.custom_server_enabled && activeTab.value === 'routing',
+  },
+  { tab: 'cluster', label: t('集群'), icon: 'cluster', active: activeTab.value === 'cluster' },
+  { tab: 'readable', label: t('节点转换'), icon: 'convert', active: activeTab.value === 'readable' },
+  { tab: 'certs', id: 'tab-certs', label: t('HTTPS 证书'), icon: 'shield', active: activeTab.value === 'certs' },
+  {
+    tab: 'advanced',
+    label: t('自定义服务端'),
+    icon: state.custom_server_enabled ? 'server' : 'lock',
+    locked: !state.custom_server_enabled,
+    active: state.custom_server_enabled && activeTab.value === 'advanced',
+  },
+  { tab: 'settings', label: t('设置'), icon: 'settings', active: activeTab.value === 'settings' || activeTab.value === 'about' },
+])
 </script>
 
 <template>
@@ -261,7 +143,7 @@ const {
         <span>{{ boot.login_error }}</span>
       </div>
 
-      <form method="post" action="/login" class="space-y-4">
+      <form method="post" action="/login" class="space-y-4" @submit="loginSubmitting = true">
         <div>
           <label for="u" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('管理员账号') }}</label>
           <input
@@ -275,22 +157,36 @@ const {
         </div>
         <div>
           <label for="p" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('面板密码') }}</label>
-          <input
-            id="p"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            :placeholder="t('请输入面板密码')"
-            required
-            autofocus
-            class="cg-input w-full h-10 px-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
-          />
+          <div dir="ltr" class="relative">
+            <input
+              id="p"
+              name="password"
+              :type="loginPwRevealed ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="t('请输入面板密码')"
+              required
+              autofocus
+              class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
+            />
+            <button
+              id="login-pw-eye"
+              type="button"
+              class="absolute inset-y-0 right-0 w-10 flex items-center justify-center rounded-r-xl text-slate-500 hover:text-slate-800 cursor-pointer"
+              :aria-label="loginPwRevealed ? t('隐藏密码') : t('显示密码')"
+              :title="loginPwRevealed ? t('隐藏密码') : t('显示密码')"
+              :aria-pressed="loginPwRevealed ? 'true' : 'false'"
+              @click="loginPwRevealed = !loginPwRevealed"
+            >
+              <CgIcon :name="loginPwRevealed ? 'eyeOff' : 'eye'" :size="16" />
+            </button>
+          </div>
         </div>
         <button
           type="submit"
-          class="cg-btn-primary w-full h-10 mt-2 rounded-xl font-semibold text-sm cursor-pointer"
+          :disabled="loginSubmitting"
+          class="cg-btn-primary w-full h-10 mt-2 rounded-xl disabled:opacity-50 font-semibold text-sm cursor-pointer inline-flex items-center justify-center gap-2"
         >
-          {{ t('登 录') }}
+          <CgSpinner v-if="loginSubmitting" :size="14" light />{{ loginSubmitting ? t('登录中…') : t('登 录') }}
         </button>
       </form>
     </div>
@@ -375,8 +271,8 @@ const {
             <input id="rename-input" data-autofocus v-model="renameDialog.name" @keydown.enter.prevent="acceptRenameDialog" @keydown.esc="closeRenameDialog" class="cg-input mt-1 w-full h-10 px-3 rounded-xl border border-slate-200 text-sm" />
           </label>
           <div class="flex items-center justify-end gap-2.5 pt-2">
-            <button type="button" @click="closeRenameDialog" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer">{{ t('取消') }}</button>
-            <button type="button" @click="acceptRenameDialog" :disabled="!String(renameDialog.name || '').trim()" class="cg-btn-primary px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer">{{ t('确认') }}</button>
+            <button type="button" @click="closeRenameDialog" class="cg-btn-sm cg-btn-secondary">{{ t('取消') }}</button>
+            <button type="button" @click="acceptRenameDialog" :disabled="!String(renameDialog.name || '').trim()" class="cg-btn-primary cg-btn-sm">{{ t('确认') }}</button>
           </div>
         </div>
       </div>
@@ -449,7 +345,7 @@ const {
             <button
               type="button"
               @click="cancelConfirmDialog"
-              class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer"
+              class="cg-btn-sm cg-btn-secondary"
             >
               {{ confirmDialog.cancelText || t('取消') }}
             </button>
@@ -462,7 +358,7 @@ const {
                   ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-xs'
                   : confirmDialog.tone === 'emerald'
                     ? 'cg-btn-primary'
-                    : 'bg-amber-500 hover:bg-amber-400 text-white shadow-xs'
+                    : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
               "
             >
               {{ confirmDialog.confirmText || t('确认') }}
@@ -486,7 +382,7 @@ const {
           aria-modal="true"
           aria-labelledby="password-dialog-title"
           tabindex="-1"
-          class="cg-modal-panel w-full max-w-md bg-white rounded-2xl border border-emerald-100/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
+          class="cg-modal-panel w-full max-w-md bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
         >
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -548,14 +444,14 @@ const {
               <button
                 type="button"
                 @click="closePasswordModal"
-                class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer"
+                class="cg-btn-sm cg-btn-secondary"
               >
                 {{ t('取消') }}
               </button>
               <button
                 type="submit"
                 :disabled="busyKey === '/action/change-password'"
-                class="cg-btn-primary px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer inline-flex items-center justify-center gap-1.5"
+                class="cg-btn-primary cg-btn-sm"
               >
                 <CgSpinner v-if="busyKey === '/action/change-password'" :size="13" light />{{ busyKey === '/action/change-password' ? t('保存中…') : t('确认修改') }}
               </button>
@@ -579,7 +475,7 @@ const {
           aria-modal="true"
           aria-labelledby="subqr-dialog-title"
           tabindex="-1"
-          class="cg-modal-panel w-full max-w-sm bg-white rounded-2xl border border-emerald-100/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
+          class="cg-modal-panel w-full max-w-sm bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
         >
           <div class="flex items-center justify-between gap-2">
             <h3 id="subqr-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('订阅二维码') }}</h3>
@@ -597,7 +493,7 @@ const {
               id="sub-qr"
               :src="state.sub_qr_data_url"
               :alt="t('订阅二维码')"
-              class="w-48 h-48 rounded-2xl bg-white p-2.5 border border-emerald-200/80 shadow-xs"
+              class="cg-qr-box w-48 h-48 rounded-2xl p-2.5 border border-slate-200/90 shadow-xs"
             />
             <p class="text-xs text-slate-500 text-center">{{ t('扫码导入 Clash / Mihomo 订阅') }}</p>
           </div>
@@ -605,7 +501,7 @@ const {
             <button
               type="button"
               @click="showSubQrModal = false"
-              class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer"
+              class="cg-btn-sm cg-btn-secondary"
             >
               {{ t('关闭') }}
             </button>
@@ -626,34 +522,16 @@ const {
         </div>
         <div class="cg-nav-label">{{ t('导航') }}</div>
         <nav class="flex flex-col gap-1" aria-label="pages">
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'inbounds' }" @click="selectTab('inbounds')">
-            <CgIcon name="house" />{{ t('首页') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'outbounds' }" @click="selectTab('outbounds')">
-            <CgIcon name="outbound" />{{ t('服务端出站') }}
-          </button>
-          <button type="button" class="cg-nav" :class="state.custom_server_enabled ? 'is-locked' : { 'is-active': activeTab === 'routing' }" @click="selectTab('routing')">
-            <CgIcon :name="state.custom_server_enabled ? 'lock' : 'routing'" />{{ t('服务端分流') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'cluster' }" @click="selectTab('cluster')">
-            <CgIcon name="cluster" />{{ t('集群') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'readable' }" @click="selectTab('readable')">
-            <CgIcon name="convert" />{{ t('节点转换') }}
-          </button>
-          <button id="tab-certs" type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'certs' }" @click="selectTab('certs')">
-            <CgIcon name="shield" />{{ t('HTTPS 证书') }}
-          </button>
           <button
+            v-for="item in navItems"
+            :key="item.tab"
+            :id="item.id"
             type="button"
             class="cg-nav"
-            :class="state.custom_server_enabled ? { 'is-active': activeTab === 'advanced' } : 'is-locked'"
-            @click="selectTab('advanced')"
+            :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
+            @click="selectTab(item.tab)"
           >
-            <CgIcon :name="state.custom_server_enabled ? 'server' : 'lock'" />{{ t('自定义服务端') }}
-          </button>
-          <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'settings' || activeTab === 'about' }" @click="selectTab('settings')">
-            <CgIcon name="settings" />{{ t('设置') }}
+            <CgIcon :name="item.icon" />{{ item.label }}
           </button>
         </nav>
         <div v-if="isXmas" class="cg-xmas-side" aria-hidden="true"><XmasArt kind="scene" /></div>
@@ -768,6 +646,7 @@ const {
             :tabindex="state.pending_reload_count > 0 ? 0 : undefined"
             @click="togglePendingDiff"
             @keydown.enter.prevent="togglePendingDiff"
+            @keydown.space.prevent="togglePendingDiff"
             class="cg-rail-cell"
             :class="{ 'is-pending is-action': state.pending_reload_count > 0 }"
             :aria-expanded="state.pending_reload_count > 0 ? (showPendingDiff ? 'true' : 'false') : undefined"
@@ -860,7 +739,7 @@ const {
             <CgIcon name="shield" :size="15" />
             <span class="cg-wrap">{{ certAlert }}</span>
           </span>
-          <span class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold">{{ t('去处理') }}<CgIcon name="chevron" :size="13" /></span>
+          <span class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold">{{ t('去处理') }}<CgIcon name="chevron" :size="13" class="rtl:rotate-180" /></span>
         </button>
 
         <Transition name="cg-collapse">
@@ -909,34 +788,15 @@ const {
       </div>
 
       <nav class="cg-mobile-nav lg:hidden" aria-label="pages">
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'inbounds' }" @click="selectTab('inbounds')">
-          <CgIcon name="house" :size="15" />{{ t('首页') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'outbounds' }" @click="selectTab('outbounds')">
-          <CgIcon name="outbound" :size="15" />{{ t('服务端出站') }}
-        </button>
-        <button type="button" class="cg-nav" :class="state.custom_server_enabled ? 'is-locked' : { 'is-active': activeTab === 'routing' }" @click="selectTab('routing')">
-          <CgIcon :name="state.custom_server_enabled ? 'lock' : 'routing'" :size="15" />{{ t('服务端分流') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'cluster' }" @click="selectTab('cluster')">
-          <CgIcon name="cluster" :size="15" />{{ t('集群') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'readable' }" @click="selectTab('readable')">
-          <CgIcon name="convert" :size="15" />{{ t('节点转换') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'certs' }" @click="selectTab('certs')">
-          <CgIcon name="shield" :size="15" />{{ t('HTTPS 证书') }}
-        </button>
         <button
+          v-for="item in navItems"
+          :key="'m-' + item.tab"
           type="button"
           class="cg-nav"
-          :class="state.custom_server_enabled ? { 'is-active': activeTab === 'advanced' } : 'is-locked'"
-          @click="selectTab('advanced')"
+          :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
+          @click="selectTab(item.tab)"
         >
-          <CgIcon :name="state.custom_server_enabled ? 'server' : 'lock'" :size="15" />{{ t('自定义服务端') }}
-        </button>
-        <button type="button" class="cg-nav" :class="{ 'is-active': activeTab === 'settings' || activeTab === 'about' }" @click="selectTab('settings')">
-          <CgIcon name="settings" :size="15" />{{ t('设置') }}
+          <CgIcon :name="item.icon" :size="15" />{{ item.label }}
         </button>
       </nav>
 

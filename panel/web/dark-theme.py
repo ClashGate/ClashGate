@@ -30,6 +30,7 @@ TAILWIND = {
     "--color-amber-300": "oklch(87.9% .169 91.605)",
     "--color-amber-400": "oklch(82.8% .189 84.429)",
     "--color-amber-500": "oklch(76.9% .188 70.08)",
+    "--color-amber-600": "oklch(66.6% .179 58.318)",
     "--color-amber-700": "oklch(55.5% .163 48.998)",
     "--color-amber-800": "oklch(47.3% .137 46.201)",
     "--color-amber-900": "oklch(41.4% .112 45.904)",
@@ -315,6 +316,7 @@ def build():
         + class_rules("\n".join(sources))
         + mirror(style)
         + f"{PFX} body {{\n  background: {PAGE_BG};\n}}\n"
+        + f"{PFX} .cg-qr-box {{\n  background-color: #ffffff;\n}}\n"
     )
 
 

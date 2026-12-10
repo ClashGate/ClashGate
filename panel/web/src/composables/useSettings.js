@@ -82,7 +82,7 @@ export function useSettings(p) {
       '/action/settings'
     )
     if (res && res.ok && !next && activeTab.value === 'advanced') selectTab('inbounds')
-    if (res && res.ok && next && (activeTab.value === 'routing' || activeTab.value === 'cluster')) selectTab('inbounds')
+    if (res && res.ok && next && activeTab.value === 'routing') selectTab('inbounds')
   }
 
   async function toggleAutoUpdate() {

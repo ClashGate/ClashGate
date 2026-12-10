@@ -2,10 +2,10 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed } from 'vue'
 import { t } from '../i18n.js'
-import { postForm } from './api.js'
+import { getJson, postForm } from './api.js'
 
 export function useCerts(p) {
-  const { applyServerState, busyKey, maskAllSensitive, openConfirmDialog, postAction, showToast, state } = p
+  const { applyServerState, busyKey, guardBusy, maskAllSensitive, openConfirmDialog, postAction, showToast, state } = p
 
   // HTTPS Certificate management state
   const certModeForm = reactive({
@@ -92,17 +92,10 @@ export function useCerts(p) {
       await new Promise((r) => setTimeout(r, 1500))
       let d = null
       try {
-        const res = await fetch('/api/cert-task-status', {
-          headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (res.status === 401) {
-          window.location.href = '/login'
-          return
-        }
-        if (!res.ok) continue
-        d = await res.json()
+        const { data, unauthorized } = await getJson('/api/cert-task-status')
+        if (unauthorized) return
+        if (!data) continue
+        d = data
       } catch {
         continue
       }
@@ -119,7 +112,7 @@ export function useCerts(p) {
   }
 
   async function runCertTask(url, params, key) {
-    if (busyKey.value) return
+    if (guardBusy()) return
     busyKey.value = key
     certRegenLock.value = true
     certTaskElapsed.value = 0

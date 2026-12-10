@@ -126,7 +126,7 @@ def cluster_pending_id(p: dict) -> str:
 
 def cluster_instance_id() -> str:
     """Random id of this panel, so a panel can recognise itself and a re-join replaces the old link."""
-    with _CLUSTER_TICKETS_LOCK:
+    with LOCK:
         st = load_cluster()
         if not _INST_RE.fullmatch(st["instance"]):
             st["instance"] = secrets.token_hex(16)
@@ -259,14 +259,8 @@ def cluster_ufw_specs(st: dict = None) -> set:
 
 
 def vless_mlkem768_pair() -> tuple:
-    """(server decryption, client encryption) from `mihomo generate vless-mlkem768` (its Lazy-Config:
-    mlkem768x25519plus.native.600s.<ML-KEM-768 seed> / mlkem768x25519plus.native.0rtt.<client key>)."""
-    rc, out = run([resolve_mihomo_bin(), "generate", "vless-mlkem768"])
-    dec = re.search(r'\[Server\]\s*decryption:\s*"([^"]+)"', out)
-    enc = re.search(r'\[Client\]\s*encryption:\s*"([^"]+)"', out)
-    if rc != 0 or not dec or not enc or not dec.group(1).startswith("mlkem768x25519plus."):
-        raise RuntimeError("当前内核不支持 VLESS 后量子加密（vless-mlkem768），请先到「设置」页点「更新内核」")
-    return dec.group(1), enc.group(1)
+    """(server decryption, client encryption) from `mihomo generate vless-mlkem768`."""
+    return vless_mlkem768_keypair()
 
 
 def used_proxy_names() -> set:
@@ -320,6 +314,8 @@ def _live_conf_with_cluster() -> str:
     with open(CONF) as f:
         live = f.read()
     lst = "".join(_read_frag(p, files) for p in (FRAG_REALITY, FRAG_EXTRA)) + _read_frag(FRAG_CLUSTER_LISTENERS)
+    if ipv6_only():
+        lst = ipv6_listen(lst)
     prox = "\n".join(l for l in (_read_frag(FRAG_PROXIES, files) + "\n" + _read_frag(FRAG_CLUSTER_PROXIES)).splitlines()
                      if l.strip())
     live = replace_top_level_yaml_section(live, "listeners", ("listeners:\n" + lst) if lst.strip() else "listeners: []\n")
@@ -480,24 +476,29 @@ def custom_conf_with_cluster(raw: str, old_names: set = None, renames: dict = No
     raw = replace_top_level_yaml_section(raw, "listeners", ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n")
     return replace_top_level_yaml_section(raw, "proxies", ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n")
 
-def _controller(method: str, path: str, body: dict = None):
+def _controller(method: str, path: str, body: dict = None, env: dict = None, timeout: float = 3.0):
     """The running core's API on this server (same access as the panel's traffic counter). None on error."""
-    env = read_env()
+    if env is None:
+        env = read_env()
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     secret = get_mihomo_secret(env)
     if secret:
         headers["Authorization"] = f"Bearer {secret}"
     data = json.dumps(body).encode() if body is not None else None
-    for scheme in (("https", "http") if _controller_uses_tls(env) else ("http", "https")):
-        req = urllib.request.Request(f"{scheme}://127.0.0.1:{get_controller_port(env)}{path}", data=data,
-                                     headers=headers, method=method)
-        try:
-            ctx = ssl._create_unverified_context() if scheme == "https" else None   # loopback only
-            with urllib.request.urlopen(req, context=ctx, timeout=3) as r:
-                raw = r.read().decode("utf-8", "replace")
-            return json.loads(raw) if raw.strip() else {}
-        except Exception:
-            continue
+    port = get_controller_port(env)
+    hosts = ("[::1]", "127.0.0.1") if ipv6_only() else ("127.0.0.1", "[::1]")
+    schemes = ("https", "http") if _controller_uses_tls(env) else ("http", "https")
+    for host in hosts:
+        for scheme in schemes:
+            req = urllib.request.Request(f"{scheme}://{host}:{port}{path}", data=data,
+                                         headers=headers, method=method)
+            try:
+                ctx = ssl._create_unverified_context() if scheme == "https" else None   # loopback only
+                with urllib.request.urlopen(req, context=ctx, timeout=timeout) as r:
+                    raw = r.read().decode("utf-8", "replace")
+                return json.loads(raw) if raw.strip() else {}
+            except Exception:
+                continue
     return None
 
 
@@ -630,14 +631,19 @@ def cluster_http(base: str, path: str, data: dict = None, timeout: int = 15) -> 
                                           **({"Content-Type": "application/x-www-form-urlencoded"} if body else {})})
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_cluster_ssl_context()), _NoRedirect)
     try:
-        resp = opener.open(req, timeout=timeout)
-        status, server, raw = resp.status, resp.headers.get("Server", ""), resp.read(1 << 20)
+        with opener.open(req, timeout=timeout) as resp:
+            status, server, raw = resp.status, resp.headers.get("Server", ""), resp.read(1 << 20)
     except urllib.error.HTTPError as e:
         status, server = e.code, e.headers.get("Server", "") if e.headers else ""
         try:
             raw = e.read(1 << 20)
         except Exception:
             raw = b""
+        finally:
+            try:
+                e.close()
+            except Exception:
+                pass
     except urllib.error.URLError as e:
         r = e.reason
         if isinstance(r, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(r):
@@ -1518,6 +1524,7 @@ def start_cluster_watch(delay: float = 300, every: float = CLUSTER_WATCH_EVERY):
         time.sleep(delay + secrets.randbelow(CLUSTER_WATCH_SPREAD + 1))
         while True:
             if _CLUSTER_OP_LOCK.acquire(blocking=False):
+                _CLUSTER_CANCEL.clear()
                 _WATCH["on"] = True
                 try:
                     rep = cluster_watch_once()

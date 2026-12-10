@@ -30,6 +30,7 @@ html[data-theme="dark"] {
   --color-amber-300: oklch(31.8% 0.070 91.605);
   --color-amber-400: oklch(82.8% 0.189 84.429);
   --color-amber-500: oklch(76.9% 0.188 70.080);
+  --color-amber-600: oklch(66.6% 0.179 58.318);
   --color-amber-700: oklch(60.6% 0.163 48.998);
   --color-amber-800: oklch(67.9% 0.137 46.201);
   --color-amber-900: oklch(73.2% 0.112 45.904);
@@ -55,7 +56,6 @@ html[data-theme="dark"] {
   --color-violet-200: oklch(30.4% 0.057 293.283);
   --color-violet-700: oklch(66.3% 0.270 292.581);
 }
-html[data-theme="dark"] .bg-\[\#f1f6fe\] { background-color: #1a1e26; }
 html[data-theme="dark"] .bg-\[\#f5f8fd\] { background-color: #1a1d23; }
 html[data-theme="dark"] .bg-\[\#f7f9fc\] { background-color: #181c22; }
 html[data-theme="dark"] .bg-slate-900\/25 { background-color: rgba(0, 0, 0, 0.55); }
@@ -120,9 +120,6 @@ html[data-theme="dark"] .cg-btn-primary {
 html[data-theme="dark"] .cg-btn-primary:hover:not(:disabled) {
   background: #1558b8;
 }
-html[data-theme="dark"] .cg-kicker {
-  color: #596574;
-}
 html[data-theme="dark"] .cg-page-title {
   color: #cad7e8;
 }
@@ -140,20 +137,6 @@ html[data-theme="dark"] .cg-brand-sub {
 }
 html[data-theme="dark"] .cg-nav-label {
   color: #596574;
-}
-html[data-theme="dark"] .cg-side-foot {
-  border-top: 1px solid #23272f;
-  color: #778497;
-}
-html[data-theme="dark"] .cg-side-dot {
-  background: #596574;
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.396);
-}
-html[data-theme="dark"] .cg-side-dot.is-ok {
-  background: #2fb47c;
-}
-html[data-theme="dark"] .cg-side-dot.is-bad {
-  background: #e5534b;
 }
 html[data-theme="dark"] .cg-top {
   background: linear-gradient(180deg, rgba(21, 25, 30, 0.86), rgba(23, 27, 32, 0.78));
@@ -441,10 +424,6 @@ html[data-theme="dark"] .cg-actions::-webkit-scrollbar-thumb,
 html[data-theme="dark"] .cg-mobile-nav::-webkit-scrollbar-thumb {
   background: rgba(141, 155, 173, 0.35);
 }
-html[data-theme="dark"] .cg-stat-card {
-  border-color: #23272f;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.096);
-}
 html[data-theme="dark"] .cg-btn-primary:hover:not(:disabled) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.024),
     0 1px 2px rgba(21, 88, 184, 0.25),
@@ -498,6 +477,12 @@ html[data-theme="dark"] .cg-app h2 {
 html[data-theme="dark"] .cg-app button.bg-white.border {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.088);
 }
+html[data-theme="dark"] .cg-qr-box {
+  background-color: #15191e;
+}
 html[data-theme="dark"] body {
   background: #0f1318;
+}
+html[data-theme="dark"] .cg-qr-box {
+  background-color: #ffffff;
 }

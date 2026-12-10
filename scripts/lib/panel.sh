@@ -62,9 +62,10 @@ setup_panel() {
 }
 
 panel_https_ok() { # 本机访问面板 HTTPS（跳过证书校验，只验证 HTTPS 通路）
-  local h p
+  local h p lo=127.0.0.1
   h=$(panel_host); p=$(panel_port)
-  curl -fsSk --max-time 10 --resolve "$h:$p:127.0.0.1" "https://$h:$p$1" 2>/dev/null
+  [[ ${SERVER_IP:-} == *:* ]] && lo='[::1]'
+  curl -fsSk --max-time 10 --resolve "$h:$p:$lo" "https://$h:$p$1" 2>/dev/null
 }
 
 panel_cfg_get() { jq -r --arg k "$1" '.[$k] // empty' "$PANEL_CFG" 2>/dev/null || true; }

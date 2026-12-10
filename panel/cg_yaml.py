@@ -175,7 +175,7 @@ def parse_yaml_lines(lines: list, idx: int = 0, min_indent: int = 0):
             else:
                 k, sep, v = split_kv(rest)
                 if sep:
-                    item_indent = ind + 2
+                    item_indent = ind + (len(txt) - len(txt[1:].lstrip(" ")))
                     virtual = [(item_indent, rest)]
                     while idx < len(lines) and lines[idx][0] >= item_indent:
                         virtual.append(lines[idx])
@@ -340,6 +340,15 @@ def yaml_scalar(v, key: str = "") -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
+def _yaml_key(k) -> str:
+    s = str(k)
+    if (re.fullmatch(r"[A-Za-z0-9._-]+", s)
+            and s.lower() not in ("true", "false", "null", "yes", "no", "on", "off", "y", "n")
+            and not _YAML_NON_STRING.fullmatch(s)):
+        return s
+    return json.dumps(s, ensure_ascii=False)
+
+
 def dump_yaml_map(d: dict, indent: int = 4, first_dash: bool = False) -> list:
     priority = ("name", "type", "server", "port")
     keys = [k for k in priority if k in d] + [k for k in d if k not in priority]
@@ -347,7 +356,7 @@ def dump_yaml_map(d: dict, indent: int = 4, first_dash: bool = False) -> list:
     for idx, k in enumerate(keys):
         v = d[k]
         prefix = (" " * (indent - 2) + "- ") if (idx == 0 and first_dash) else (" " * indent)
-        ks = k if re.fullmatch(r"[A-Za-z0-9._-]+", str(k)) else json.dumps(str(k), ensure_ascii=False)
+        ks = _yaml_key(k)
         if isinstance(v, dict):
             if not v:
                 lines.append(f"{prefix}{ks}: {{}}")
@@ -406,7 +415,7 @@ def dump_yaml_providers(providers: dict) -> str:
     """Render proxy-providers dict as 2-space indented YAML mapping entries."""
     lines = []
     for name, cfg in providers.items():
-        ks = name if re.fullmatch(r"[A-Za-z0-9._-]+", str(name)) else json.dumps(str(name), ensure_ascii=False)
+        ks = _yaml_key(name)
         lines.append(f"  {ks}:")
         lines.extend(dump_yaml_map(cfg, indent=4, first_dash=False))
     return "\n".join(lines) + ("\n" if lines else "")

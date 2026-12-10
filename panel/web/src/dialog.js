@@ -18,16 +18,17 @@ export const vCgDialog = {
       if (!list.length) { ev.preventDefault(); return }
       const head = list[0]
       const tail = list[list.length - 1]
-      if (ev.shiftKey && (document.activeElement === head || !el.contains(document.activeElement))) {
+      const inside = el.contains(document.activeElement)
+      if (ev.shiftKey && (document.activeElement === head || !inside)) {
         ev.preventDefault(); tail.focus()
-      } else if (!ev.shiftKey && document.activeElement === tail) {
+      } else if (!ev.shiftKey && (document.activeElement === tail || !inside)) {
         ev.preventDefault(); head.focus()
       }
     }
-    el.addEventListener('keydown', el.__cgTrap)
+    document.addEventListener('keydown', el.__cgTrap)
   },
   unmounted(el) {
-    el.removeEventListener('keydown', el.__cgTrap)
+    document.removeEventListener('keydown', el.__cgTrap)
     const prev = el.__cgPrev
     el.__cgPrev = null
     if (prev && typeof prev.focus === 'function' && document.contains(prev)) {

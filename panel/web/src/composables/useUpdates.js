@@ -2,9 +2,10 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, computed } from 'vue'
 import { t } from '../i18n.js'
+import { getJson, postForm } from './api.js'
 
 export function useUpdates(p) {
-  const { applyServerState, busyKey, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
+  const { applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
 
   const coreUpdate = computed(() => state.update_check.core || {})
   const panelUpdate = computed(() => state.update_check.panel || {})
@@ -85,7 +86,7 @@ export function useUpdates(p) {
   }
 
   function confirmUpdateCore() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     openConfirmDialog({
       title: t('更新内核'),
       message: t('将下载最新的 Mihomo 内核并重启。重启时所有连接会中断几秒钟，客户端会自动重连。'),
@@ -96,63 +97,40 @@ export function useUpdates(p) {
   }
 
   async function updateCoreDirect() {
-    if (busyKey.value) return
+    if (guardBusy()) return
     busyKey.value = '/action/update-core'
-    const body = new URLSearchParams({ csrf: state.csrf, async: '1' }).toString()
     try {
-      const startRes = await fetch('/action/update-core', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Requested-With': 'fetch',
-          Accept: 'application/json',
-        },
-        body,
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-      if (startRes.status === 401) {
-        window.location.href = '/login'
-        return
-      }
-      const startData = await startRes.json().catch(() => null)
-      if (startData && startData.running === false) {
-        busyKey.value = ''
-        if (startData.state) applyServerState(startData.state)
-        showToast(startData.msg || (startData.ok ? t('内核更新成功') : t('更新内核失败')), !!startData.ok)
-        return
-      }
-    } catch {
-      // Fall through to poll /api/update-core-status
-    }
-
-    const deadline = Date.now() + 180000
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1200))
       try {
-        const pollRes = await fetch('/api/update-core-status', {
-          headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (pollRes.status === 401) {
-          window.location.href = '/login'
-          return
-        }
-        if (!pollRes.ok) continue
-        const pollData = await pollRes.json()
-        if (pollData && pollData.running === false) {
-          if (pollData.state) applyServerState(pollData.state)
-          showToast(pollData.msg || (pollData.ok ? t('内核更新成功') : t('更新内核失败')), !!pollData.ok)
-          busyKey.value = ''
+        const { data: startData, unauthorized } = await postForm('/action/update-core', { async: '1' }, { csrf: state.csrf })
+        if (unauthorized) return
+        if (startData && startData.running === false) {
+          if (startData.state) applyServerState(startData.state)
+          showToast(startData.msg || (startData.ok ? t('内核更新成功') : t('更新内核失败')), !!startData.ok)
           return
         }
       } catch {
-        // Transient connection drop while mihomo restarts — keep polling
+        // Fall through to poll /api/update-core-status
       }
+
+      const deadline = Date.now() + 180000
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1200))
+        try {
+          const { data: pollData, unauthorized } = await getJson('/api/update-core-status')
+          if (unauthorized) return
+          if (pollData && pollData.running === false) {
+            if (pollData.state) applyServerState(pollData.state)
+            showToast(pollData.msg || (pollData.ok ? t('内核更新成功') : t('更新内核失败')), !!pollData.ok)
+            return
+          }
+        } catch {
+          // Transient connection drop while mihomo restarts — keep polling
+        }
+      }
+      showToast(t('更新内核等待超时，请刷新页面查看内核版本状态'), false)
+    } finally {
+      busyKey.value = ''
     }
-    busyKey.value = ''
-    showToast(t('更新内核等待超时，请刷新页面查看内核版本状态'), false)
   }
 
   function toggleVersionPanel() {
@@ -161,7 +139,11 @@ export function useUpdates(p) {
 
   async function checkUpdateAndPrompt() {
     const res = await postAction('/action/check-update', {}, '/action/check-update', { silentToast: true })
-    if (!res || !res.ok) return
+    if (!res) return
+    if (!res.ok) {
+      showToast(res.msg || t('操作失败'), false, res.detail || '')
+      return
+    }
     const hasUpdate = !!res.has_update
     state.update_check.panel = {
       checked_at: Math.floor(Date.now() / 1000),
@@ -200,6 +182,7 @@ export function useUpdates(p) {
   }
 
   async function reloadPanelAfterUpgrade(previousVersion) {
+    if (upgradeInProgress.value) return
     // Upgrade runs detached on the server; the panel restarts during it.
     // Poll status (tolerating connection drops) until done, then report + reload.
     // Once we decide to reload, the page stays in the "upgrading" state until the browser

@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref } from 'vue'
 import { t } from '../i18n.js'
-import { formatFetchError } from './api.js'
+import { formatFetchError, postForm } from './api.js'
 
 export function useConverter(p) {
   const { busyKey, showToast, state } = p
@@ -42,25 +42,10 @@ export function useConverter(p) {
     if (busyKey.value) return
     busyKey.value = `convert-${mode}`
     try {
-      const body = new URLSearchParams({ csrf: state.csrf, raw }).toString()
-      const res = await fetch('/api/convert-readable', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Requested-With': 'fetch',
-          Accept: 'application/json',
-        },
-        body,
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-      if (res.status === 401) {
-        window.location.href = '/login'
-        return
-      }
-      const data = await res.json().catch(() => ({ ok: false, msg: `HTTP ${res.status}` }))
-      if (!res.ok || !data.ok) {
-        converterError.value = data.msg || t('配置解析失败，请检查格式是否正确')
+      const { res, data, unauthorized } = await postForm('/api/convert-readable', { raw }, { csrf: state.csrf })
+      if (unauthorized) return
+      if (!res.ok || !data || !data.ok) {
+        converterError.value = (data && data.msg) || t('配置解析失败，请检查格式是否正确')
         return
       }
       converterOutput.value = mode === 'single' ? data.single : data.readable

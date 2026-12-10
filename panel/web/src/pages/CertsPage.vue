@@ -5,88 +5,10 @@ import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
 
 const {
-  boot,
-  pageMode,
-  isXmas,
   state,
-  normalizeCluster,
-  showPendingDiff,
-  showVersionPanel,
-  showTrafficDetail,
-  showSubQrModal,
-  zbUrlRevealed,
-  zbSecretRevealed,
-  subUrlRevealed,
   cfTokenRevealed,
-  zbUrlEl,
-  zbSecretEl,
-  subUrlEl,
   cfTokenEl,
-  revealZbUrl,
-  revealZbSecret,
-  revealSubUrl,
-  revealCfToken,
-  maskAllSensitive,
-  handleDocumentPointerDown,
-  handleKeydown,
-  handleVisibilityChange,
-  showPasswordModal,
-  passwordForm,
-  openPasswordModal,
-  closePasswordModal,
-  submitChangePassword,
-  confirmDialog,
-  openConfirmDialog,
-  closeConfirmDialog,
-  cancelConfirmDialog,
-  acceptConfirmDialog,
-  confirmDiscardPending,
-  formatPendingItem,
-  topbarVersionText,
-  pageTitle,
-  coreUpdate,
-  panelUpdate,
-  cgVersionTuple,
-  cgVersionNewer,
-  cgShowUpdate,
-  cgSlotAfterUpgrade,
-  upgradeInProgress,
-  panelHasUpdate,
-  coreHasUpdate,
-  versionLabel,
-  updateHint,
-  applyUpdateCheck,
-  mergeUpdateSlot,
-  converterPlaceholder,
-  VALID_TABS,
-  TAB_PATHS,
-  detectInitialTab,
-  tabFromPath,
-  activeTab,
-  scrollActiveNavIntoView,
   busyKey,
-  copiedKey,
-  langOpen,
-  langMenuStyle,
-  toast,
-  toastTimer,
-  toggleLangMenu,
-  pickLang,
-  showToast,
-  PROTOCOLS,
-  DEFAULT_NAMES,
-  PROTOCOL_MAP,
-  inboundForm,
-  currentProtocol,
-  currentDefaultName,
-  PROTOCOL_HAS_OPTION,
-  sniEditable,
-  providerForm,
-  proxiesRaw,
-  customConfigText,
-  converterInput,
-  converterOutput,
-  converterError,
   certModeForm,
   certRegenLock,
   certTaskElapsed,
@@ -97,102 +19,10 @@ const {
   certExpiresDisplay,
   certDaysValue,
   certIsTemp,
-  certBaselineMode,
-  certModeDirty,
   certRegenDisabled,
   certTokenOnly,
   certFailureTime,
   submitCertMode,
-  trafficDisplay,
-  trafficDetail,
-  updateCoreDirect,
-  toggleVersionPanel,
-  checkUpdateAndPrompt,
-  statePollTimer,
-  refreshServerStateSilent,
-  applyServerState,
-  formatFetchError,
-  postAction,
-  copyRaw,
-  pendingAddReqId,
-  submitAddInbound,
-  resetInboundPassword,
-  deleteInbound,
-  resetSubUrl,
-  resetZbSecret,
-  submitAddProvider,
-  deleteProvider,
-  submitAddProxies,
-  deleteProxy,
-  CG_NODE_NAME_MAX,
-  CG_NODE_NAME_BAD,
-  CG_RESERVED_PROXY_NAMES,
-  nodeNameError,
-  nodeNameInput,
-  nodeNameSaved,
-  nodeNameLength,
-  nodeNameOverLimit,
-  nodeNameHint,
-  saveNodeName,
-  clusterForm,
-  clusterTouched,
-  clusterUrlError,
-  clusterUrlErr,
-  clusterPwErr,
-  submitAddCluster,
-  removeClusterMember,
-  listSep,
-  syncCluster,
-  leaveCluster,
-  loadFileInto,
-  fillCurrentInboundsToConverter,
-  convertConfigFormat,
-  CG_CERT_PATH,
-  CG_KEY_PATH,
-  isCertPathValue,
-  fixCertPaths,
-  saveCustomConfig,
-  submitCustomConfig,
-  resetTemplateConfig,
-  resumeUpgradeIfRunning,
-  reloadPanelAfterUpgrade,
-  createRoutingForm,
-  importRoutingForm,
-  routingGroups,
-  CLASSICAL_RULE_TYPES,
-  routingNameTaken,
-  validateClassicalRulesPaste,
-  validateHttpUrl,
-  createRoutingGroup,
-  importRoutingGroup,
-  confirmDeleteRouting,
-  renameRouting,
-  renameDialog,
-  closeRenameDialog,
-  acceptRenameDialog,
-  routingPanelOpen,
-  routingRuleDraft,
-  routingProvForm,
-  isLocalRoutingGroup,
-  toggleRoutingPanel,
-  saveLocalRoutingRules,
-  addRoutingProvider,
-  deleteRoutingProvider,
-  routingDragIdx,
-  routingDragOver,
-  onRoutingDragStart,
-  onRoutingDrop,
-  tabLockedMsg,
-  selectTab,
-  toggleCustomServer,
-  applyCustomServer,
-  toggleAutoUpdate,
-  setUpdateChannel,
-  applyUpdateChannel,
-  masqueNodeName,
-  masqueYamlNamed,
-  addMasqueOutbound,
-  retryMasque,
   confirmCertRenew,
 } = usePanel()
 </script>
@@ -245,7 +75,8 @@ const {
                 @click="confirmCertRenew"
                 class="cg-tool shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border-slate-200 text-slate-800"
               >
-                <CgIcon name="refresh" :size="14" />
+                <CgSpinner v-if="busyKey === '/action/cert'" :size="14" />
+                <CgIcon v-else name="refresh" :size="14" />
                 <span>{{ busyKey === '/action/cert' ? t('正在申请证书…') : t('立即申请 / 续期') }}</span>
                 <span v-if="busyKey === '/action/cert' && certTaskElapsed" class="tabular-nums text-slate-500">{{ certTaskElapsed }}s</span>
               </button>
@@ -257,7 +88,7 @@ const {
               id="cert-empty-notice"
               class="rounded-xl bg-amber-50/90 border border-amber-200/80 px-4 py-3 text-xs text-amber-900 leading-relaxed"
             >
-              {{ t('当前为无证书模式或未检测到证书文件（/etc/clashgate/certs/fullchain.pem）。可在下方选择 Cloudflare DNS 或端口模式自动申请证书；已有自己的证书，也可以放好文件后选择「手动证书」。') }}
+              {{ t('当前未配置证书。可在下方选择 Cloudflare DNS、端口模式或手动证书。') }}
             </div>
 
             <!-- 手动证书提示 -->
@@ -266,7 +97,7 @@ const {
               id="cert-manual-notice"
               class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-4 py-3 text-xs text-emerald-900 leading-relaxed"
             >
-              {{ t('当前为手动证书模式，证书不会自动续期。换新证书时，把新文件放进 /etc/clashgate/certs/，再在下方点「重新校验证书」。') }}
+              {{ t('手动证书不会自动续期。更新文件后请点下方「重新校验证书」。') }}
             </div>
 
             <!-- 1.47: why the last automatic request failed (kept by certctl.sh until a request succeeds) -->
@@ -346,7 +177,7 @@ const {
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换证书模式') }}</h2>
                 </div>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('自动证书（Cloudflare DNS / 端口模式）切换后会立刻重新申请，Token 错误或 80 端口被占用会返回具体原因。手动证书会先校验你放好的文件，通过后才切换。') }}
+                  {{ t('切换自动证书模式后会立即重新申请；仅在 DNS 模式下更换 Token 不会重新申请证书。') }}
                 </p>
               </div>
 
@@ -371,7 +202,7 @@ const {
                   <label for="cf-token" class="block text-xs font-semibold text-slate-700 mb-1.5">
                     {{ t('Cloudflare API Token') }}
                   </label>
-                  <div id="cf-token-wrap" class="relative">
+                  <div id="cf-token-wrap" dir="ltr" class="relative">
                     <input
                       id="cf-token"
                       ref="cfTokenEl"
@@ -382,13 +213,13 @@ const {
                       spellcheck="false"
                       dir="ltr"
                       :placeholder="t('请输入或粘贴具备 Zone.DNS 编辑权限的 Cloudflare API Token')"
-                      class="cg-input w-full h-10 ps-3.5 pe-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition"
+                      class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition"
                       :class="cfTokenRevealed ? 'text-slate-800' : 'text-slate-600 tracking-widest'"
                     />
                     <button
                       id="cf-token-eye"
                       type="button"
-                      class="absolute inset-y-0 end-0 w-10 flex items-center justify-center rounded-e-xl text-slate-500 hover:text-slate-800 cursor-pointer"
+                      class="absolute inset-y-0 right-0 w-10 flex items-center justify-center rounded-r-xl text-slate-500 hover:text-slate-800 cursor-pointer"
                       :aria-label="cfTokenRevealed ? t('隐藏 Token') : t('显示 Token')"
                       :title="cfTokenRevealed ? t('隐藏 Token') : t('显示 Token')"
                       :aria-pressed="cfTokenRevealed ? 'true' : 'false'"
@@ -404,7 +235,7 @@ const {
                   id="cert-manual-hint"
                   class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed"
                 >
-                  {{ t('先把证书和私钥放进 /etc/clashgate/certs/：证书 fullchain.pem（或 *.crt），私钥 privkey.pem（或 *.key）。放好后点下面的按钮。') }}
+                  {{ t('将 fullchain.pem 与 privkey.pem（或 .crt / .key）放入 /etc/clashgate/certs/ 后点击下方按钮。') }}
                 </div>
 
                 <button
@@ -413,17 +244,17 @@ const {
                   :disabled="certRegenDisabled"
                   class="cg-btn-primary w-full h-10 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                 >
-                  <CgSpinner v-if="certRegenLock || busyKey === '/action/cert-mode' || busyKey === '/action/cert-token'" :size="14" light />
+                  <CgSpinner v-if="busyKey === '/action/cert-mode' || busyKey === '/action/cert-token'" :size="14" light />
                   {{
                     busyKey === '/action/cert-token'
                       ? t('正在更新 Token…')
                       : certModeForm.mode === 'manual'
-                        ? certRegenLock || busyKey === '/action/cert-mode'
+                        ? busyKey === '/action/cert-mode'
                           ? t('正在校验证书…')
                           : certModeValue === 'manual'
                             ? t('重新校验证书')
                             : t('校验并切换')
-                        : certRegenLock || busyKey === '/action/cert-mode'
+                        : busyKey === '/action/cert-mode'
                           ? t('正在重新生成证书…') + (certTaskElapsed ? ` ${certTaskElapsed}s` : '')
                           : certTokenOnly
                             ? t('更新 Cloudflare API Token')
@@ -442,25 +273,11 @@ const {
               <div class="flex items-center gap-2.5">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('如何使用自己的证书') }}</h2>
               </div>
-              <p class="text-xs text-slate-500">
-                {{ t('适合已经在别处申请好证书的情况（例如云服务商或其他服务器上的证书）：') }}
-              </p>
-
-              <ol class="space-y-2.5 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>
-                  {{ t('准备证书文件（完整证书链）和对应的私钥，证书要包含当前域名 {domain}（泛域名证书也可以）。', { domain: certDomainDisplay }) }}
-                </li>
-                <li>
-                  {{ t('用 SFTP 或 scp 把文件上传到服务器的 /etc/clashgate/certs/ 目录。文件名用 fullchain.pem 和 privkey.pem，或者直接用 .crt 和 .key 文件，面板会自动识别最新放入的那一份。') }}
-                </li>
-                <li>
-                  {{ t('回到左侧点按钮。面板会检查证书是否过期、域名是否一致、私钥是否配对，通过后自动启用新证书。') }}
-                </li>
+              <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                <li>{{ t('准备包含 {domain} 的完整证书链与私钥（支持泛域名证书）。', { domain: certDomainDisplay }) }}</li>
+                <li>{{ t('上传至 /etc/clashgate/certs/，命名为 fullchain.pem 与 privkey.pem（或 .crt / .key）。') }}</li>
+                <li>{{ t('点击左侧按钮校验并启用。到期前替换文件并点「重新校验证书」即可。') }}</li>
               </ol>
-
-              <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
-                {{ t('手动证书不会自动续期。证书到期前请换上新文件，再点一次「重新校验证书」。') }}
-              </div>
             </section>
 
             <!-- Right: 端口模式要求（选择端口模式时显示） -->
@@ -472,17 +289,11 @@ const {
               <div class="flex items-center gap-2.5">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('端口模式需要准备什么') }}</h2>
               </div>
-              <p class="text-xs text-slate-500">
-                {{ t("端口模式由 Let's Encrypt 通过 80 端口验证域名，申请前请确认：") }}
-              </p>
-              <ol class="space-y-2.5 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>{{ t('域名 {domain} 的 A 记录指向本服务器的公网 IP；如果有 AAAA 记录，也要指向本机，否则请删掉。', { domain: certDomainDisplay }) }}</li>
-                <li>{{ t('使用 Cloudflare 时，把这条记录设为灰云（DNS only），不要开启橙云代理。') }}</li>
-                <li>{{ t('在云服务商的防火墙 / 安全组放行 TCP 80，并确保本机 80 端口没有被其他程序占用。') }}</li>
+              <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: certDomainDisplay }) }}</li>
+                <li>{{ t('Cloudflare 解析请设为灰云（DNS only）。') }}</li>
+                <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
               </ol>
-              <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
-                {{ t('证书到期前 30 天会自动续期，续期时同样需要 80 端口。不方便开放 80 端口时，可以改用 Cloudflare DNS。') }}
-              </div>
             </section>
 
             <!-- Right: 如何获取 Cloudflare API Token 说明卡 -->
@@ -494,45 +305,24 @@ const {
               <div class="flex items-center gap-2.5">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('如何获取 Cloudflare API Token') }}</h2>
               </div>
-              <p class="text-xs text-slate-500">
-                {{ t('按以下步骤在 Cloudflare 创建仅限 DNS 编辑权限的 API Token：') }}
-              </p>
-
-              <ol class="space-y-2.5 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+              <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
                 <li>
-                  {{ t('打开 Cloudflare Dashboard →') }}
-                  <b class="font-semibold text-slate-900">My Profile</b> →
-                  <b class="font-semibold text-slate-900">API Tokens</b>
-                  {{ t('（直达：') }}<a
+                  {{ t('打开 Cloudflare Dashboard → My Profile →') }} <a
                     href="https://dash.cloudflare.com/profile/api-tokens"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="text-emerald-700 hover:text-emerald-600 underline underline-offset-2 font-mono break-all"
-                  >https://dash.cloudflare.com/profile/api-tokens</a>）。
+                  >API Tokens</a>。
                 </li>
                 <li>
-                  {{ t('点击') }} <b class="font-semibold text-slate-900">Create Token</b>{{ t('，选择模板') }}
-                  <b class="font-semibold text-slate-900">Edit zone DNS</b>{{ t('，或自定义权限：') }}
-                  <ul class="mt-1.5 ms-4 space-y-1 list-disc text-slate-600">
-                    <li>
-                      <b class="font-semibold text-slate-800">Permissions</b>：<code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Zone</code> →
-                      <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">DNS</code> →
-                      <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Edit</code>
-                    </li>
-                    <li>
-                      <b class="font-semibold text-slate-800">Zone Resources</b>：<code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Include</code> →
-                      {{ t('选择当前面板域名所在 Zone（或具体域名）') }}
-                    </li>
-                  </ul>
+                  {{ t('点击') }} <b class="font-semibold text-slate-900">Create Token</b> →
+                  <b class="font-semibold text-slate-900">Edit zone DNS</b>{{ t('，授权当前域名所在 Zone 的') }} <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Zone.DNS Edit</code>。
                 </li>
-                <li>
-                  {{ t('创建后复制生成的 Token，粘贴到左侧输入框（Token 只显示一次）。从其他模式切过来时点「切换并重新生成证书」；已经是 DNS 模式、只换 Token 时，按钮会变成「更新 Cloudflare API Token」，不会重新申请证书。') }}
-                </li>
+                <li>{{ t('复制生成的 Token（仅显示一次），粘贴到左侧并提交。') }}</li>
               </ol>
 
               <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
-                {{ t('DNS 模式申请证书不需要 80 端口，也不受 Cloudflare 橙云影响；但管理面板和订阅链接用的是随机端口，这条域名记录仍要设为灰云（DNS only）才能访问。Token 仅保存在本机') }}
-                <code class="font-mono font-semibold">/etc/clashgate/clashgate.env</code>。
+                {{ t('无需开放 80 端口；面板与订阅使用非标端口，DNS 记录仍需设为灰云（DNS only）。') }}
               </div>
             </section>
           </div>

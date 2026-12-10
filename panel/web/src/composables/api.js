@@ -37,15 +37,17 @@ export async function postForm(url, params, { csrf, signal } = {}) {
   return { res, data, text }
 }
 
-export async function getJson(url) {
+export async function getJson(url, { signal } = {}) {
   const res = await fetch(url, {
     headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
     credentials: 'same-origin',
     cache: 'no-store',
+    signal,
   })
   if (res.status === 401) {
     window.location.href = '/login'
-    return null
+    return { res, data: null, unauthorized: true }
   }
-  return res.json()
+  const data = res.ok ? await res.json().catch(() => null) : null
+  return { res, data, unauthorized: false }
 }

@@ -2,6 +2,7 @@
 import sys
 import argparse
 import base64
+import calendar
 import hashlib
 import hmac
 import html
@@ -124,8 +125,9 @@ def asset_url(rel: str) -> str:
 
 # Panel skin (Settings): applied before first paint so the page never flashes the default look.
 # The only inline script on the page; the CSP below allows exactly this text by its hash.
-_THEME_JS = ("try{var t=localStorage.getItem('clashgate_theme');if(t==='christmas'||t==='dark'||t==='glass')"
-             "document.documentElement.dataset.theme=t}catch(e){}")
+_THEME_JS = ("try{var t=localStorage.getItem('clashgate_theme');if(!t){var n=new Date();"
+             "if(n.getMonth()===11&&n.getDate()>=22&&n.getDate()<=28)t='christmas'}"
+             "if(t==='christmas'||t==='dark'||t==='glass')document.documentElement.dataset.theme=t}catch(e){}")
 _THEME_JS_SHA = base64.b64encode(hashlib.sha256(_THEME_JS.encode()).digest()).decode()
 # Scripts only from this panel (the bundles) plus the skin snippet; no eval, no other origins.
 # Styles allow inline (Vue :style bindings, the small <style> in the page head).
@@ -178,7 +180,7 @@ def parse_cert(info: str) -> dict:
     m = re.search(r"notAfter=(.+)", info)
     if m:
         try:
-            exp = time.mktime(time.strptime(m.group(1).strip(), "%b %d %H:%M:%S %Y %Z"))
+            exp = calendar.timegm(time.strptime(m.group(1).strip(), "%b %d %H:%M:%S %Y %Z"))
             out["expires"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(exp))
             out["days"] = int((exp - time.time()) // 86400)
             out["hours"] = max(0, int((exp - time.time()) // 3600))
@@ -223,7 +225,8 @@ class Panel(BaseHTTPRequestHandler):
     trusted: dict = {}
 
     def _is_trusted(self, bucket: str, now: float) -> bool:
-        return now - self.trusted.get(bucket, 0) < SESSION_TTL
+        with _SESSION_LOCK:
+            return now - self.trusted.get(bucket, 0) < SESSION_TTL
 
     def _trust(self, bucket: str, now: float):
         with _SESSION_LOCK:
@@ -287,6 +290,10 @@ class Panel(BaseHTTPRequestHandler):
                 pass
         data = body.encode() if isinstance(body, str) else body
         headers = dict(headers or {})
+        refresh_cookie = getattr(self, "_refresh_cookie", "")
+        if refresh_cookie and "Set-Cookie" not in headers:
+            headers["Set-Cookie"] = refresh_cookie
+            self._refresh_cookie = ""
         if self.accepts_gzip() and _compressible(ctype, data):
             data = _gzip_bytes(data, cache_key)
             headers["Content-Encoding"] = "gzip"
@@ -620,14 +627,32 @@ class Panel(BaseHTTPRequestHandler):
                 f"</div></div>")
         self.send(code, render_spa_html(title, {"page": "error", "version": VERSION}, body))
 
+    def _session_cookie(self, tok: str, max_age: int = None) -> str:
+        age = SESSION_TTL if max_age is None else max_age
+        cookie = f"cs_session={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={age}"
+        if self.is_https():
+            cookie += "; Secure"
+        return cookie
+
     def session(self):
         now = time.time()
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "cs_session":
-                s = self.sessions.get(v)
-                if s and s["exp"] > now:
-                    return v, s
+                found = None
+                need_refresh = False
+                with _SESSION_LOCK:
+                    s = self.sessions.get(v)
+                    if s and s["exp"] > now:
+                        if s["exp"] - now < SESSION_TTL - 86400:
+                            s["exp"] = now + SESSION_TTL
+                            need_refresh = True
+                        found = dict(s)
+                if found:
+                    if need_refresh:
+                        remember_session(v, found)
+                        self._refresh_cookie = self._session_cookie(v)
+                    return v, found
         if os.environ.get("CLASHGATE_PREVIEW") == "1":
             return "preview", {"csrf": "preview", "exp": now + SESSION_TTL}
         return None, None
@@ -676,6 +701,8 @@ class Panel(BaseHTTPRequestHandler):
                                      {"Cache-Control": "public, max-age=86400"}, cache_key=(fp, os.path.getmtime(fp)))
             return self.send(404, "not found", "text/plain")
         if path == "/login":
+            if self.session()[1]:
+                return self.redirect("/")
             return self.send(200, self.login_page())
         if path.startswith("/sub/"):
             return self.do_sub(path)
@@ -811,7 +838,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.simple(403, "会话校验失败", "页面已过期，请刷新后重试。")
         if path == "/logout":
             forget_session(tok)
-            return self.redirect("/login", "cs_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict")
+            self._refresh_cookie = ""
+            return self.redirect("/login", self._session_cookie("", 0))
         if path == "/action/reload":
             return self.do_action(s, "reload")
         if path == "/action/discard-pending":
@@ -964,19 +992,22 @@ class Panel(BaseHTTPRequestHandler):
                 with open(self.cfg_path) as f:
                     d = json.load(f)
                 if isinstance(d, dict) and d.get("password_hash"):
-                    self.cfg["password_hash"] = d["password_hash"]
+                    with _SESSION_LOCK:
+                        self.cfg["password_hash"] = d["password_hash"]
             except Exception:
                 pass
         user, pw = form.get("username", ""), form.get("password", "")
-        if hmac.compare_digest(user, self.cfg["username"]) and verify_password(pw, self.cfg["password_hash"]):
-            self.fails.pop(ip, None)
+        with _SESSION_LOCK:
+            cfg_user = self.cfg["username"]
+            cfg_hash = self.cfg["password_hash"]
+        if hmac.compare_digest(user, cfg_user) and verify_password(pw, cfg_hash):
+            with _SESSION_LOCK:
+                self.fails.pop(ip, None)
             self._trust(ip, now)
             tok = secrets.token_urlsafe(32)
             sess = {"csrf": secrets.token_urlsafe(24), "exp": now + SESSION_TTL}
             remember_session(tok, sess)
-            cookie = f"cs_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL}"
-            if self.is_https():
-                cookie += "; Secure"
+            cookie = self._session_cookie(tok)
             return self.redirect("/", cookie)
         recent.append(now)
         with _SESSION_LOCK:
@@ -1035,10 +1066,13 @@ class Panel(BaseHTTPRequestHandler):
                     with open(self.cfg_path) as f:
                         d = json.load(f)
                     if isinstance(d, dict) and d.get("password_hash"):
-                        self.cfg["password_hash"] = d["password_hash"]
+                        with _SESSION_LOCK:
+                            self.cfg["password_hash"] = d["password_hash"]
                 except Exception:
                     pass
-            if not verify_password(str(form.get("password") or ""), self.cfg.get("password_hash", "")):
+            with _SESSION_LOCK:
+                pw_hash = self.cfg.get("password_hash", "")
+            if not verify_password(str(form.get("password") or ""), pw_hash):
                 self._cluster_note_fail()
                 return self._cjson(401, {"ok": False, "code": "bad_password", "msg": "面板密码错误"})
             with _SESSION_LOCK:
@@ -1102,12 +1136,10 @@ class Panel(BaseHTTPRequestHandler):
 
     def do_cluster_leave(self, form):
         """The calling panel drops its link with us: drop ours (both directions)."""
-        inst = str(form.get("instance") or "")
-        if not _link_by(load_cluster(), instance=inst) and not self._cluster_rate_limited():
-            return self._cjson(200, {"ok": True, "gone": True})
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        inst = str(form.get("instance") or "")
         try:
             _drop_links({inst})
         except Exception as e:
@@ -1293,6 +1325,8 @@ class Panel(BaseHTTPRequestHandler):
                 return self._run_cluster_job(job)
             finally:
                 _CLUSTER_BATCH.cancellable = False
+                if cancellable:
+                    _CLUSTER_CANCEL.clear()
                 if locked:
                     _CLUSTER_OP_LOCK.release()
 
@@ -1576,7 +1610,7 @@ class Panel(BaseHTTPRequestHandler):
                 env_draft["MIHOMO_SECRET"] = new_secret
                 atomic_write(FRAG_CONTROLLER, render_controller_fragment(env_draft), 0o640)
                 if custom_backup is not None:
-                    updated_c = re.sub(r'^(\s*secret\s*:\s*).*$', f'\\1"{new_secret}"', custom_backup, flags=re.M)
+                    updated_c = re.sub(r'^(secret\s*:\s*).*$', f'\\1"{new_secret}"', custom_backup, flags=re.M)
                     atomic_write(CUSTOM_CONF, updated_c, 0o640)
             cur_nodes = read_nodes()
             cur_inbs = load_inbounds()
@@ -1764,8 +1798,7 @@ class Panel(BaseHTTPRequestHandler):
             with LOCK:
                 if rc != 0:
                     write_env_var("CERT_MODE", prev_mode or "port")
-                    if prev_mode == "dns" and prev_token:
-                        write_env_var("CF_TOKEN", prev_token)
+                    write_env_var("CF_TOKEN", prev_token if prev_mode == "dns" else "")
                     return False, cert_failure_message(out, mode), raw_detail(out)
                 if prev_mode == "manual":
                     enable_cert_renew_timer()
@@ -2168,6 +2201,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.respond_mutation(s, "请粘贴至少一条分流规则（如 - DOMAIN-SUFFIX,example.com）", False)
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 entry = get_routing().add_group(name=name, rules_raw=rules_raw, yaml_raw=yaml_raw)
                 record_pending_reload(
@@ -2189,6 +2224,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.respond_mutation(s, "请填写外部规则集 URL", False)
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 entry = get_routing().import_group(name=name, url=url)
                 record_pending_reload(
@@ -2205,6 +2242,8 @@ class Panel(BaseHTTPRequestHandler):
         gid = (form.get("id") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 name = get_routing().delete_group(gid)
                 if not name:
@@ -2224,6 +2263,8 @@ class Panel(BaseHTTPRequestHandler):
         new_name = (form.get("name") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 _ensure_pending_baseline()
                 old_name, new_name = get_routing().rename_group(gid, new_name)
                 if old_name != new_name:
@@ -2264,6 +2305,8 @@ class Panel(BaseHTTPRequestHandler):
         raw = (form.get("order") or "").strip()
         with LOCK:
             try:
+                if is_custom_config_mode():
+                    raise ValueError("自定义配置模式下请在自定义服务端里修改")
                 if raw.startswith("["):
                     order = json.loads(raw)
                 else:
