@@ -358,7 +358,7 @@ html[lang="fa"] textarea.font-mono {
   height: 20px;
   border-radius: 999px;
   background: #ffffff;
-  transition: transform 200ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 1px 3px rgba(16, 24, 40, 0.22), 0 0 0 0.5px rgba(16, 24, 40, 0.06);
 }
 
@@ -720,6 +720,110 @@ html[lang="fa"] textarea.font-mono {
 @media (prefers-reduced-motion: reduce) {
   .cg-live.is-ok::after {
     display: none;
+  }
+}
+
+/* Inbound list and cluster members (1.56): the header counts the nodes per state; on each row the state is only the
+   protocol tag's border, flowing in the state's colour: running green and slow, waiting for 应用配置
+   amber, not running rose and fast, so a problem stands out without a status pill per row. */
+.cg-node-sum {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cg-node-count,
+.cg-node-proto {
+  --cg-st: var(--color-green-600);
+}
+
+.cg-node-count.is-pending,
+.cg-node-count.is-warn,
+.cg-node-proto.is-pending {
+  --cg-st: var(--color-amber-500);
+}
+
+.cg-node-count.is-down,
+.cg-node-proto.is-down {
+  --cg-st: var(--color-rose-500);
+}
+
+.cg-node-count.is-wait {
+  --cg-st: var(--color-slate-400);
+}
+
+.cg-node-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--cg-st) 32%, transparent);
+  background: color-mix(in oklab, var(--cg-st) 9%, transparent);
+  color: color-mix(in oklab, var(--cg-st) 72%, var(--color-slate-900));
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cg-node-count.is-zero {
+  border-color: var(--color-slate-200);
+  background: transparent;
+  color: var(--color-slate-500);
+}
+
+.cg-node-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--cg-st);
+  flex-shrink: 0;
+}
+
+/* The border is a gradient under a solid fill (padding-box / border-box). The gradient repeats every
+   box width and the image is two widths wide, so moving it by 100% loops without a jump. */
+.cg-node-proto {
+  --cg-flow: 6s;
+  --cg-st-dim: color-mix(in oklab, var(--cg-st) 22%, transparent);
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1.5px solid transparent;
+  border-radius: 7px;
+  background:
+    linear-gradient(var(--color-slate-50), var(--color-slate-50)) padding-box,
+    linear-gradient(90deg, var(--cg-st), var(--cg-st-dim), var(--cg-st), var(--cg-st-dim), var(--cg-st)) border-box;
+  background-size: 100% 100%, 200% 100%;
+  color: var(--color-slate-600);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  animation: cg-proto-flow var(--cg-flow) linear infinite;
+}
+
+.cg-node-proto.is-pending {
+  --cg-flow: 2.4s;
+}
+
+.cg-node-proto.is-down {
+  --cg-flow: 1.4s;
+}
+
+@keyframes cg-proto-flow {
+  from { background-position: 0 0, 0% 0; }
+  to { background-position: 0 0, 100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-node-proto {
+    animation: none;
+    background:
+      linear-gradient(var(--color-slate-50), var(--color-slate-50)) padding-box,
+      linear-gradient(var(--cg-st), var(--cg-st)) border-box;
   }
 }
 
@@ -1174,12 +1278,68 @@ html[lang="fa"] textarea.font-mono {
 
 .cg-input {
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  caret-color: var(--color-emerald-600);
+}
+
+/* Keep long dialogs reachable above small screens and on-screen keyboards. */
+.cg-modal-panel {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.cg-segmented {
+  max-width: 100%;
+  gap: 2px;
+}
+.cg-segmented [role="radio"] {
+  min-height: 32px;
+  transition: background-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.cg-segmented [aria-checked="true"] {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+
+@media (max-width: 639px) {
+  .cg-input {
+    font-size: 16px;
+  }
+  .cg-actions button,
+  .cg-lang-btn,
+  .cg-mobile-nav .cg-nav,
+  .cg-segmented [role="radio"] {
+    min-height: 44px;
+  }
+  .cg-login {
+    min-height: 100svh;
+    padding: 16px;
+  }
+  .cg-login-card {
+    padding: 24px;
+  }
 }
 
 .cg-input:focus {
   outline: none;
   border-color: #1d6fe0;
   box-shadow: 0 0 0 3px rgba(29, 111, 224, 0.16);
+}
+
+.cg-file-picker {
+  position: relative;
+}
+.cg-file-picker:focus-within {
+  outline: 2px solid var(--color-emerald-600);
+  outline-offset: 2px;
+}
+
+@media (min-width: 1024px) {
+  .cg-side {
+    max-height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 textarea::-webkit-scrollbar,
@@ -1213,11 +1373,14 @@ textarea::-webkit-scrollbar-thumb,
 
 .cg-tab-enter-active,
 .cg-tab-leave-active {
-  transition: opacity 120ms ease;
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
 }
 .cg-tab-enter-from,
 .cg-tab-leave-to {
   opacity: 0;
+}
+.cg-tab-enter-from {
+  transform: translateY(4px);
 }
 
 .cg-collapse-enter-active {

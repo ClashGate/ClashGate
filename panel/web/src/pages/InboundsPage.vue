@@ -7,7 +7,6 @@ import { usePanel } from '../composables/usePanel.js'
 
 const {
   state,
-  liveNodeCount,
   showSubQrModal,
   zbUrlRevealed,
   zbSecretRevealed,
@@ -52,6 +51,24 @@ function copyAllNodeConfigs() {
   }
   copyRaw(state.all_proxies_yaml, 'all-proxies')
 }
+
+// 1.56: one state per node. The header counts them; on each row the state is only the protocol tag's
+// flowing border (no status pill per row). Waiting for 「应用配置」 (added, changed or to be deleted)
+// wins over running, so a row and the counts agree.
+function nodeState(item) {
+  if (item.pending_reload || item.pending_delete) return 'pending'
+  return item.listening ? 'live' : 'down'
+}
+function nodeStateText(item) {
+  if (item.pending_delete) return t('待删除')
+  if (item.pending_reload) return t('待应用')
+  return item.listening ? t('运行中') : t('未运行')
+}
+const nodeCounts = computed(() => {
+  const c = { live: 0, pending: 0, down: 0 }
+  for (const i of state.inbounds) c[nodeState(i)] += 1
+  return c
+})
 
 // Smooth height animation when switching protocols so the card fits each protocol naturally without snapping.
 const optWrapEl = ref(null)
@@ -164,14 +181,19 @@ onUnmounted(() => {
           <!-- 入站节点 -->
             <section class="cg-home-in cg-surface rounded-2xl p-5 sm:p-6">
               <div class="flex items-center justify-between gap-2 mb-4">
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-2.5 flex-wrap min-w-0">
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('入站节点') }}</h2>
-                  <span
-                    class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums"
-                    :title="t('当前生效的节点数')"
-                  >
-                    {{ liveNodeCount }}
-                  </span>
+                  <div class="cg-node-sum">
+                    <span class="cg-node-count is-live" :class="{ 'is-zero': !nodeCounts.live }" :title="t('当前生效的节点数')">
+                      <span class="cg-node-dot"></span>{{ t('运行中') }} <bdi dir="ltr">{{ nodeCounts.live }}</bdi>
+                    </span>
+                    <span class="cg-node-count is-pending" :class="{ 'is-zero': !nodeCounts.pending }">
+                      <span class="cg-node-dot"></span>{{ t('待应用') }} <bdi dir="ltr">{{ nodeCounts.pending }}</bdi>
+                    </span>
+                    <span v-if="nodeCounts.down" class="cg-node-count is-down">
+                      <span class="cg-node-dot"></span>{{ t('未运行') }} <bdi dir="ltr">{{ nodeCounts.down }}</bdi>
+                    </span>
+                  </div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button
@@ -205,29 +227,10 @@ onUnmounted(() => {
                         class="font-bold text-sm cg-wrap"
                         :class="item.pending_delete ? 'text-slate-400 line-through' : 'text-slate-900'"
                       >{{ item.name }}</span>
-                      <!-- 1.46: the protocol tag is neutral, so the status pill next to it is the only colour -->
-                      <span
-                        class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-600 border border-slate-200/80"
-                      >
-                        {{ item.kind_label }}
-                      </span>
-                      <span
-                        class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full"
-                        :class="
-                          item.pending_delete
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200/60'
-                            : item.listening
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                              : item.pending_reload
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200/60'
-                                : 'bg-rose-50 text-rose-700 border border-rose-200/60'
-                        "
-                      >
-                        <span
-                          class="w-1.5 h-1.5 rounded-full"
-                          :class="item.pending_delete || (!item.listening && item.pending_reload) ? 'bg-amber-500' : item.listening ? 'bg-emerald-500' : 'bg-rose-500'"
-                        ></span>
-                        {{ item.pending_delete ? t('待删除') : item.listening ? t('运行中') : item.pending_reload ? t('待应用') : t('未运行') }}
+                      <!-- 1.56: the node's state is the tag's flowing border (green running, amber waiting
+                           for 应用配置, rose not running); the text is for screen readers and the tooltip -->
+                      <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :title="nodeStateText(item)">
+                        {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
                       </span>
                     </div>
                     <div class="text-xs text-slate-500 tabular-nums">{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ item.port }}</bdi></div>
@@ -277,7 +280,8 @@ onUnmounted(() => {
           >
             <div class="flex items-center justify-between gap-3 flex-wrap">
               <div class="flex items-center gap-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                <!-- 1.56: the dot follows the controller like the port badge next to it -->
+                <span class="cg-live" :class="state.controller_listening ? 'is-ok' : 'is-warn'"></span>
                 <h2 class="text-base font-bold text-slate-900">{{ t('Zashboard 控制面板') }}</h2>
                 <span
                   class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full tabular-nums"

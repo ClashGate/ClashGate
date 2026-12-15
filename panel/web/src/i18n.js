@@ -5,6 +5,7 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "升级前端与证书依赖并迁移图标库；优化移动端、弹窗、键盘操作和切换动效，修复文件载入与异常响应误报成功": "Updated frontend and certificate dependencies and migrated the icon library; improved mobile layouts, dialogs, keyboard controls and transitions; fixed file imports and false success messages for invalid responses",
  "自动配置证书路径？": "Auto-configure certificate paths?",
  "检测到 {n} 处证书路径不是本项目的证书路径（或是相对路径）。项目目录之外的证书，内核可能无法读取，建议自动配置为本项目证书（/etc/clashgate/certs/）。": "Found {n} certificate path(s) that are not this project's certificates (or are relative paths). The core may not be able to read certificates outside the project directory, so auto-configuring them to the project's certificates (/etc/clashgate/certs/) is recommended.",
  "自动配置并保存": "Auto-configure and save",
@@ -386,7 +387,6 @@ export const EN = {
  "面板地址必须以 https:// 开头": "The panel address must start with https://",
  "面板地址格式不对，例如 https://example.com:8443": "Invalid panel address, e.g. https://example.com:8443",
  "互联不完整": "Partly linked",
- "双向互联": "Linked both ways",
  "对方会通过这个地址连回本机，并校验 HTTPS 证书。": "The other panel connects back to this address and verifies its HTTPS certificate.",
  "本机没有可用的面板地址（域名或服务器 IP），其他面板无法连回本机": "This server has no usable panel address (domain or server IP), so other panels cannot connect back",
  "本机还没有加入集群": "This server is not in a cluster yet",
@@ -449,8 +449,6 @@ export const EN = {
  "节点还没有生效，请先点顶部「应用配置」再复制": "This node is not applied yet. Click “Apply config” at the top first, then copy",
  "关闭后会切换回默认模式并立即生效，默认模式恢复成开启自定义服务端之前的样子，自定义模式里的改动不会带过去；自定义配置单独保存，重新开启后可以重新载入。": "Turning it off switches back to the default mode right away, as it was before custom server was turned on; changes made in custom mode are not carried over. The custom config is kept separately and can be loaded again when you turn this back on.",
  "关闭并切回默认模式": "Turn off and switch to default mode",
- "复制还没生效的节点时会提示先应用配置；默认模式和自定义模式的配置分开保存、互不影响；可以只更新 Cloudflare API Token，证书申请失败时显示原因；证书改为每天检查": "Copying a node that is not applied yet asks you to apply first; the default and custom modes keep separate configs that do not affect each other; the Cloudflare API Token can be updated alone, a failed certificate request shows why, and certificates are checked daily",
- "不再使用临时证书：域名解析不对或证书申请失败时直接停止安装并说明原因，修好后重新运行安装命令即可": "No more temporary certificates: when the domain record is wrong or the certificate request fails, the install stops and says why; fix it and run the install command again",
  "集群成员节点统一命名为「名称|Cluster」：退出或被移出集群时两边的节点都会删干净，成员改名时自定义配置里的代理组和规则跟着改，后台每小时核对一次；修复多处稳定性问题": "Cluster member nodes are now named \"name|Cluster\": leaving or being removed from a cluster cleans up the nodes on both sides, proxy groups and rules in a custom config follow a member's new name, and members are checked about once an hour; several stability fixes",
  "自定义服务端的编辑框不再显示集群互联的入站和出站，不会被误改，保存时自动带上；节点端口和集群互联撞了会直接提示": "The custom server editor no longer shows the cluster link inbound and outbounds, so they cannot be changed by mistake; they are added back on save. A node on the cluster link's port is reported right away",
  "修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节": "Fixed routing file permissions and validation, SS-2022 password rotation, IPv6, and certificate script bugs; simplified frontend/backend code and polished modals, buttons, skins, and mobile layouts",
@@ -506,7 +504,10 @@ export const EN = {
  "，证书位于": ", with certificates at",
  "（绝对路径": "(absolute path",
  "保存时若检测到其他证书路径，会自动询问是否替换为本项目证书。": "On save, if other certificate paths are detected, you'll be asked before replacing them.",
- "登录会话改为 14 天自动滑动续期与 SameSite=Lax，已登录访问登录页自动跳回首页；登录框新增密码显隐与防连点，编辑器支持 Ctrl+S 快捷保存与未保存离开提醒，切回前台自动刷新状态": "Sessions now use 14-day sliding renewal with SameSite=Lax and redirect signed-in visits to /login; added login password toggle & submit spinner, Ctrl+S save & unsaved-changes guard on editors, and instant refresh when returning to the tab"
+ "登录会话改为 14 天自动滑动续期与 SameSite=Lax，已登录访问登录页自动跳回首页；登录框新增密码显隐与防连点，编辑器支持 Ctrl+S 快捷保存与未保存离开提醒，切回前台自动刷新状态": "Sessions now use 14-day sliding renewal with SameSite=Lax and redirect signed-in visits to /login; added login password toggle & submit spinner, Ctrl+S save & unsaved-changes guard on editors, and instant refresh when returning to the tab",
+ "入站节点和集群成员改为在标题旁汇总各状态数量，不再逐行显示状态（入站节点看协议标签的流动边框颜色，集群只标出有问题的成员）；修复首次加入集群失败的问题": "The inbound list and the cluster members now sum up their states next to the title instead of a status label on every row (an inbound node shows its state by the flowing border colour of its protocol tag; only cluster members with a problem are marked); fixed joining a cluster for the first time failing",
+ "正常": "OK",
+ "异常": "Problem"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

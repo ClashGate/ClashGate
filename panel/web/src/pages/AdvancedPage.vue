@@ -11,6 +11,9 @@ const {
   submitCustomConfig,
   resetTemplateConfig,
 } = usePanel()
+
+// Keep the ref in script scope; Vue unwraps refs passed as template arguments.
+const loadCustomFile = (event) => loadFileInto(event, customConfigText)
 </script>
 
 <template>
@@ -65,6 +68,7 @@ const {
             <form @submit.prevent="submitCustomConfig" class="space-y-3.5">
               <textarea
                 id="custom-config-raw"
+                :aria-label="t('自定义服务端')"
                 v-model="customConfigText"
                 name="custom_config_raw"
                 dir="ltr"
@@ -83,14 +87,14 @@ const {
                   <CgSpinner v-if="busyKey === 'save-custom'" :size="13" light />{{ busyKey === 'save-custom' ? t('正在校验并更新…') : t('更新 Mihomo 服务端配置') }}
                 </button>
                 <label
-                  class="cg-btn-sm cg-btn-secondary"
+                  class="cg-file-picker cg-btn-sm cg-btn-secondary"
                 >
                   {{ t('从本地文件载入') }}
                   <input
                     type="file"
                     accept=".yaml,.yml,.txt"
-                    class="hidden"
-                    @change="(e) => loadFileInto(e, customConfigText)"
+                    class="sr-only"
+                    @change="loadCustomFile"
                   />
                 </label>
               </div>

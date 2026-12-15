@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
+import 'vue'
+import { ref } from 'vue'
+import { readFile } from 'node:fs/promises'
+import { parse, compileScript } from '@vue/compiler-sfc'
+import { vCgRadioGroup } from '../src/radio-group.js'
+import { vCgDialog } from '../src/dialog.js'
+
+globalThis.window = { localStorage: { getItem: () => 'en', setItem() {} }, location: {} }
+globalThis.document = { cookie: '', documentElement: {}, body: { style: { overflow: 'auto' } } }
+const server = await createServer({
+  cacheDir: 'node_modules/.vite-tests',
+  optimizeDeps: { noDiscovery: true, include: [] },
+  server: { middlewareMode: true },
+  appType: 'custom',
+})
+after(() => server.close())
+const { postForm } = await server.ssrLoadModule('/src/composables/api.js')
+
+test('file import handlers keep the actual Vue ref for both editors', async () => {
+  for (const [page, field, handler] of [
+    ['AdvancedPage', 'customConfigText', 'loadCustomFile'],
+    ['OutboundsPage', 'proxiesRaw', 'loadProxyFile'],
+  ]) {
+    const source = await readFile(new URL(`../src/pages/${page}.vue`, import.meta.url), 'utf8')
+    const { descriptor } = parse(source)
+    const script = compileScript(descriptor, { id: page }).content
+    const value = ref('')
+    const panel = { [field]: value, loadFileInto: (event, target) => { target.value = event.text } }
+    const component = new Function('usePanel', 't', 'CgSpinner', 'CgIcon',
+      script.replace(/^import .*$/gm, '').replace('export default', 'return'))(() => panel, (key) => key, {}, {})
+    const bindings = component.setup({}, { expose() {} })
+    bindings[handler]({ text: 'proxies: []' })
+    assert.equal(value.value, 'proxies: []', page)
+  }
+})
+
+test('POST rejects HTML, empty, null and primitive responses instead of reporting success', async () => {
+  for (const body of ['<html>Sign in</html>', '', 'null', 'true', '[]', '"ok"']) {
+    globalThis.fetch = async () => new Response(body)
+    assert.equal((await postForm('/save', {})).data.ok, false, body)
+  }
+})
+
+test('POST respects HTTP failure even when JSON claims success, and preserves server details', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, msg: 'Cannot save', detail: 'disk full' }), { status: 500 })
+  const { data } = await postForm('/save', {})
+  assert.equal(data.ok, false)
+  assert.equal(data.detail, 'disk full')
+})
+
+test('POST preserves valid success and redirects an expired session', async () => {
+  globalThis.fetch = async () => new Response('{"ok":true,"state":{"saved":1}}')
+  assert.deepEqual((await postForm('/save', {})).data, { ok: true, state: { saved: 1 } })
+  globalThis.fetch = async () => new Response('', { status: 401 })
+  assert.equal((await postForm('/save', {})).unauthorized, true)
+  assert.equal(window.location.href, '/login')
+})
+
+test('radio groups wrap, skip disabled options, follow RTL and clean up listeners', () => {
+  let selected = 0
+  let focused = -1
+  const options = [0, 1, 2].map((index) => ({
+    disabled: index === 1,
+    getAttribute: () => String(selected === index),
+    focus: () => { focused = index },
+    click: () => { selected = index },
+  }))
+  let handler
+  const el = {
+    querySelectorAll: () => options,
+    addEventListener: (_, fn) => { handler = fn },
+    removeEventListener: (_, fn) => { assert.equal(fn, handler); handler = null },
+  }
+  globalThis.getComputedStyle = () => ({ direction: 'ltr' })
+  vCgRadioGroup.mounted(el)
+  assert.deepEqual(options.map((item) => item.tabIndex), [0, -1, -1])
+  const press = (key) => handler({ key, target: options[selected], preventDefault() {} })
+  press('ArrowRight')
+  assert.equal(selected, 2)
+  assert.equal(focused, 2)
+  press('ArrowRight')
+  assert.equal(selected, 0)
+  globalThis.getComputedStyle = () => ({ direction: 'rtl' })
+  press('ArrowRight')
+  assert.equal(selected, 2)
+  press('Home')
+  assert.equal(selected, 0)
+  press('End')
+  vCgRadioGroup.updated(el)
+  assert.deepEqual(options.map((item) => item.tabIndex), [-1, -1, 0])
+  vCgRadioGroup.unmounted(el)
+  assert.equal(handler, null)
+})
+
+test('stacked dialogs trap Tab only in the top dialog and restore page scrolling', () => {
+  const handlers = new Set()
+  document.addEventListener = (_, fn) => handlers.add(fn)
+  document.removeEventListener = (_, fn) => handlers.delete(fn)
+  document.contains = () => false
+  const dialog = () => ({
+    querySelector: () => null, querySelectorAll: () => [], focus() {}, contains: () => false,
+  })
+  const first = dialog()
+  const second = dialog()
+  vCgDialog.mounted(first)
+  vCgDialog.mounted(second)
+  assert.equal(document.body.style.overflow, 'hidden')
+  let prevented = 0
+  for (const handler of handlers) handler({ key: 'Tab', preventDefault: () => prevented++ })
+  assert.equal(prevented, 1)
+  vCgDialog.unmounted(second)
+  assert.equal(document.body.style.overflow, 'hidden')
+  vCgDialog.unmounted(first)
+  assert.equal(document.body.style.overflow, 'auto')
+  assert.equal(handlers.size, 0)
+})

@@ -32,7 +32,13 @@ export async function postForm(url, params, { csrf, signal } = {}) {
   try {
     data = JSON.parse(text)
   } catch {
-    data = { ok: res.ok, msg: text || `HTTP ${res.status}` }
+    // A proxy or expired session can return HTML with HTTP 200. Never report it as a saved change.
+    data = null
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    data = { ok: false, msg: t('请求异常：{raw}', { raw: `HTTP ${res.status}` }) }
+  } else if (!res.ok) {
+    data.ok = false
   }
   return { res, data, text }
 }

@@ -20,6 +20,8 @@ const {
   addMasqueOutbound,
   retryMasque,
 } = usePanel()
+
+const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
 </script>
 
 <template>
@@ -30,7 +32,7 @@ const {
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务端出站 (proxies)') }}</h2>
               <span
-                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums"
+                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
               >
                 {{ state.proxies.length }}
               </span>
@@ -85,6 +87,7 @@ const {
 
             <form @submit.prevent="submitAddProxies" class="space-y-3">
               <textarea
+                :aria-label="t('服务端出站 (proxies)')"
                 v-model="proxiesRaw"
                 name="proxies_raw"
                 dir="ltr"
@@ -101,14 +104,14 @@ const {
                   <CgSpinner v-if="busyKey === 'add-proxies'" :size="13" light />{{ busyKey === 'add-proxies' ? t('添加中…') : t('添加服务端出站') }}
                 </button>
                 <label
-                  class="cg-btn-sm cg-btn-secondary"
+                  class="cg-file-picker cg-btn-sm cg-btn-secondary"
                 >
                   {{ t('从文件载入') }}
                   <input
                     type="file"
                     accept=".yaml,.yml,.json,.txt"
-                    class="hidden"
-                    @change="(e) => loadFileInto(e, proxiesRaw)"
+                    class="sr-only"
+                    @change="loadProxyFile"
                   />
                 </label>
               </div>
@@ -182,7 +185,7 @@ const {
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('外部订阅源 (proxy-providers)') }}</h2>
               <span
-                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums"
+                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
               >
                 {{ state.providers.length }}
               </span>
@@ -233,8 +236,9 @@ const {
 
             <form @submit.prevent="submitAddProvider" class="flex flex-wrap gap-3 items-end">
               <div class="flex-[3_1_16rem] min-w-0">
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('订阅链接 (HTTP / HTTPS)') }}</label>
+                <label for="provider-url" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('订阅链接 (HTTP / HTTPS)') }}</label>
                 <input
+                  id="provider-url"
                   v-model="providerForm.sub_url"
                   name="sub_url"
                   placeholder="https://example.com/sub.yaml?token=..."
@@ -243,8 +247,9 @@ const {
                 />
               </div>
               <div class="flex-[1_1_9rem] min-w-0">
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('名称 (选填)') }}</label>
+                <label for="provider-name" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('名称 (选填)') }}</label>
                 <input
+                  id="provider-name"
                   v-model="providerForm.provider_name"
                   name="provider_name"
                   :placeholder="t('默认 sub')"

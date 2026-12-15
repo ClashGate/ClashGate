@@ -416,6 +416,9 @@ html[data-theme="dark"] .cg-login-card {
 html[data-theme="dark"] .cg-login-card::before {
   background: linear-gradient(90deg, transparent, #294c7e, transparent);
 }
+html[data-theme="dark"] .cg-segmented [aria-checked="true"] {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.352);
+}
 html[data-theme="dark"] .cg-input:focus {
   border-color: #1d6fe0;
 }

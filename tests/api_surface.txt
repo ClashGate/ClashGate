@@ -408,6 +408,7 @@ validate_config
 validate_node_name
 validate_peer_name
 verify_password
+vless_mlkem768_keypair
 vless_mlkem768_pair
 vless_x25519_keypair
 wait_mihomo_ports

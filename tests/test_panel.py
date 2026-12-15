@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -1509,6 +1509,104 @@ class ClusterTest(unittest.TestCase):
         fn = page[page.index("function copyNodeConfig"):page.index("function copyAllNodeConfigs")]
         self.assertLess(fn.index("item.pending_reload"), fn.index("copyRaw("))
         self.assertIn("请先点顶部「应用配置」再复制", fn)
+
+    def test_panel_modules_use_only_bound_names(self):
+        """1.56: every name a panel module's function uses is defined there, imported there, a builtin, or
+        pulled from panel.py by bind(). 1.51 moved vless_mlkem768_pair onto cg_config's
+        vless_mlkem768_keypair without importing that into panel.py, so the first cluster join failed
+        with NameError; this catches that kind of refactor slip without running the code path."""
+        import ast
+        import builtins
+        panel_names = set(vars(P))
+        bad = []
+        pdir = os.path.join(REPO, "panel")
+        for fn in sorted(os.listdir(pdir)):
+            if not fn.endswith(".py"):
+                continue
+            tree = ast.parse(read(os.path.join(pdir, fn)))
+            mod = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+            for t in ast.walk(tree):
+                if isinstance(t, ast.Name) and isinstance(t.ctx, (ast.Store, ast.Del)):
+                    mod.add(t.id)
+                elif isinstance(t, (ast.Import, ast.ImportFrom)):
+                    mod |= {(a.asname or a.name).split(".")[0] for a in t.names}
+                elif isinstance(t, ast.Global):
+                    mod |= set(t.names)
+            known = mod | panel_names | set(dir(builtins)) | {"__file__"}
+            fns = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            fns += [m for n in tree.body if isinstance(n, ast.ClassDef) for m in n.body
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            for f in fns:
+                local = set()
+                for t in ast.walk(f):
+                    if isinstance(t, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        a = t.args
+                        local |= {x.arg for x in a.args + a.kwonlyargs + a.posonlyargs}
+                        local |= {x.arg for x in (a.vararg, a.kwarg) if x}
+                        if not isinstance(t, ast.Lambda):
+                            local.add(t.name)
+                    elif isinstance(t, ast.Name) and isinstance(t.ctx, (ast.Store, ast.Del)):
+                        local.add(t.id)
+                    elif isinstance(t, ast.ExceptHandler) and t.name:
+                        local.add(t.name)
+                    elif isinstance(t, (ast.Import, ast.ImportFrom)):
+                        local |= {(a.asname or a.name).split(".")[0] for a in t.names}
+                    elif isinstance(t, ast.ClassDef):
+                        local.add(t.name)
+                for t in ast.walk(f):
+                    if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Load) and t.id not in local | known:
+                        bad.append(f"{fn}:{t.lineno} {f.name}() uses {t.id}")
+        self.assertEqual(bad, [])
+        cl = P.vless_mlkem768_pair.__globals__
+        self.assertIs(cl["vless_mlkem768_keypair"], P.cg_config.vless_mlkem768_keypair)
+
+    def test_inbound_list_states_156(self):
+        """1.56: the inbound list counts the nodes per state next to its title (运行中 / 待应用, 未运行 only
+        when there is one) and a row has no status pill: its protocol tag's flowing border shows the
+        state, and waiting for 应用配置 wins over running so the counts and the rows agree."""
+        src = os.path.join(REPO, "panel/web/src")
+        page = read(os.path.join(src, "pages/InboundsPage.vue"))
+        row = page[page.index('v-for="item in state.inbounds"'):page.index("<!-- Actions:")]
+        self.assertIn('class="cg-node-proto" :class="`is-${nodeState(item)}`"', row)
+        self.assertNotIn("rounded-full", row)          # the per-row status pill is gone
+        self.assertNotIn("t('运行中')", row)
+        self.assertIn('<span class="sr-only">', row)   # the state is still told without colour
+        fn = page[page.index("function nodeState"):page.index("function nodeStateText")]
+        self.assertLess(fn.index("item.pending_reload || item.pending_delete"), fn.index("item.listening"))
+        head = page[page.index("t('入站节点')"):page.index('v-if="state.inbounds.length === 0"')]
+        self.assertIn("nodeCounts.live", head)
+        self.assertIn("nodeCounts.pending", head)
+        self.assertIn('v-if="nodeCounts.down"', head)
+        self.assertNotIn("liveNodeCount", page)
+        css = read(os.path.join(src, "style.css"))
+        # The tag occurs in both a shared colour rule and its own animation rule.
+        flow = re.findall(r"(?m)^\.cg-node-proto \{([^}]+)\}", css)
+        self.assertTrue(any("animation: cg-proto-flow" in rule for rule in flow))
+        self.assertIn("@keyframes cg-proto-flow", css)
+        rm = css[css.index("@media (prefers-reduced-motion: reduce) {\n  .cg-node-proto"):]
+        self.assertIn("animation: none;", rm[:200])
+
+    def test_status_summaries_156(self):
+        """1.56: the cluster members list sums up its states in the header like the inbound list and
+        only a member with a problem has a tag; count badges are neutral (a count is not a state); the
+        Zashboard card's dot follows the controller instead of always being green."""
+        src = os.path.join(REPO, "panel/web/src")
+        cl = read(os.path.join(src, "pages/ClusterPage.vue"))
+        row = cl[cl.index('v-for="m in state.cluster.members"'):cl.index('v-for="p in state.cluster.pending"')]
+        self.assertNotIn("双向互联", cl)
+        self.assertIn("t('连接失败')", row)
+        self.assertIn("t('互联不完整')", row)
+        head = cl[cl.index("t('集群成员')"):cl.index('v-for="m in state.cluster.members"')]
+        for k in ("memberCounts.ok", "memberCounts.bad", 'v-if="memberCounts.waiting"'):
+            self.assertIn(k, head)
+        self.assertIn("const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)", cl)
+        for f in ("pages/OutboundsPage.vue", "pages/ClusterPage.vue"):
+            self.assertNotIn("rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums",
+                             read(os.path.join(src, f)), f)
+        home = read(os.path.join(src, "pages/InboundsPage.vue"))
+        zb = home[home.index('id="zashboard-card"'):home.index("t('Zashboard 控制面板')")]
+        self.assertIn(":class=\"state.controller_listening ? 'is-ok' : 'is-warn'\"", zb)
+        self.assertNotIn("bg-emerald-500", zb)
 
     def test_ui_polish_146(self):
         """1.46: every busy 「…中…」 button shows CgSpinner; copy buttons show a check; row actions use the

@@ -1,22 +1,23 @@
 {
   "name": "clashgate-panel-web",
-  "version": "1.54.0",
+  "version": "1.56.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test tests/*.test.mjs",
     "build": "vite build"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "^5.3.0",
-    "@fontsource/newsreader": "^5.3.0",
-    "lucide-vue-next": "^0.544.0",
-    "vue": "^3.5.13"
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/newsreader": "^5.3.1",
+    "@lucide/vue": "^1.92.0",
+    "vue": "^3.5.47"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.0",
-    "@vitejs/plugin-vue": "^5.2.1",
-    "tailwindcss": "^4.1.0",
-    "vite": "^6.2.0"
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.3"
   }
 }

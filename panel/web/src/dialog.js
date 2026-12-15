@@ -2,6 +2,8 @@
 // Moves focus into the dialog ([data-autofocus] first, else the first control), keeps Tab inside it,
 // and gives focus back to the control that opened it.
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const dialogs = []
+let previousOverflow = ''
 
 function focusables(el) {
   return Array.from(el.querySelectorAll(FOCUSABLE)).filter((x) => x.offsetParent !== null || x === document.activeElement)
@@ -9,11 +11,16 @@ function focusables(el) {
 
 export const vCgDialog = {
   mounted(el) {
+    if (!dialogs.length) {
+      previousOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    dialogs.push(el)
     el.__cgPrev = document.activeElement
     const first = el.querySelector('[data-autofocus]') || focusables(el)[0] || el
     try { first.focus({ preventScroll: true }) } catch { first.focus() }
     el.__cgTrap = (ev) => {
-      if (ev.key !== 'Tab') return
+      if (ev.key !== 'Tab' || dialogs.at(-1) !== el) return
       const list = focusables(el)
       if (!list.length) { ev.preventDefault(); return }
       const head = list[0]
@@ -29,6 +36,9 @@ export const vCgDialog = {
   },
   unmounted(el) {
     document.removeEventListener('keydown', el.__cgTrap)
+    const index = dialogs.indexOf(el)
+    if (index !== -1) dialogs.splice(index, 1)
+    if (!dialogs.length) document.body.style.overflow = previousOverflow
     const prev = el.__cgPrev
     el.__cgPrev = null
     if (prev && typeof prev.focus === 'function' && document.contains(prev)) {

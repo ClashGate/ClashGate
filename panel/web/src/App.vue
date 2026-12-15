@@ -137,6 +137,7 @@ const navItems = computed(() => [
 
       <div
         v-if="boot.login_error"
+        role="alert"
         class="mb-5 rounded-xl bg-rose-50/90 border border-rose-200/90 px-4 py-3 text-xs text-rose-700 font-medium flex items-center gap-2"
       >
         <span class="w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">!</span>
@@ -521,10 +522,11 @@ const navItems = computed(() => [
           </div>
         </div>
         <div class="cg-nav-label">{{ t('导航') }}</div>
-        <nav class="flex flex-col gap-1" aria-label="pages">
+        <nav class="flex flex-col gap-1" :aria-label="t('导航')">
           <button
             v-for="item in navItems"
             :key="item.tab"
+            :aria-current="item.active ? 'page' : undefined"
             :id="item.id"
             type="button"
             class="cg-nav"
@@ -787,10 +789,11 @@ const navItems = computed(() => [
 
       </div>
 
-      <nav class="cg-mobile-nav lg:hidden" aria-label="pages">
+      <nav class="cg-mobile-nav lg:hidden" :aria-label="t('导航')">
         <button
           v-for="item in navItems"
           :key="'m-' + item.tab"
+          :aria-current="item.active ? 'page' : undefined"
           type="button"
           class="cg-nav"
           :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
