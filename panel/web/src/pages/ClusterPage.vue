@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import { t } from '../i18n.js'
 import CgSpinner from '../CgSpinner.vue'
 import { usePanel } from '../composables/usePanel.js'
@@ -24,6 +25,15 @@ const {
   dismissPending,
   retryClusterMember,
 } = usePanel()
+
+// 1.56: like the inbound list, the header counts the members (正常 / 异常, 等待互联 when there are
+// some) and only a member with a problem has a tag in its row.
+const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)
+const memberCounts = computed(() => {
+  const c = { ok: 0, bad: 0, waiting: state.cluster.pending.length }
+  for (const m of state.cluster.members) c[memberProblem(m) ? 'bad' : 'ok'] += 1
+  return c
+})
 </script>
 
 <template>
@@ -130,9 +140,19 @@ const {
                 <section class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4" data-cg-card="cluster-members">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
-                      <div class="flex items-center gap-2.5" data-cg-title-row>
+                      <div class="flex items-center gap-2.5 flex-wrap" data-cg-title-row>
                         <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员') }}</h2>
-                        <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 tabular-nums">{{ state.cluster.members.length }}</span>
+                        <div v-if="state.cluster.members.length || memberCounts.waiting" class="cg-node-sum">
+                          <span class="cg-node-count is-live" :class="{ 'is-zero': !memberCounts.ok }">
+                            <span class="cg-node-dot"></span>{{ t('正常') }} <bdi dir="ltr">{{ memberCounts.ok }}</bdi>
+                          </span>
+                          <span class="cg-node-count is-warn" :class="{ 'is-zero': !memberCounts.bad }">
+                            <span class="cg-node-dot"></span>{{ t('异常') }} <bdi dir="ltr">{{ memberCounts.bad }}</bdi>
+                          </span>
+                          <span v-if="memberCounts.waiting" class="cg-node-count is-wait">
+                            <span class="cg-node-dot"></span>{{ t('等待互联') }} <bdi dir="ltr">{{ memberCounts.waiting }}</bdi>
+                          </span>
+                        </div>
                       </div>
                       <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('成员之间自动保持双向后量子加密互联。') }}</p>
                     </div>
@@ -161,7 +181,6 @@ const {
                             v-else-if="m.missing && m.missing.length"
                             class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"
                           >{{ t('互联不完整') }}</span>
-                          <span v-else class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70">{{ t('双向互联') }}</span>
                         </div>
                         <div class="text-xs text-slate-500 font-mono cg-wrap text-start" dir="ltr">{{ m.url }}</div>
                         <p v-if="m.ok === false && m.error" class="text-xs text-amber-700 cg-wrap">{{ m.error }}</p>

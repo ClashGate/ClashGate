@@ -32,7 +32,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务端出站 (proxies)') }}</h2>
               <span
-                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums"
+                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
               >
                 {{ state.proxies.length }}
               </span>
@@ -185,7 +185,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('外部订阅源 (proxy-providers)') }}</h2>
               <span
-                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums"
+                class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
               >
                 {{ state.providers.length }}
               </span>

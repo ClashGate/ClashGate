@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.55**. Next version number: **1.56**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.56**. Next version number: **1.57**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -264,12 +264,14 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.55 | Updated acme.sh to 3.1.8, Vue/Tailwind/fonts and Vite 8/plugin-vue 6; migrated icons to @lucide/vue. Improved mobile controls, editor labels, keyboard radio groups, dialog scrolling/focus and transitions. Fixed file-import ref unwrapping, invalid-response false successes, and shell test architecture syntax. Added frontend regression tests to CI. |
 | 1.54 | Session cookies now use a 14-day TTL with daily sliding refresh and `SameSite=Lax`, and signed-in visits to `/login` redirect to `/`; login form gains a password visibility toggle and submit spinner; added `Ctrl+S`/`Cmd+S` save shortcuts on YAML/rule editors, `beforeunload` warning for unsaved custom configs, immediate state refresh on tab visibility return, unified busy-action toasts, balanced Certs/Advanced copy, authenticated-first `do_cluster_leave`, and cross-platform `check_shell_i18n.py` regex fix. |
 
-Next version: **1.56**.
+| 1.56 | Inbound list (`InboundsPage.vue`): the header counts nodes per state next to 「入站节点」 (`nodeCounts`: 运行中 and 待应用 always, 未运行 only when > 0; a zero count is neutral, `.cg-node-count.is-zero`); rows have no status pill any more. A row's state is only its protocol tag's border (`.cg-node-proto.is-live / is-pending / is-down`): a gradient under a solid fill that flows (green 6 s, amber 2.4 s, rose 1.4 s; static solid border with reduced motion), plus a tooltip and `sr-only` text. `nodeState`: waiting for 应用配置 (`pending_reload` or `pending_delete`) wins over listening, so rows and counts agree. Colours are theme variables only (`--color-green-600 / amber-500 / rose-500`, slate), so the dark skin follows without new generated rules. Same for the cluster members (`ClusterPage.vue`): the header counts 正常 / 异常 (`memberCounts`, `memberProblem`: `ok === false` or `missing`), 等待互联 only when > 0; the 双向互联 tag is gone, only 连接失败 / 互联不完整 remain. Count badges (服务端出站, 外部订阅源) are neutral slate. The Zashboard card dot is `.cg-live` following `controller_listening`. 关于 changelog trimmed to 8 entries. Fix: `vless_mlkem768_keypair` (moved to cg_config in 1.51) was not imported into panel.py, so `cg_cluster.vless_mlkem768_pair` raised NameError and the first cluster join (no shared inbound yet) failed; guard test `test_panel_modules_use_only_bound_names` checks every panel module for names nothing defines. |
+Next version: **1.57**.
 
 ---
 
 ## 9. Deferred / do not
 
+- **Lists show states as header counts, not a pill on every row** (owner decision, 1.56): inbound nodes show their state by the protocol tag's flowing border; cluster members are tagged only when something is wrong. Do not add a per-row 运行中 / 待应用 / 双向互联 label back. Count badges are neutral, not status colours.
 - **Keep the 关于 changelog short and current.** On every version bump add one line at the top of `CHANGELOG` in `panel/web/src/pages/AboutPage.vue` (tests check that it starts with `VERSION`) and keep at most 8 entries.
 - **Shadowsocks keeps `aes-256-gcm` as its default** (owner: it is for old clients). New bare (no TLS) nodes should be VLESS Encryption, not SS. No 0-RTT defaults on new protocols.
 - **VLESS XHTTP stays in the custom server mode, as plain fields.** Do not add CDN wizards, hints or auto-filled CDN settings (owner: advanced users set it up themselves).
