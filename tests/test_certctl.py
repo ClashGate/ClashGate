@@ -1,0 +1,101 @@
+"""Offline certificate regressions: real certctl control flow, fake ACME client, no CA requests."""
+import os
+import subprocess
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+HARNESS = r'''
+set -euo pipefail
+repo=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export CLASHGATE_ROOT=$work
+cs=$work/etc/clashgate
+mkdir -p "$cs/scripts/lib" "$cs/acme.sh" "$work/bin"
+cp "$repo/scripts/lib/"{acme.sh,i18n.sh,i18n.en.tsv,i18n.ru.tsv} "$cs/scripts/lib/"
+for f in "$cs/scripts/lib/"*; do sed -i 's/\r$//' "$f"; done
+sed "s|^LOCK_FILE=.*|LOCK_FILE=$work/cert.lock|" "$repo/scripts/certctl.sh" > "$cs/scripts/certctl.sh"
+printf 'DOMAIN="example.test"\nTLS="production"\nCERT_MODE="%s"\nCF_TOKEN="test-token-private"\nCS_DNS_HOOK="dns_test"\n' "$TEST_MODE" > "$cs/clashgate.env"
+export CLASHGATE_LANG=en ACME_ARGS=$work/acme.args
+cat > "$cs/acme.sh/acme.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$ACME_ARGS"
+if [[ " $* " == *' --cron '* ]]; then exit 0; fi
+echo '--keylength ec-256 is no longer recommended, please use ec-384 instead.'
+echo "Add '--force' if you really want to use ec-256."
+echo 'token=test-token-private'
+exit 17
+SH
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/ss"
+# This test is about ACME arguments, not cross-process locking; Git Bash has no flock.
+cp "$work/bin/ss" "$work/bin/flock"
+chmod +x "$cs/acme.sh/acme.sh" "$work/bin/ss" "$work/bin/flock"
+export PATH="$work/bin:$PATH"
+if [[ $TEST_ACTION == renew || $TEST_ACTION == changed ]]; then
+  mkdir -p "$cs/acme.sh/example.test_ecc"
+  api=https://acme-v02.api.letsencrypt.org/directory
+  [[ $TEST_ACTION != changed ]] || api=https://other-ca.test/directory
+  printf "Le_API='%s'\nLe_Webroot='no'\nLe_CertCreateTime='123'\nLe_Keylength='ec-256'\n" "$api" > "$cs/acme.sh/example.test_ecc/example.test.conf"
+  touch "$cs/acme.sh/example.test_ecc/fullchain.cer"
+fi
+action=$TEST_ACTION
+[[ $action != changed ]] || action=issue
+rc=0
+bash "$cs/scripts/certctl.sh" "$action" > "$work/out" 2>&1 || rc=$?
+cat "$work/out"
+echo "RESULT=$rc"
+echo 'ARGS:'
+cat "$ACME_ARGS"
+if [[ -f $cs/cert-failed ]]; then
+  echo 'FAILURE:'
+  cat "$cs/cert-failed"
+fi
+'''
+
+
+class CertctlTest(unittest.TestCase):
+    def run_ctl(self, mode="port", action="issue"):
+        result = subprocess.run(
+            ["bash", "-s"], input=HARNESS, cwd=REPO,
+            env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action),
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_new_requests_use_ec384_without_forcing(self):
+        for mode, flag in (("port", "--standalone"), ("dns", "--dns")):
+            with self.subTest(mode=mode):
+                out = self.run_ctl(mode)
+                args = out.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+                self.assertIn("--issue", args)
+                self.assertIn(flag, args)
+                self.assertEqual(args[args.index("-k") + 1], "ec-384")
+                self.assertNotIn("--force", args)
+                self.assertIn("RESULT=1", out)
+                self.assertEqual([line for line in out.splitlines() if line.startswith("token=")],
+                                 ["token=***", "token=***"])
+                self.assertIn("no longer recommended", out)
+                self.assertIn("see the acme.sh error above", out)
+
+    def test_existing_ec256_uses_cron_without_early_reissue(self):
+        out = self.run_ctl(action="renew")
+        args = out.split("ARGS:\n")[1].splitlines()
+        self.assertIn("--cron", args)
+        self.assertNotIn("--issue", args)
+        self.assertNotIn("--force", args)
+        self.assertNotIn("-k", args)
+        self.assertIn("RESULT=0", out)
+        self.assertNotIn("FAILURE:", out)
+
+    def test_explicit_reissue_and_ca_change_still_force(self):
+        for action in ("reissue", "changed"):
+            with self.subTest(action=action):
+                args = self.run_ctl(action=action).split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+                self.assertIn("--force", args)
+                self.assertEqual(args[args.index("-k") + 1], "ec-384")
+
+
+if __name__ == "__main__":
+    unittest.main()

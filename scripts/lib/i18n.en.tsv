@@ -283,3 +283,5 @@ Mihomo 内核更新失败：下载失败，已跳过内核更新，面板照常�
 证书文件缺失：%s/certs/fullchain.pem。请把证书放回该目录，或运行 clashgate cert 重新申请证书	Certificate files missing: %s/certs/fullchain.pem. Put the certificate back there, or run clashgate cert to request a new one
   证书：\033[1;31m尚未签发\033[0m（旧版本留下的临时自签证书，客户端无法更新订阅；请在面板「HTTPS 证书」页立即申请）\n	  Certificate: \033[1;31mnot issued\033[0m (a temporary self-signed one left by an old version; clients cannot update the subscription. Request one now on the panel's HTTPS certificate page)\n
 用法：certctl.sh issue|renew|reissue|auto|deploy	Usage: certctl.sh issue|renew|reissue|auto|deploy
+证书申请失败，请查看上方 acme.sh 的具体错误	Certificate request failed; see the acme.sh error above
+证书申请失败，安装已停止。请根据上方错误修复后重新运行安装命令（完整日志：%s/cert-install.log）	Certificate request failed; installation stopped. Fix the error above and rerun the install command (full log: %s/cert-install.log)
