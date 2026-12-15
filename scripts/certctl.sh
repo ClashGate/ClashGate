@@ -216,7 +216,10 @@ if [[ $CERT_MODE == dns && -n ${CF_TOKEN:-} ]]; then
   export CF_Token=$CF_TOKEN
 fi
 acme() { # acme.sh 签发成功时会把整张证书 PEM 打到输出里：去掉，日志更易读（同时留一份给失败原因）
-  "$ACME" --home "$ACME_HOME" "$@" 2>&1 | sed -u '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/d' | tee -a "$RUN_LOG"
+  "$ACME" --home "$ACME_HOME" "$@" 2>&1 | sed -u '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/d' | while IFS= read -r line || [[ -n $line ]]; do
+    [[ -n ${CF_TOKEN:-} ]] && line=${line//"$CF_TOKEN"/***}
+    builtin printf '%s\n' "$line"
+  done | tee -a "$RUN_LOG"
   return "${PIPESTATUS[0]}"
 }
 
@@ -314,16 +317,14 @@ say "向 $server 申请 $DOMAIN 的证书（$mode_zh）"
 install -d -m 700 "$LIVE"
 inst=(--fullchain-file "$LIVE/fullchain.pem" --key-file "$LIVE/privkey.pem" --reloadcmd "$SELF deploy")
 rc=0
-acme --issue "${dom_args[@]}" "${mode_args[@]}" --server "$server" -k ec-256 "${inst[@]}" "${force[@]}" "${extra[@]}" || rc=$?
+# acme.sh 3.1.8 rejects unforced ec-256 requests. Existing ECC records still use the same directory;
+# --cron owns renewals and migrates old ec-256 keys when due, without forcing an early reissue.
+acme --issue "${dom_args[@]}" "${mode_args[@]}" --server "$server" -k ec-384 "${inst[@]}" "${force[@]}" "${extra[@]}" || rc=$?
 case $rc in
   0) ;;
   2) acme --install-cert -d "$BASE_DOMAIN" --ecc "${inst[@]}" >/dev/null || true ;;   # 证书仍有效，跳过签发
   *)
-    if [[ $CERT_MODE == dns ]]; then
-      err "证书申请失败（请检查 Cloudflare API Token 是否具备 $BASE_DOMAIN 的 DNS 编辑权限）"
-    else
-      err "证书申请失败（请检查域名 A/AAAA 记录是否指向本机、云防火墙是否放行 TCP 80）"
-    fi
+    err "证书申请失败，请查看上方 acme.sh 的具体错误"
     exit 1 ;;
 esac
 deploy_live || true

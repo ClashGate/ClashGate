@@ -162,14 +162,11 @@ issue_cert() {
   out=$("$LIB_DIR/scripts/certctl.sh" issue 2>&1) || rc=$?
   ( umask 077; printf '%s\n' "$out" > "$CS_ETC/cert-install.log" )
   if ((rc != 0)); then
-    # 只显示关键信息：certctl 提示 + acme.sh 的错误行（完整输出：/etc/clashgate/cert-install.log）
-    printf '%s\n' "$out" | grep -iE '^certctl:|error|invalid|fail|timeout|refused|unauthorized|connection' | tail -n 8 >&2 || true
+    # Keep the actual diagnostic even when it does not contain "error" (e.g. key-length rejection).
+    printf '%s\n' "$out" | tail -n 12 >&2
     # 1.48: no temporary self-signed certificate: stop. Nodes are not generated yet (do_install issues the
     # certificate first), so running the install command again after the fix is a clean install.
-    if [[ ${CERT_MODE:-port} == dns ]]; then
-      die "证书申请失败，安装已停止。请检查 Cloudflare API Token 是否具备 $DOMAIN 的 DNS 编辑权限，修好后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
-    fi
-    die "证书申请失败，安装已停止。请检查：域名 A 记录是否指向 $SERVER_IP、云防火墙是否放行 TCP 80，修好后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
+    die "证书申请失败，安装已停止。请根据上方错误修复后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
   fi
   info "证书已就绪：$CONF_DIR/certs/（$(cert_issuer)，到期 $(cert_enddate)；Mihomo 与面板共用）"
   su -s /bin/sh mihomo -c "test -r $CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
