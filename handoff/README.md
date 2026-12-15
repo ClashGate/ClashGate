@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.56**. Next version number: **1.57**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.57**. Next version number: **1.58**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -79,7 +79,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | `panel/cg_qr.py` | QR codes |
 | `panel/routing_mgr.py` | Server-side routing: `/etc/clashgate/routing/` + `routing.json`, assembled into the template |
 | `panel/i18n_en.py` | English translations of server API messages (source strings stay Chinese) |
-| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.55.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
+| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.57.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
 | `panel/dist/` | **Committed build output.** After frontend changes, run `cd panel/web && npm ci && npm run build` and commit the `panel/dist` updates (CI checks `git diff --exit-code -- panel/dist`) |
 | `resources/server.yaml.tpl`, `resources/client.yaml.tpl` | Server / client config templates |
 | `resources/routing/` | Default routing groups (节点选择 / node select, 漏网之鱼 / final / unmatched) |
@@ -265,7 +265,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.54 | Session cookies now use a 14-day TTL with daily sliding refresh and `SameSite=Lax`, and signed-in visits to `/login` redirect to `/`; login form gains a password visibility toggle and submit spinner; added `Ctrl+S`/`Cmd+S` save shortcuts on YAML/rule editors, `beforeunload` warning for unsaved custom configs, immediate state refresh on tab visibility return, unified busy-action toasts, balanced Certs/Advanced copy, authenticated-first `do_cluster_leave`, and cross-platform `check_shell_i18n.py` regex fix. |
 
 | 1.56 | Inbound list (`InboundsPage.vue`): the header counts nodes per state next to 「入站节点」 (`nodeCounts`: 运行中 and 待应用 always, 未运行 only when > 0; a zero count is neutral, `.cg-node-count.is-zero`); rows have no status pill any more. A row's state is only its protocol tag's border (`.cg-node-proto.is-live / is-pending / is-down`): a gradient under a solid fill that flows (green 6 s, amber 2.4 s, rose 1.4 s; static solid border with reduced motion), plus a tooltip and `sr-only` text. `nodeState`: waiting for 应用配置 (`pending_reload` or `pending_delete`) wins over listening, so rows and counts agree. Colours are theme variables only (`--color-green-600 / amber-500 / rose-500`, slate), so the dark skin follows without new generated rules. Same for the cluster members (`ClusterPage.vue`): the header counts 正常 / 异常 (`memberCounts`, `memberProblem`: `ok === false` or `missing`), 等待互联 only when > 0; the 双向互联 tag is gone, only 连接失败 / 互联不完整 remain. Count badges (服务端出站, 外部订阅源) are neutral slate. The Zashboard card dot is `.cg-live` following `controller_listening`. 关于 changelog trimmed to 8 entries. Fix: `vless_mlkem768_keypair` (moved to cg_config in 1.51) was not imported into panel.py, so `cg_cluster.vless_mlkem768_pair` raised NameError and the first cluster join (no shared inbound yet) failed; guard test `test_panel_modules_use_only_bound_names` checks every panel module for names nothing defines. |
-Next version: **1.57**.
+| 1.57 | Certificate issue/reissue uses EC-384 with pinned acme.sh 3.1.8; keep conditional force and cron renewal for existing ECC records. Installer failures preserve the last 12 diagnostic lines rather than guessing DNS/firewall causes. ACME output masks the configured Cloudflare token before display and logging. Frontend rebuilt; tests skipped at the owner's request. |
+
+Next version: **1.58**.
 
 ---
 

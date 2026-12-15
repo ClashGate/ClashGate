@@ -5,6 +5,7 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "修复 acme.sh 3.1.8 导致的证书申请失败，签发改用 EC-384；安装失败时显示实际错误并隐藏日志中的 Cloudflare Token": "Fixed certificate requests with acme.sh 3.1.8 by using EC-384; installation failures now show the actual error and mask the Cloudflare token in logs",
  "升级前端与证书依赖并迁移图标库；优化移动端、弹窗、键盘操作和切换动效，修复文件载入与异常响应误报成功": "Updated frontend and certificate dependencies and migrated the icon library; improved mobile layouts, dialogs, keyboard controls and transitions; fixed file imports and false success messages for invalid responses",
  "自动配置证书路径？": "Auto-configure certificate paths?",
  "检测到 {n} 处证书路径不是本项目的证书路径（或是相对路径）。项目目录之外的证书，内核可能无法读取，建议自动配置为本项目证书（/etc/clashgate/certs/）。": "Found {n} certificate path(s) that are not this project's certificates (or are relative paths). The core may not be able to read certificates outside the project directory, so auto-configuring them to the project's certificates (/etc/clashgate/certs/) is recommended.",
@@ -449,7 +450,6 @@ export const EN = {
  "节点还没有生效，请先点顶部「应用配置」再复制": "This node is not applied yet. Click “Apply config” at the top first, then copy",
  "关闭后会切换回默认模式并立即生效，默认模式恢复成开启自定义服务端之前的样子，自定义模式里的改动不会带过去；自定义配置单独保存，重新开启后可以重新载入。": "Turning it off switches back to the default mode right away, as it was before custom server was turned on; changes made in custom mode are not carried over. The custom config is kept separately and can be loaded again when you turn this back on.",
  "关闭并切回默认模式": "Turn off and switch to default mode",
- "集群成员节点统一命名为「名称|Cluster」：退出或被移出集群时两边的节点都会删干净，成员改名时自定义配置里的代理组和规则跟着改，后台每小时核对一次；修复多处稳定性问题": "Cluster member nodes are now named \"name|Cluster\": leaving or being removed from a cluster cleans up the nodes on both sides, proxy groups and rules in a custom config follow a member's new name, and members are checked about once an hour; several stability fixes",
  "自定义服务端的编辑框不再显示集群互联的入站和出站，不会被误改，保存时自动带上；节点端口和集群互联撞了会直接提示": "The custom server editor no longer shows the cluster link inbound and outbounds, so they cannot be changed by mistake; they are added back on save. A node on the cluster link's port is reported right away",
  "修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节": "Fixed routing file permissions and validation, SS-2022 password rotation, IPv6, and certificate script bugs; simplified frontend/backend code and polished modals, buttons, skins, and mobile layouts",
  "「玻璃」皮肤升级为液态玻璃质感（高通透折射高光、胶囊控件与弹性交互）；圣诞节前后三天（12 月 22–28 日）默认切换圣诞主题彩蛋": "Upgraded the Glass skin to a Liquid Glass look (optical translucency, specular rims, capsule controls, and springy feedback); defaults to the Christmas theme as an Easter egg around Christmas (Dec 22–28)",
