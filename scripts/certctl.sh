@@ -207,7 +207,7 @@ ACME=$ACME_HOME/acme.sh
 ensure_acme() {
   local ver
   ver=$(sed -n 's/^ACMESH_VERSION=\([0-9.]*\).*/\1/p' "$CS_ROOT/scripts/lib/common.sh" 2>/dev/null | head -n1)
-  ver=${ver:-3.1.6}
+  ver=${ver:-3.1.8}
   say "未找到 acme.sh，正在安装 v$ver"
   acme_fetch_install "$ACME_HOME" "$ver" "${EMAIL:-}"
 }

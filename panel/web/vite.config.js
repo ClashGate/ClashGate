@@ -16,7 +16,7 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: 'assets',
     cssCodeSplit: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: 'assets/app.js',
         chunkFileNames: 'assets/[name].js',

@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.54**. Next version number: **1.55**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.55**. Next version number: **1.56**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -63,7 +63,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | `scripts/lib/common.sh` | Version constants, paths, env persistence, `install_files`, update channels |
 | `scripts/lib/core.sh` | Dependencies, core download, `ensure_geodata`, config rendering, systemd, opening the host firewall if ufw/firewalld is enabled |
 | `scripts/lib/cert.sh` | Certificate preflight, DNS check, manual certs, ACME issuance |
-| `scripts/lib/acme.sh` | Pins and installs acme.sh 3.1.6 under `/etc/clashgate/acme.sh` |
+| `scripts/lib/acme.sh` | Pins and installs acme.sh 3.1.8 under `/etc/clashgate/acme.sh` |
 | `scripts/lib/panel.sh` | Panel unit, subscription URL, panel password |
 | `scripts/lib/i18n.sh`, `i18n.en.tsv`, `i18n.ru.tsv` | Installer and CLI translations |
 | `scripts/certctl.sh` | `issue` / `renew` / `deploy`. When the panel invokes it, output is fixed to Chinese so failure reasons can be parsed. CLI language follows `CLASHGATE_LANG` |
@@ -79,7 +79,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | `panel/cg_qr.py` | QR codes |
 | `panel/routing_mgr.py` | Server-side routing: `/etc/clashgate/routing/` + `routing.json`, assembled into the template |
 | `panel/i18n_en.py` | English translations of server API messages (source strings stay Chinese) |
-| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.49.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
+| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.55.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
 | `panel/dist/` | **Committed build output.** After frontend changes, run `cd panel/web && npm ci && npm run build` and commit the `panel/dist` updates (CI checks `git diff --exit-code -- panel/dist`) |
 | `resources/server.yaml.tpl`, `resources/client.yaml.tpl` | Server / client config templates |
 | `resources/routing/` | Default routing groups (节点选择 / node select, 漏网之鱼 / final / unmatched) |
@@ -261,9 +261,10 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.51 | Stability, bug fixes, code simplification, and UI polish across Python backend, shell scripts, and Vue frontend: fixed `atomic_write` group ownership (`mihomo`) and temp-file cleanup, `validate_config` `routing/` symlink, 3-field `no-resolve` rule corruption, SS-2022 credential rotation, IPv6 controller port / Zashboard URL / cluster live apply, `_CLUSTER_CANCEL` reset for `cluster_watch`, UTC `parse_cert`, non-blocking core download lock, custom-mode guards on routing endpoints, `certctl.sh` safe env parsing and `deploy()` permission fix, RSA/EC manual key discovery, `load_env` CLI flag precedence, atomic `save_env`, `LC_ALL=C ufw`, frontend check-update error toast, poll race guard, RTL & mobile fixes, unified modal/button/skin styling, and pruned ~1,800 lines of unused frontend boilerplate. |
 | 1.52 | Upgraded the `glass` skin (`theme-glass.css`) to an iOS-style Liquid Glass aesthetic (optical translucency, layered specular rims, atmospheric mesh backdrop, capsule controls, spring feedback, preserving cross-browser pure CSS and fallbacks); added a Christmas Easter egg (`theme.js` + `_THEME_JS` in `cg_http.py`) that defaults to `christmas` during Dec 22–28 when no manual skin is saved, while persisting explicit `'default'` choices so users can opt out. |
 | 1.53 | Add-node card switches from the tallest-protocol ghost stack to natural per-protocol height with smooth `ResizeObserver` animation (`.cg-opt-wrap`), and `.cg-home` uses two independent desktop columns (`.cg-home-col`) so row heights never force blank space; tightened verbose UI copy across Inbounds, Advanced, Certs, Cluster, Routing, and Converter pages (synced across zh/en/ru/fa); clicking revealed sensitive fields toggles them hidden; unified `api.js` `getJson`/`postForm`, `App.vue` `navItems`, and `_controller` (with IPv6 `[::1]` fallback), plus added fine-grained locks on `Panel.cfg`/`sessions` and `UPDATE_CHECK_JSON`. |
+| 1.55 | Updated acme.sh to 3.1.8, Vue/Tailwind/fonts and Vite 8/plugin-vue 6; migrated icons to @lucide/vue. Improved mobile controls, editor labels, keyboard radio groups, dialog scrolling/focus and transitions. Fixed file-import ref unwrapping, invalid-response false successes, and shell test architecture syntax. Added frontend regression tests to CI. |
 | 1.54 | Session cookies now use a 14-day TTL with daily sliding refresh and `SameSite=Lax`, and signed-in visits to `/login` redirect to `/`; login form gains a password visibility toggle and submit spinner; added `Ctrl+S`/`Cmd+S` save shortcuts on YAML/rule editors, `beforeunload` warning for unsaved custom configs, immediate state refresh on tab visibility return, unified busy-action toasts, balanced Certs/Advanced copy, authenticated-first `do_cluster_leave`, and cross-platform `check_shell_i18n.py` regex fix. |
 
-Next version: **1.55**.
+Next version: **1.56**.
 
 ---
 

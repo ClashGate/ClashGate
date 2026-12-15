@@ -4,6 +4,7 @@ import { theme, setTheme } from '../theme.js'
 import { usePanel } from '../composables/usePanel.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
+import { vCgRadioGroup } from '../radio-group.js'
 
 const {
   state,
@@ -41,14 +42,14 @@ const {
           </section>
 
           <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
-            <div class="flex items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('更新通道') }}</h2>
                 <p class="text-xs mt-1 leading-relaxed" :class="state.update_channel === 'test' ? 'text-amber-700' : 'text-slate-500'">
                   {{ state.update_channel === 'test' ? t('当前为测试通道') : t('当前为正式通道') }} · {{ t('测试版可能不稳定，请谨慎使用。') }}
                 </p>
               </div>
-              <div class="flex shrink-0 rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('更新通道')">
+              <div v-cg-radio-group class="cg-segmented flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('更新通道')">
                 <button
                   type="button"
                   role="radio"
@@ -124,7 +125,7 @@ const {
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('皮肤') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('只改变面板外观，保存在当前浏览器。') }}</p>
               </div>
-              <div class="flex flex-wrap shrink-0 rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('皮肤')">
+              <div v-cg-radio-group class="cg-segmented flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('皮肤')">
                 <button
                   type="button"
                   role="radio"

@@ -5,6 +5,7 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "升级前端与证书依赖并迁移图标库；优化移动端、弹窗、键盘操作和切换动效，修复文件载入与异常响应误报成功": "Updated frontend and certificate dependencies and migrated the icon library; improved mobile layouts, dialogs, keyboard controls and transitions; fixed file imports and false success messages for invalid responses",
  "自动配置证书路径？": "Auto-configure certificate paths?",
  "检测到 {n} 处证书路径不是本项目的证书路径（或是相对路径）。项目目录之外的证书，内核可能无法读取，建议自动配置为本项目证书（/etc/clashgate/certs/）。": "Found {n} certificate path(s) that are not this project's certificates (or are relative paths). The core may not be able to read certificates outside the project directory, so auto-configuring them to the project's certificates (/etc/clashgate/certs/) is recommended.",
  "自动配置并保存": "Auto-configure and save",

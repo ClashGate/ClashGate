@@ -22,7 +22,7 @@ import {
   EyeOff,
   ExternalLink,
   Info,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 
 const icons = {
   house: House,
