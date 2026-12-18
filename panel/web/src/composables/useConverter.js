@@ -34,8 +34,8 @@ export function useConverter(p) {
 
   async function convertConfigFormat(mode = 'readable') {
     converterError.value = ''
-    const raw = (converterInput.value || '').trim()
-    if (!raw) {
+    const raw = converterInput.value || ''
+    if (!raw.trim()) {
       converterError.value = t('请先粘贴需要转换的节点配置（支持单行 JSON / Flow 或多行 YAML）')
       return
     }

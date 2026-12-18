@@ -3317,6 +3317,34 @@ class GeoDataTest(unittest.TestCase):
             self.assertIn(base, core)
         self.assertIn('target=ensure_geodata', read(os.path.join(REPO, "panel/cg_http.py")))
 
+    def test_parse_mihomo_proxies_indented_yaml(self):
+        sample = (
+            "  - name: TW-Fixed-02\n"
+            "    type: anytls\n"
+            "    server: example.com\n"
+            "    port: 2577\n"
+            "    password: secret\n"
+            "    udp: true\n"
+            "    alpn:\n"
+            "      - h2\n"
+            "      - http/1.1\n"
+            "    skip-cert-verify: true\n"
+        )
+        items = P.parse_mihomo_proxies(sample)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["name"], "TW-Fixed-02")
+        self.assertEqual(items[0]["type"], "anytls")
+        self.assertEqual(items[0]["port"], 2577)
+        self.assertEqual(items[0]["alpn"], ["h2", "http/1.1"])
+        # Also tolerate copy-paste where leading spaces on the first `- name:` line were clipped.
+        self.assertEqual(P.parse_mihomo_proxies(sample.lstrip()), items)
+        # Actual mapping indentation errors still fail.
+        with self.assertRaises(ValueError):
+            P.parse_mihomo_proxies("- name: a\n  type: anytls\n    bad: 1\n")
+        # Frontend converter must not `.trim()` away leading YAML indentation before posting.
+        conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
+        self.assertNotIn("(converterInput.value || '').trim()", conv)
+
 
 if __name__ == "__main__":
     unittest.main()
