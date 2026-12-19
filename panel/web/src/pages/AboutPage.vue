@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.59', desc: '修复 1.58 懒加载分包缺少 type="module" 导致的白屏问题，并拆分共享分包避免切换页面时重复挂载入口' },
   { v: '1.58', desc: "支持 Let's Encrypt IP 证书（免域名免 Cloudflare，约 6 天通过 ARI 自动续期）；修复带缩进 YAML 节点转换、IPv6 URL、证书校验与续期提示等多处 Bug" },
   { v: '1.57', desc: '修复 acme.sh 3.1.8 导致的证书申请失败，签发改用 EC-384；安装失败时显示实际错误并隐藏日志中的 Cloudflare Token' },
   { v: '1.56', desc: '入站节点和集群成员改为在标题旁汇总各状态数量，不再逐行显示状态（入站节点看协议标签的流动边框颜色，集群只标出有问题的成员）；修复首次加入集群失败的问题' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.54', desc: '登录会话改为 14 天自动滑动续期与 SameSite=Lax，已登录访问登录页自动跳回首页；登录框新增密码显隐与防连点，编辑器支持 Ctrl+S 快捷保存与未保存离开提醒，切回前台自动刷新状态' },
   { v: '1.53', desc: '「添加节点」卡片改为随协议平滑伸缩，消除大片留白，首页左右两列高度解耦；精简全站提示文案；支持点击隐藏敏感链接，进一步合并前后端重复逻辑' },
   { v: '1.52', desc: '「玻璃」皮肤升级为液态玻璃质感（高通透折射高光、胶囊控件与弹性交互）；圣诞节前后三天（12 月 22–28 日）默认切换圣诞主题彩蛋' },
-  { v: '1.51', desc: '修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

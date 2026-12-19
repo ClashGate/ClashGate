@@ -157,7 +157,7 @@ def render_spa_html(title: str, boot_data: dict, fallback_html: str = "") -> str
         "<body class='antialiased'>"
         "<div id=app></div>"
         f"{noscript}"
-        f"<script src=\"{js_url}\"></script>"
+        f"<script type=\"module\" src=\"{js_url}\"></script>"
         "</body></html>"
     )
 

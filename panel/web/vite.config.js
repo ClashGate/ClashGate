@@ -21,6 +21,23 @@ export default defineConfig({
         entryFileNames: 'assets/app.js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name][extname]',
+        // Keep shared modules out of entry assets/app.js so async page chunks
+        // never re-import "./app.js" (without ?v=<hash>) and double-mount Vue.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'shared',
+              priority: 20,
+              minShareCount: 1,
+              minSize: 0,
+              includeDependenciesRecursively: false,
+              test: (id) =>
+                !id.endsWith('index.html') &&
+                !/[\\/]src[\\/]main\.js$/.test(id) &&
+                !/[\\/]src[\\/]pages[\\/](?!InboundsPage\.vue)/.test(id),
+            },
+          ],
+        },
       },
     },
   },

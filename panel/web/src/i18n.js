@@ -450,7 +450,6 @@ export const EN = {
  "节点还没有生效，请先点顶部「应用配置」再复制": "This node is not applied yet. Click “Apply config” at the top first, then copy",
  "关闭后会切换回默认模式并立即生效，默认模式恢复成开启自定义服务端之前的样子，自定义模式里的改动不会带过去；自定义配置单独保存，重新开启后可以重新载入。": "Turning it off switches back to the default mode right away, as it was before custom server was turned on; changes made in custom mode are not carried over. The custom config is kept separately and can be loaded again when you turn this back on.",
  "关闭并切回默认模式": "Turn off and switch to default mode",
- "修复分流规则权限与校验、SS-2022 重置密码、IPv6 及证书脚本多处 Bug；精简前后端代码，统一弹窗、按钮、多皮肤和移动端细节": "Fixed routing file permissions and validation, SS-2022 password rotation, IPv6, and certificate script bugs; simplified frontend/backend code and polished modals, buttons, skins, and mobile layouts",
  "「玻璃」皮肤升级为液态玻璃质感（高通透折射高光、胶囊控件与弹性交互）；圣诞节前后三天（12 月 22–28 日）默认切换圣诞主题彩蛋": "Upgraded the Glass skin to a Liquid Glass look (optical translucency, specular rims, capsule controls, and springy feedback); defaults to the Christmas theme as an Easter egg around Christmas (Dec 22–28)",
  "Cloudflare 解析请设为灰云（DNS only）。": "Set Cloudflare DNS to grey cloud (DNS only).",
  "HTTP/2 与 HTTP/3 隐蔽隧道，需证书": "Stealth HTTP/2 & HTTP/3 tunnel, requires cert",
@@ -534,7 +533,8 @@ export const EN = {
  "切换到域名证书": "Switch to a domain certificate",
  "绑定域名后可获得 90 天 Let's Encrypt 证书并支持 Cloudflare DNS。切换会在服务器上重新生成节点与订阅链接，请在 SSH 中执行以下命令：": "Using a domain provides a 90-day Let's Encrypt certificate and supports Cloudflare DNS. Switching regenerates nodes and the subscription link on the server; run this command over SSH:",
  "目标域名（可选）": "Target domain (optional)",
- "复制命令": "Copy command"
+ "复制命令": "Copy command",
+ "修复 1.58 懒加载分包缺少 type=\"module\" 导致的白屏问题，并拆分共享分包避免切换页面时重复挂载入口": "Fixed the 1.58 blank-page issue caused by lazy-loaded chunks missing type=\"module\", and split shared code into its own chunk to avoid double-mounting on tab switches"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -3055,8 +3055,15 @@ class V121Test(unittest.TestCase):
         page = P.render_spa_html("ClashGate", {"page": "dashboard"})
         ver = g["asset_version"]("assets/app.js")
         self.assertRegex(ver, r"^[0-9a-f]{12}$")
-        self.assertIn(f'<script src="/assets/app.js?v={ver}"></script>', page)
+        self.assertIn(f'<script type="module" src="/assets/app.js?v={ver}"></script>', page)
         self.assertIn('<link rel=stylesheet href="/assets/style.css?v=', page)
+        # Ensure no lazy chunk imports "./app.js" (without ?v=), which would execute the entry twice.
+        assets_dir = os.path.join(REPO, "panel", "dist", "assets")
+        app_js = read(os.path.join(assets_dir, "app.js"))
+        self.assertNotIn("export{", app_js)
+        for fn in os.listdir(assets_dir):
+            if fn.endswith(".js") and fn != "app.js":
+                self.assertNotIn("./app.js", read(os.path.join(assets_dir, fn)), fn)
         self.assertLess(len(page), 20000)   # the bundles are no longer inlined
         h = object.__new__(P.Panel)
         sent = []
