@@ -413,6 +413,14 @@ TABLE = [
     ("自定义服务端配置里的代理组或规则还在使用已不在集群里的成员（{}），请在「自定义服务端」页改掉后再试", "Proxy groups or rules in the custom server config still use members that are no longer in the cluster ({}). Change them on the Custom server page and try again"),
     ("名称不能以 |Cluster 结尾，它留给集群成员使用", "A name cannot end in |Cluster; that suffix is reserved for cluster members"),
     ("节点「{}」的端口 {} 已被集群互联使用，请换一个端口", "Node “{}”: port {} is used by the cluster link, please pick another port"),
+    ("证书 IP 不匹配：证书里没有 {}，请换成包含这个 IP 的证书", "Certificate IP mismatch: the certificate does not cover {}. Use a certificate that includes this IP"),
+    ("IP 证书不支持 Cloudflare DNS 模式，请使用端口模式或手动证书", "IP certificates do not support Cloudflare DNS mode; use port mode or a manual certificate"),
+    ("重新生成证书失败：80 端口被占用。IP 证书需要临时使用 80 端口，请释放该端口后再试。", "Certificate regeneration failed: port 80 is in use. IP certificates need port 80 briefly. Free it and try again."),
+    ("重新生成证书失败：IP 证书需要 socat，请先在服务器上安装 socat。", "Certificate regeneration failed: IP certificates need socat. Install socat on the server first."),
+    ("重新生成证书失败：请确认公网 IP 为本机地址、云防火墙已放行 TCP 80（IP 证书不支持 Cloudflare DNS），稍后再试。", "Certificate regeneration failed: make sure the public IP belongs to this server and the cloud firewall allows TCP 80 (IP certificates do not support Cloudflare DNS), then try again later."),
+    ("80 端口被占用。IP 证书需要临时使用 80 端口，请释放该端口后再试。", "Port 80 is in use. IP certificates need port 80 briefly. Free it and try again."),
+    ("IP 证书需要 socat，请先在服务器上安装 socat。", "IP certificates need socat. Install socat on the server first."),
+    ("请确认公网 IP 为本机地址、云防火墙已放行 TCP 80（IP 证书不支持 Cloudflare DNS），稍后再试。", "Make sure the public IP belongs to this server and the cloud firewall allows TCP 80 (IP certificates do not support Cloudflare DNS), then try again later."),
 ]
 
 _COMPILED = []

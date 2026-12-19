@@ -4,9 +4,9 @@
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"   # CLASHGATE_LANG=zh|en|ru
 
-# Compared as integer tuples by installed panels (1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.58.
-CS_VERSION=1.57
-CS_SOURCE_SHA=20261215-v1.57
+# Compared as integer tuples by installed panels (1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.59.
+CS_VERSION=1.58
+CS_SOURCE_SHA=20261220-v1.58
 REPO_OWNER=${REPO_OWNER:-ClashGate}
 REPO_NAME=${REPO_NAME:-ClashGate}
 REPO_SLUG=${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}
@@ -64,7 +64,7 @@ WILDCARD_DOMAIN_RE='^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 
 PKG_MGR=""
 MODE=no-cert MODE_SET=0 NODES=1 VPS_NAME="" SERVER_IP=""   # NODES：默认生成 1 个 Reality 节点，更多节点在面板添加
-CERT_MODE=port CERT_MODE_SET=0 CF_TOKEN=""                 # CERT_MODE：port（端口模式）| dns（DNS API 模式）| manual（手动证书模式）
+CERT_MODE=port CERT_MODE_SET=0 CF_TOKEN="" USE_IP_CERT=0     # CERT_MODE：port（端口模式，域名或 IP）| dns（DNS API 模式）| manual（手动证书模式）
 if [[ ${REPO_NAME:-ClashGate} == ClashGateBeat ]]; then
   TLS=${TLS:-staging}
 else
@@ -314,11 +314,59 @@ tls_label() {
   esac
 }
 
+is_ipv4() {
+  local ip=${1:-} IFS=. o octs
+  [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  read -r -a octs <<<"$ip"
+  for o in "${octs[@]}"; do
+    [[ $o == 0 || $o != 0* ]] || return 1
+    ((10#$o <= 255)) || return 1
+  done
+}
+
+is_ipv6() {
+  local ip=${1:-}
+  [[ $ip == *:* && $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* ]] || return 1
+  # At most one "::" compression marker
+  local rest=${ip#*::}
+  [[ $rest != *::* ]]
+}
+
+is_ip() {
+  is_ipv4 "${1:-}" || is_ipv6 "${1:-}"
+}
+
+is_public_ip() {
+  local ip=${1:-}
+  is_ip "$ip" || return 1
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.is_global else 1)' "$ip" 2>/dev/null
+    return $?
+  fi
+  local low=${ip,,} a b
+  if is_ipv4 "$low"; then
+    IFS=. read -r a b _ _ <<<"$low"
+    ((a == 0 || a == 10 || a == 127 || a >= 224)) && return 1
+    ((a == 100 && b >= 64 && b <= 127)) && return 1
+    ((a == 169 && b == 254)) && return 1
+    ((a == 172 && b >= 16 && b <= 31)) && return 1
+    ((a == 192 && b == 168)) && return 1
+    return 0
+  fi
+  [[ $low == :: || $low == ::1 || $low == fc* || $low == fd* || $low == fe[89ab]* || $low == ff* || $low == 2001:db8:* || $low == ::ffff:* ]] && return 1
+  return 0
+}
+
+url_host() {
+  local h=${1:-}
+  if [[ $h == *:* && $h != \[*\] ]]; then printf '[%s]' "$h"; else printf '%s' "$h"; fi
+}
+
 cert_mode_label() {
   case ${CERT_MODE:-port} in
     dns)    printf 'DNS API 模式' ;;
     manual) printf '手动证书模式' ;;
-    *)      printf '端口模式' ;;
+    *)      if is_ip "${DOMAIN:-}"; then printf 'IP 证书（端口模式）'; else printf '端口模式'; fi ;;
   esac
 }
 

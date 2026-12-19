@@ -22,6 +22,7 @@ import {
   EyeOff,
   ExternalLink,
   Info,
+  Layers,
 } from '@lucide/vue'
 
 const icons = {
@@ -47,6 +48,7 @@ const icons = {
   eyeOff: EyeOff,
   external: ExternalLink,
   info: Info,
+  layers: Layers,
 }
 
 defineProps({

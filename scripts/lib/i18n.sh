@@ -61,9 +61,11 @@ if [[ $CS_LANG != zh ]]; then
   _tr_msg() {
     local msg=$1 key segs k seg rest cap i n out en part caps
     REPLY=$msg
-    local LC_ALL=C
-    [[ $msg =~ [^[:print:][:space:][:cntrl:]] ]] || return 0
+    [[ -n $msg ]] || return 0
+    # Check exact table before the non-ASCII fast-path (some locales/Git Bash misclassify UTF-8).
     if [[ -n ${_EN[$msg]+x} ]]; then REPLY=${_EN[$msg]}; return 0; fi
+    local LC_ALL=C
+    [[ $msg == *[!$' \t\r\n!-~']* ]] || return 0
     for key in "${_EN_KEYS[@]}"; do
       [[ $key == *%s* ]] || continue
       [[ $msg == "${key%%\%s*}"* ]] || continue

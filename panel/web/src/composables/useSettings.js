@@ -138,9 +138,91 @@ export function useSettings(p) {
     }
   }
 
+  const restoreInputEl = ref(null)
+
+  async function downloadBackup() {
+    if (busyKey.value) return
+    busyKey.value = 'backup-export'
+    try {
+      const resp = await fetch('/api/backup', { credentials: 'same-origin' })
+      if (resp.status === 401) {
+        showToast(t('登录会话已过期，请刷新页面重新登录'), false)
+        return
+      }
+      if (!resp.ok) {
+        let msg = t('导出备份失败')
+        try {
+          const d = await resp.json()
+          if (d && d.msg) msg = d.msg
+        } catch {}
+        showToast(msg, false)
+        return
+      }
+      const disp = resp.headers.get('Content-Disposition') || ''
+      const m = /filename="([^"]+)"/.exec(disp)
+      const name = m ? m[1] : 'clashgate-backup.tar.gz'
+      const blob = await resp.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      showToast(t('备份已开始下载'), true)
+    } catch {
+      showToast(t('导出备份失败，请检查网络连接'), false)
+    } finally {
+      busyKey.value = ''
+    }
+  }
+
+  function triggerRestoreBackup() {
+    if (busyKey.value || !restoreInputEl.value) return
+    restoreInputEl.value.value = ''
+    restoreInputEl.value.click()
+  }
+
+  function _bytesToBase64(bytes) {
+    const chunks = []
+    const step = 0x8000
+    for (let i = 0; i < bytes.length; i += step) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + step)))
+    }
+    return btoa(chunks.join(''))
+  }
+
+  async function onRestoreFileChange(ev) {
+    const file = ev && ev.target && ev.target.files && ev.target.files[0]
+    if (!file) return
+    if (file.size > 10 * 1024 * 1024) {
+      showToast(t('备份文件过大（超过 10MB 限制）'), false)
+      return
+    }
+    let b64 = ''
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer())
+      b64 = _bytesToBase64(buf)
+    } catch {
+      showToast(t('无法读取备份文件'), false)
+      return
+    }
+    openConfirmDialog({
+      title: t('恢复配置备份'),
+      message: t('确定从「{name}」恢复配置？当前节点、分流、集群与证书将被替换，验证失败会自动回滚。', { name: file.name }),
+      confirmText: t('确认恢复'),
+      tone: 'amber',
+      onConfirm: async () => {
+        await postAction('/api/backup/restore', { data: b64 }, 'backup-restore')
+      },
+    })
+  }
+
   return {
     showPasswordModal,
     passwordForm,
+    restoreInputEl,
     openPasswordModal,
     closePasswordModal,
     submitChangePassword,
@@ -149,5 +231,8 @@ export function useSettings(p) {
     toggleAutoUpdate,
     setUpdateChannel,
     applyUpdateChannel,
+    downloadBackup,
+    triggerRestoreBackup,
+    onRestoreFileChange,
   }
 }

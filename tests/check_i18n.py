@@ -27,6 +27,7 @@ CJK = re.compile(r"[\u4e00-\u9fff]")
 
 used = set(re.findall(r"\bt\(\s*'((?:[^'\\]|\\.)*)'", app))
 used |= set(re.findall(r"(?:desc|lockedNote): '([^']*)'", app))  # strings passed through t(var)
+used |= set(re.findall(r'(?:desc|lockedNote): "([^"]*)"', app))
 used |= set(re.findall(r"\bt\(\s*\"((?:[^\"\\]|\\.)*)\"", app))
 # Server-provided status labels rendered via t(state.status.state_txt)
 panel_py = open(os.path.join(REPO, "panel", "panel.py"), encoding="utf-8").read()

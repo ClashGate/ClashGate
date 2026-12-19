@@ -262,11 +262,17 @@ ensure_geodata() {
 }
 
 validate_conf() {
+  local py=""
+  if [[ -f $LIB_DIR/panel/panel.py ]] && py=$(py_bin 2>/dev/null); then
+    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" MIHOMO_BIN="$BIN" "$py" "$LIB_DIR/panel/panel.py" validate-config >/dev/null
+    return $?
+  fi
   local d rc=0 f
   d=$(mktemp -d)
   mkdir -p "$d/ui"   # 避免 mihomo -t 校验时临时下载 external-ui
   [[ -d $CONF_DIR/certs ]] && ln -s "$CONF_DIR/certs" "$d/certs"
   [[ -d $CONF_DIR/ruleset ]] && ln -s "$CONF_DIR/ruleset" "$d/ruleset"
+  [[ -d $CONF_DIR/routing ]] && ln -s "$CONF_DIR/routing" "$d/routing"
   for f in "$CONF_DIR"/*.mmdb "$CONF_DIR"/*.metadb "$CONF_DIR"/*.dat; do
     [[ -f $f ]] && ln -s "$f" "$d/$(basename "$f")"
   done
@@ -351,7 +357,8 @@ seed_routing() {
   chown -R root:mihomo "$ROUTING_DIR" 2>/dev/null || true
 }
 
-# config.yaml = custom / template with routing placeholders. Mirrors panel assemble_config().
+# config.yaml = custom / template with routing placeholders. Uses panel.py when Python 3.9+ is present;
+# the awk fallback below covers no-cert installs without Python 3.9+.
 assemble_config() {
   if [[ -s $CUSTOM_CONF ]]; then
     cp -f "$CUSTOM_CONF" "$CONF.new"
@@ -363,6 +370,10 @@ assemble_config() {
   [[ -f $FRAG_PROXIES ]] || : > "$FRAG_PROXIES"
   [[ -f $FRAG_PROVIDERS ]] || : > "$FRAG_PROVIDERS"
   seed_routing
+  local py=""
+  if [[ -f $LIB_DIR/panel/panel.py ]] && py=$(py_bin 2>/dev/null); then
+    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" "$py" "$LIB_DIR/panel/panel.py" assemble-config && return 0
+  fi
   # IPv6-only server (SERVER_IP is IPv6): listen on "::" and use the system resolver with AAAA
   # (the IPv4 public DNS is unreachable there). Mirrors panel assemble_config() / DNS_IPV6_ONLY.
   local v6=0

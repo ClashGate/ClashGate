@@ -348,6 +348,7 @@ export function usePanel() {
   const pageTitle = computed(() => {
     const titles = {
       inbounds: t('首页'),
+      nodes: t('节点'),
       outbounds: t('服务端出站'),
       routing: t('服务端分流'),
       readable: t('节点转换'),
@@ -364,9 +365,10 @@ export function usePanel() {
     () => t('在此粘贴节点配置，例如：') + '\n- {"name":"VlessReality","type":"vless","server":"1.2.3.4","port":28443,...}'
   )
 
-  const VALID_TABS = ['inbounds', 'outbounds', 'routing', 'cluster', 'readable', 'certs', 'advanced', 'settings', 'about']
+  const VALID_TABS = ['inbounds', 'nodes', 'outbounds', 'routing', 'cluster', 'readable', 'certs', 'advanced', 'settings', 'about']
   const TAB_PATHS = {
     inbounds: '/',
+    nodes: '/nodes',
     outbounds: '/outbounds',
     routing: '/routing',
     cluster: '/cluster',
@@ -394,6 +396,7 @@ export function usePanel() {
     if (p === '/outbounds') return 'outbounds'
     if (p === '/routing') return 'routing'
     if (p === '/cluster') return 'cluster'
+    if (p === '/nodes') return 'nodes'
     return 'inbounds'
   }
 

@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -520,7 +520,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         self.assertEqual((again["kind"], again["client"]), ("vless-xhttp", cli))
         ib = read(os.path.join(REPO, "panel/web/src/composables/useInbounds.js"))
         self.assertIn("customOnly: true", ib[ib.index("value: 'vless-xhttp'"):][:400])
-        page = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+        page = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         self.assertIn('<option v-if="!p.customOnly || state.custom_server_enabled"', page)
 
     def test_no_zero_rtt_and_tls_by_default(self):
@@ -542,7 +542,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
 
     def test_form_shows_the_locked_options_in_custom_mode(self):
         src = os.path.join(REPO, "panel/web/src")
-        page = read(os.path.join(src, "pages/InboundsPage.vue"))
+        page = read(os.path.join(src, "pages/NodesPage.vue"))
         badge = page[:page.index("t('安全默认策略')")][-200:]
         self.assertIn('v-if="!state.custom_server_enabled"', badge)
         self.assertNotIn("lockedNote", page)
@@ -1034,13 +1034,13 @@ class ClusterTest(unittest.TestCase):
         self.assertFalse(P._deferring() or P._STAGED["on"])
 
     def test_join_and_connect_stage_when_asked(self):
-        h = read(os.path.join(REPO, "panel/cg_http.py"))
+        h = read(os.path.join(REPO, "panel/cg_http_cluster.py"))
         for fn in ("def do_cluster_join", "def do_cluster_connect"):
             body = h[h.index(fn):]
             body = body[:body.index("\n    def ", 10)]
             self.assertIn('_CLUSTER_BATCH.defer = 1 if form.get("defer") == "1" else 0', body, fn)
             self.assertIn("_CLUSTER_BATCH.defer = 0", body[body.index("finally:"):], fn)
-        self.assertIn('if path == "/api/cluster/apply":', h)
+        self.assertIn('if path == "/api/cluster/apply":', read(os.path.join(REPO, "panel/cg_http.py")))
         cl = read(os.path.join(REPO, "panel/cg_cluster.py"))
         self.assertIn('**({"defer": "1"} if _deferring() else {})', cl[cl.index("def cluster_pair"):])
         mesh = cl[cl.index("# 3. link members with each other"):]
@@ -1270,7 +1270,7 @@ class ClusterTest(unittest.TestCase):
         self.assertNotEqual(a["uuid"], b["uuid"])
         self.assertEqual(json.loads(read(P.CLUSTER_JSON))["inbound"]["port"], a["port"])
         self.assertIn(a["port"], P.used_ports(P.read_env()))
-        src = read(os.path.join(REPO, "panel/cg_cluster.py")) + read(os.path.join(REPO, "panel/cg_http.py"))
+        src = read(os.path.join(REPO, "panel/cg_cluster.py")) + read(os.path.join(REPO, "panel/cg_http_cluster.py"))
         self.assertEqual(src.count('"in": {"uuid": inb["uuid"]}'), 2)   # cluster_pair and the join handler
         self.assertNotIn('"in": {k: inb[k]', src)
 
@@ -1375,7 +1375,8 @@ class ClusterTest(unittest.TestCase):
             self.assertIn("reload_core(", body, fn)
             self.assertIn("restart=True", body, fn)
             self.assertNotIn('rc, out = run([SYSTEMCTL, "restart", "mihomo"])', body, fn)
-        ref = cfg[cfg.index("def refresh_template_if_flagged"):]
+        pend = read(os.path.join(REPO, "panel/cg_pending.py"))
+        ref = pend[pend.index("def refresh_template_if_flagged"):]
         ref = ref[:ref.index("\ndef ", 10)]
         self.assertIn("reload_core(", ref)
         self.assertNotIn("restart=True", ref)
@@ -1466,7 +1467,7 @@ class ClusterTest(unittest.TestCase):
             self.assertIn(needle, ov)
         cl = read(os.path.join(src, "composables/useCluster.js"))
         self.assertIn("clusterTask.steps.push(clusterTask.stage)", cl)
-        for f in ("App.vue", "pages/ClusterPage.vue", "pages/InboundsPage.vue"):
+        for f in ("App.vue", "pages/ClusterPage.vue", "pages/InboundsPage.vue", "pages/NodesPage.vue"):
             self.assertNotIn('class="cg-spin', read(os.path.join(src, f)), f)
         self.assertIn("@keyframes cg-spinner-dash", read(os.path.join(src, "style.css")))
 
@@ -1503,7 +1504,7 @@ class ClusterTest(unittest.TestCase):
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         self.assertEqual(h.count('"single_config": "" if is_pending else'), 2)
         self.assertEqual(h.count("if not is_pending:\n                all_proxies.append(proxy)"), 2)
-        page = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+        page = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         self.assertIn('@click="copyNodeConfig(item)"', page)
         self.assertIn('@click="copyAllNodeConfigs"', page)
         fn = page[page.index("function copyNodeConfig"):page.index("function copyAllNodeConfigs")]
@@ -1565,8 +1566,8 @@ class ClusterTest(unittest.TestCase):
         when there is one) and a row has no status pill: its protocol tag's flowing border shows the
         state, and waiting for 应用配置 wins over running so the counts and the rows agree."""
         src = os.path.join(REPO, "panel/web/src")
-        page = read(os.path.join(src, "pages/InboundsPage.vue"))
-        row = page[page.index('v-for="item in state.inbounds"'):page.index("<!-- Actions:")]
+        page = read(os.path.join(src, "pages/NodesPage.vue"))
+        row = page[page.index('v-for="item in state.inbounds"'):page.index('v-if="item.pending_delete"')]
         self.assertIn('class="cg-node-proto" :class="`is-${nodeState(item)}`"', row)
         self.assertNotIn("rounded-full", row)          # the per-row status pill is gone
         self.assertNotIn("t('运行中')", row)
@@ -1627,7 +1628,7 @@ class ClusterTest(unittest.TestCase):
                     self.assertIn('name="check"', btn, (fn, m.group(1)))
                 for bad in ("hover:bg-sky-50", "bg-sky-50 hover:bg-sky-100", "bg-rose-50 hover:bg-rose-100 text-rose-700"):
                     self.assertNotIn(bad, page, (fn, bad))
-        home = read(os.path.join(src, "pages/InboundsPage.vue"))
+        home = read(os.path.join(src, "pages/NodesPage.vue"))
         self.assertNotIn("cg-stack-ghost", home)
         self.assertIn('class="cg-opt-wrap"', home)
 
@@ -1636,11 +1637,13 @@ class ClusterTest(unittest.TestCase):
         cols = home.split('<div class="cg-home-col">')
         self.assertEqual(len(cols), 3)
         self.assertIn('id="sub-card"', cols[1])
-        self.assertIn("cg-home-in", cols[1])
         self.assertIn('id="zashboard-card"', cols[2])
-        self.assertIn("cg-home-add", cols[2])
+        nodes = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        self.assertIn("cg-nodes-list", nodes)
+        self.assertIn("cg-nodes-add", nodes)
         css = read(os.path.join(REPO, "panel/web/src/style.css"))
         self.assertIn(".cg-home-col {", css)
+        self.assertIn(".cg-nodes {", css)
 
     def test_leave_interrupts_a_running_check(self):
         """1.44: 退出集群 during 检查 is not refused: the check stops at its next step and the leave runs."""
@@ -2439,10 +2442,11 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("trap 'record_result $?' EXIT", sh)
         self.assertIn('rm -f "$FAILED_FILE"', sh)
         self.assertIn('line=${line//"$CF_TOKEN"/***}', sh)   # the token never goes into the file
-        # daily timer with back-off: after n failures in a row wait min(n, 3) days; the panel is never held back
-        self.assertIn("OnCalendar=daily", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
+        # 6-hour timer for ARI and ~6-day IP certs; domain certs back off min(n, 3) days, IP certs 6 h
+        self.assertIn("OnCalendar=*-*-* 00,06,12,18:00:00", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
         self.assertIn("ExecStart=/etc/clashgate/scripts/certctl.sh auto", read(os.path.join(REPO, "scripts/init/clashgate-cert.service")))
         self.assertIn("wait_days=$((fails < 3 ? fails : 3))", sh)
+        self.assertIn("6 * 3600 - 1800", sh)
         self.assertIn("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then", sh)
         self.assertLess(sh.index("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then"), sh.index("trap 'record_result $?' EXIT"))
         self.assertIn("builtin echo $((fails + 1))", sh)
@@ -2450,6 +2454,53 @@ class ManualCertTest(unittest.TestCase):
         self.assertGreater(sh.index("trap 'record_result $?' EXIT"), sh.index('if [[ $CERT_MODE == manual ]]; then'))
         page = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
         self.assertIn('v-if="state.cert_failure && certModeValue !== \'manual\'"', page)
+
+    def test_ip_certificate_support(self):
+        from cg_cert import is_ip_addr
+        for ip in ("203.0.113.10", "2001:db8::1", "[2001:db8::1]"):
+            self.assertTrue(is_ip_addr(ip), ip)
+        for bad in ("", "example.com", "999.0.0.1", "*.example.com"):
+            self.assertFalse(is_ip_addr(bad), bad)
+        # IPv6 URLs are bracketed in panel_base_url.
+        self.assertEqual(P.panel_base_url({"DOMAIN": "2001:db8::1", "PANEL_PORT": "8443"}, {}), "https://[2001:db8::1]:8443")
+        self.assertEqual(P.panel_base_url({"DOMAIN": "203.0.113.10", "PANEL_PORT": "443"}, {}), "https://203.0.113.10")
+        # IP failure messages do not tell users to configure DNS / Cloudflare.
+        for out, want in (
+            ("certctl: 80 端口被占用", "IP 证书需要临时使用 80 端口"),
+            ("socat: not found", "IP 证书需要 socat"),
+            ("boom", "IP 证书不支持 Cloudflare DNS"),
+        ):
+            msg = P.cert_failure_message(out, "port", "203.0.113.10")
+            self.assertIn(want, msg, out)
+        # Switching to DNS mode is rejected when DOMAIN is an IP.
+        env_before = read(P.ENV_FILE)
+        h = object.__new__(P.Panel)
+        got = {}
+        h.respond_mutation = lambda s, msg, ok=True, detail="": got.update(ok=ok, msg=msg)
+        try:
+            P.write_env_var("DOMAIN", "203.0.113.10")
+            h.do_cert_mode({}, {"cert_mode": "dns", "cf_token": "tok"})
+            self.assertFalse(got["ok"])
+            self.assertIn("IP 证书不支持 Cloudflare DNS", got["msg"])
+        finally:
+            with open(P.ENV_FILE, "w") as f:
+                f.write(env_before)
+        # Manual cert check uses -checkip for IP SANs.
+        crt, key = self.make(self.store, "ip", "IP:203.0.113.10", cn="IP CA")
+        ip_dir = os.path.join(self.store, "ipdir")
+        os.makedirs(ip_dir, exist_ok=True)
+        shutil.copyfile(crt, os.path.join(ip_dir, "fullchain.pem"))
+        shutil.copyfile(key, os.path.join(ip_dir, "privkey.pem"))
+        self.assertEqual(P.check_manual_cert(ip_dir, "203.0.113.10")["issuer"], "IP CA")
+        with self.assertRaises(P.ManualCertError) as cm:
+            P.check_manual_cert(ip_dir, "203.0.113.99")
+        self.assertIn("证书 IP 不匹配", str(cm.exception))
+        # Short-lived ~6-day IP certs must not trigger the 14-day domain warning.
+        certs_js = read(os.path.join(REPO, "panel/web/src/composables/useCerts.js"))
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs_js)
+        ctl = read(os.path.join(REPO, "scripts/certctl.sh"))
+        self.assertIn("--certificate-profile", ctl)
+        self.assertIn("want_profile=shortlived", ctl)
 
     def test_no_temporary_certificate(self):
         """1.48: no temporary self-signed certificate. A wrong domain record stops the install before
@@ -3051,7 +3102,7 @@ class V121Test(unittest.TestCase):
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
         self.assertIn('id="zashboard-card"', home)
         self.assertNotIn('id="zashboard-card"', read(os.path.join(src, "pages/OutboundsPage.vue")))
-        self.assertIn("item.pending_delete", home)
+        self.assertIn("item.pending_delete", read(os.path.join(src, "pages/NodesPage.vue")))
         self.assertIn("moveRoutingGroup(idx, -1)", read(os.path.join(src, "pages/RoutingPage.vue")))
         settings = read(os.path.join(src, "pages/SettingsPage.vue"))
         tpl = settings[settings.index("<template>"):]
@@ -3344,6 +3395,85 @@ class GeoDataTest(unittest.TestCase):
         # Frontend converter must not `.trim()` away leading YAML indentation before posting.
         conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
         self.assertNotIn("(converterInput.value || '').trim()", conv)
+
+    def test_backup_export_restore_roundtrip_and_guards(self):
+        import io
+        import tarfile
+        from unittest import mock
+
+        os.makedirs(os.path.join(P.CS_ROOT, "certs"), exist_ok=True)
+        os.makedirs(os.path.join(P.CS_ROOT, "routing"), exist_ok=True)
+        P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n', 0o600)
+        P.atomic_write(P.NODES_TSV, "n1\t20001\tuuid\tpriv\tpub\tsid\texample.com\tdec\tenc\n", 0o640)
+        P.atomic_write(P.SESSIONS_JSON, '{"tok":{"user":"admin"}}\n', 0o600)
+        P.atomic_write(os.path.join(P.CS_ROOT, "routing", "custom.yaml"), "payload: []\n", 0o640)
+
+        data, fname = P.export_backup_tar()
+        self.assertTrue(fname.startswith("clashgate-backup-") and fname.endswith(".tar.gz"))
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            names = set(tf.getnames())
+        self.assertIn("clashgate.env", names)
+        self.assertIn("nodes.tsv", names)
+        self.assertIn("routing/custom.yaml", names)
+        self.assertNotIn("sessions.json", names)
+
+        # Reject path traversal and symlinks before touching disk.
+        def make_tar(member_fn):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                member_fn(tf)
+            return buf.getvalue()
+
+        def add_bytes(tf, name, body=b"x"):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(body)
+            tf.addfile(ti, io.BytesIO(body))
+
+        bad_trav = make_tar(lambda tf: add_bytes(tf, "../evil.txt", b"no"))
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(bad_trav)
+
+        def add_link(tf):
+            ti = tarfile.TarInfo("clashgate.env")
+            ti.type = tarfile.SYMTYPE
+            ti.linkname = "/etc/passwd"
+            tf.addfile(ti)
+
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(make_tar(add_link))
+
+        # Validation failure rolls back written files cleanly.
+        orig_env = read(P.ENV_FILE)
+        g = P.restore_backup_tar.__globals__
+        bad_cfg_tar = make_tar(lambda tf: add_bytes(tf, "clashgate.env", b'MODE="auto-cert"\nDOMAIN="bad"\n'))
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (1, "invalid yaml"),
+                                 "assemble_config": lambda: "listeners: []\n"}):
+            with self.assertRaises(ValueError):
+                P.restore_backup_tar(bad_cfg_tar)
+        self.assertEqual(read(P.ENV_FILE), orig_env)
+
+        # Successful restore updates files and clears pending reload.
+        P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="changed.example"\n', 0o600)
+        rc_mock = mock.Mock(return_value=(0, ""))
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (0, ""),
+                                 "assemble_config": lambda: "listeners: []\n",
+                                 "sync_client_files": lambda: None,
+                                 "reload_core": rc_mock}):
+            res = P.restore_backup_tar(data)
+        self.assertGreaterEqual(res["restored"], 3)
+        self.assertIn("203.0.113.10", read(P.ENV_FILE))
+        rc_mock.assert_called_once_with(restart=True)
+
+    def test_ipv6_host_bracketing_and_domain_switch_card(self):
+        self.assertEqual(P._http_host_header("2001:db8::1"), "[2001:db8::1]")
+        self.assertEqual(P._http_host_header("[2001:db8::1]"), "[2001:db8::1]")
+        self.assertEqual(P._http_host_header("example.com"), "example.com")
+        certs_vue = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
+        self.assertIn('id="cert-switch-domain-card"', certs_vue)
+        self.assertIn("certSwitchCmd", certs_vue)
+        core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
+        self.assertIn("assemble-config", core_sh)
+        self.assertIn("validate-config", core_sh)
 
 
 if __name__ == "__main__":

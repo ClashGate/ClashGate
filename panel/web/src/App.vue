@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, defineAsyncComponent } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
@@ -8,14 +8,16 @@ import { theme, setTheme } from './theme.js'
 import { usePanel } from './composables/usePanel.js'
 import { vCgDialog } from './dialog.js'
 import InboundsPage from './pages/InboundsPage.vue'
-import OutboundsPage from './pages/OutboundsPage.vue'
-import RoutingPage from './pages/RoutingPage.vue'
-import ClusterPage from './pages/ClusterPage.vue'
-import ReadablePage from './pages/ReadablePage.vue'
-import AdvancedPage from './pages/AdvancedPage.vue'
-import CertsPage from './pages/CertsPage.vue'
-import SettingsPage from './pages/SettingsPage.vue'
-import AboutPage from './pages/AboutPage.vue'
+
+const NodesPage = defineAsyncComponent(() => import('./pages/NodesPage.vue'))
+const OutboundsPage = defineAsyncComponent(() => import('./pages/OutboundsPage.vue'))
+const RoutingPage = defineAsyncComponent(() => import('./pages/RoutingPage.vue'))
+const ClusterPage = defineAsyncComponent(() => import('./pages/ClusterPage.vue'))
+const ReadablePage = defineAsyncComponent(() => import('./pages/ReadablePage.vue'))
+const AdvancedPage = defineAsyncComponent(() => import('./pages/AdvancedPage.vue'))
+const CertsPage = defineAsyncComponent(() => import('./pages/CertsPage.vue'))
+const SettingsPage = defineAsyncComponent(() => import('./pages/SettingsPage.vue'))
+const AboutPage = defineAsyncComponent(() => import('./pages/AboutPage.vue'))
 
 const {
   boot,
@@ -76,6 +78,7 @@ const loginSubmitting = ref(false)
 
 const navItems = computed(() => [
   { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
+  { tab: 'nodes', label: t('节点'), icon: 'layers', active: activeTab.value === 'nodes' },
   { tab: 'outbounds', label: t('服务端出站'), icon: 'outbound', active: activeTab.value === 'outbounds' },
   {
     tab: 'routing',
@@ -803,9 +806,12 @@ const navItems = computed(() => [
         </button>
       </nav>
 
-      <!-- TAB 1 (HOMEPAGE): Zashboard + 客户端订阅 + 入站节点与添加节点 -->
+      <!-- TAB 1 (HOMEPAGE): 订阅链接 + Zashboard -->
       <Transition name="cg-tab" mode="out-in">
         <InboundsPage v-if="activeTab === 'inbounds'" key="inbounds" />
+
+      <!-- TAB: 入站节点与添加节点 -->
+        <NodesPage v-else-if="activeTab === 'nodes'" key="nodes" />
 
       <!-- TAB 2: 服务端出站与外部订阅 -->
         <OutboundsPage v-else-if="activeTab === 'outbounds'" key="outbounds" />

@@ -112,19 +112,23 @@ interactive_setup() {
     printf '\n请选择证书方式：\n'
     printf '  1) 端口模式（默认）：申请/续期时临时占用 80 端口（需将域名解析到本机并放行 TCP 80）\n'
     printf '  2) DNS API 模式：使用 Cloudflare API Token 验证（无需占用 80/443 端口，支持 *.泛域名）\n'
+    printf '  3) IP 证书模式：免域名、免 Cloudflare，直接用本机公网 IP 申请短期证书（需放行 TCP 80）\n'
     while :; do
-      c=$(ask '请输入 [1/2]（回车默认 1）：' 1)
+      c=$(ask '请输入 [1/2/3]（回车默认 1）：' 1)
       case $c in
         1) CERT_MODE=port; break ;;
         2) CERT_MODE=dns; break ;;
-        *) printf '请输入 1 或 2\n' ;;
+        3) CERT_MODE=port; USE_IP_CERT=1; break ;;
+        *) printf '请输入 1、2 或 3\n' ;;
       esac
     done
   fi
-  if [[ $CERT_MODE == manual ]]; then
-    while [[ -z $DOMAIN || ! ${DOMAIN,,} =~ $WILDCARD_DOMAIN_RE ]]; do
+  if ((USE_IP_CERT)) && [[ $CERT_MODE == port ]]; then
+    : # 公网 IP 将在 detect_ip 后自动填入 DOMAIN
+  elif [[ $CERT_MODE == manual ]]; then
+    while [[ -z $DOMAIN ]] || (! is_ip "${DOMAIN,,}" && ! [[ ${DOMAIN,,} =~ $WILDCARD_DOMAIN_RE ]]); do
       [[ -n $DOMAIN ]] && printf '域名格式不正确：%s\n' "$DOMAIN"
-      DOMAIN=$(ask '请输入证书对应的域名（如 example.com）：' '')
+      DOMAIN=$(ask '请输入证书对应的域名或 IP（如 example.com）：' '')
     done
     printf '手动证书目录路径：\033[1;36m%s/certs/\033[0m（安装过程中将提示放入 fullchain.pem 与 privkey.pem 并检测有效性）\n' "$CONF_DIR"
   elif [[ $CERT_MODE == dns ]]; then
@@ -137,7 +141,7 @@ interactive_setup() {
       CF_TOKEN=$(ask '请输入 Cloudflare API Token（需具备该域名的 DNS 编辑权限）：' '')
     done
   else
-    while [[ -z $DOMAIN || ! ${DOMAIN,,} =~ $DOMAIN_RE ]]; do
+    while [[ -z $DOMAIN ]] || (! is_ip "${DOMAIN,,}" && ! [[ ${DOMAIN,,} =~ $DOMAIN_RE ]]); do
       if [[ $DOMAIN == \*.* ]]; then
         printf '通配符域名仅支持「DNS API 模式」或「手动证书模式」，请输入具体域名\n'
       elif [[ -n $DOMAIN ]]; then
@@ -179,13 +183,14 @@ verify() {
   done < "$STATE"
   [[ $MODE == auto-cert ]] || return 0
   grep -q ":$CONTROLLER_PORT " <<<"$ss_out" || die "Mihomo 控制接口未在端口 $CONTROLLER_PORT 监听"
-  local i h p sub_body
-  h=$(panel_host); p=$(panel_port)
+  local i h uh p lo=127.0.0.1 sub_body
+  h=$(panel_host); uh=$(url_host "$h"); p=$(panel_port)
+  [[ ${SERVER_IP:-} == *:* || $h == *:* ]] && lo='[::1]'
   for ((i = 0; i < 10; i++)); do panel_https_ok /healthz >/dev/null && break; sleep 1; done
   ((i < 10)) || { journalctl -u clashgate -n 20 --no-pager >&2; die "面板未在 $p 端口响应 HTTPS"; }
   sub_body=$(panel_https_ok "/sub/$SUB_TOKEN/mihomo.yaml" || true)
   grep -q 'proxies:' <<<"$sub_body" || die "订阅接口没有返回 mihomo 配置"
-  [[ $(curl -sk -o /dev/null -w '%{http_code}' --resolve "$h:$p:127.0.0.1" \
+  [[ $(curl -sk -o /dev/null -w '%{http_code}' --resolve "$uh:$p:$lo" \
     "$(panel_url)/sub/wrongtoken0000000000000000/mihomo.yaml") == 404 ]] || die "订阅接口未拒绝错误的 token"
 }
 
@@ -237,8 +242,12 @@ do_install() {
   fi
   install_deps
   if [[ $MODE == auto-cert ]]; then ensure_python; fi
-  [[ $MODE == auto-cert ]] && preflight_cert
   detect_ip
+  if [[ $MODE == auto-cert ]] && ((USE_IP_CERT)) && [[ -z $DOMAIN ]]; then
+    DOMAIN=$SERVER_IP
+    DOMAIN_SET=1
+  fi
+  [[ $MODE == auto-cert ]] && preflight_cert
   if [[ $MODE == auto-cert ]]; then check_dns; fi   # 尽早检查：解析不对时在装任何东西前停止（1.48）
   [[ $MODE == auto-cert && -z $MIHOMO_SECRET ]] && MIHOMO_SECRET=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 20)
   save_env
@@ -352,13 +361,18 @@ do_status() {
       printf '  面板：%s（%s，端口 %s）    证书自动续期：%s\n' "$(svc_state clashgate)" "$(panel_url)" "$(panel_port)" "$(svc_state clashgate-cert.timer)"
     fi
     printf '  Zashboard：%s（端口 %s，API 密钥：%s）\n' "$(zashboard_url)" "$(controller_port)" "${MIHOMO_SECRET:-—}"
-    printf '  域名：%s（证书：%s）\n' "$DOMAIN" "$(tls_label)"
+    if is_ip "$DOMAIN"; then
+      printf '  IP：%s（证书：%s）\n' "$DOMAIN" "$(tls_label)"
+    else
+      printf '  域名：%s（证书：%s）\n' "$DOMAIN" "$(tls_label)"
+    fi
     if cert_is_temp; then
       printf '  证书：\033[1;31m尚未签发\033[0m（旧版本留下的临时自签证书，客户端无法更新订阅；请在面板「HTTPS 证书」页立即申请）\n'
     elif [[ -f $CONF_DIR/certs/fullchain.pem ]]; then
-      local days; days=$(cert_days_left)
+      local days warn_days=14; days=$(cert_days_left)
+      is_ip "$DOMAIN" && warn_days=2
       printf '  证书到期：%s（%s，剩余 %s 天）\n' "$(cert_enddate)" "$(cert_issuer)" "$days"
-      if [[ -n $days ]] && ((days < 14)); then
+      if [[ -n $days ]] && ((days < warn_days)); then
         printf '  \033[1;33m证书即将到期\033[0m：请在面板「HTTPS 证书」页续期或更新证书\n'
       fi
     else
@@ -498,11 +512,21 @@ cert_restore() {
   return 0
 }
 
-cert_domain_ok() { # 新域名格式（同安装：端口模式不支持通配符）
-  if [[ ${CERT_MODE:-port} != port ]]; then
+cert_domain_ok() { # 新域名或 IP 格式（端口模式不支持通配符；DNS 模式不支持 IP）
+  if [[ ${CERT_MODE:-port} == dns ]]; then
+    if is_ip "$1"; then
+      printf 'IP 证书不支持「DNS API 模式」，请改用「IP 证书模式」或「手动证书模式」\n'
+      return 1
+    fi
     if [[ $1 =~ $WILDCARD_DOMAIN_RE ]]; then return 0; fi
+  elif [[ ${CERT_MODE:-port} == manual ]]; then
+    if is_ip "$1" || [[ $1 =~ $WILDCARD_DOMAIN_RE ]]; then return 0; fi
   elif [[ $1 == \*.* ]]; then
     printf '通配符域名仅支持「DNS API 模式」或「手动证书模式」，请输入具体域名\n'
+    return 1
+  elif is_ip "$1"; then
+    if [[ $TLS == internal || -n ${CS_ACME_SERVER:-} ]] || is_public_ip "$1"; then return 0; fi
+    printf 'IP 证书需要公网 IP（不支持内网 / 保留地址）：%s\n' "$1"
     return 1
   elif [[ $1 =~ $DOMAIN_RE ]]; then
     return 0
@@ -513,18 +537,24 @@ cert_domain_ok() { # 新域名格式（同安装：端口模式不支持通配�
 
 cert_pick_mode() { # 证书方式：回车沿用当前方式
   local c def
-  case ${CERT_MODE:-port} in dns) def=2 ;; manual) def=3 ;; *) def=1 ;; esac
+  case ${CERT_MODE:-port} in
+    dns) def=2 ;;
+    manual) def=3 ;;
+    *) if is_ip "${DOMAIN:-}"; then def=4; else def=1; fi ;;
+  esac
   printf '\n请选择证书方式：\n'
   printf '  1) 端口模式\n'
   printf '  2) DNS API 模式（Cloudflare）\n'
   printf '  3) 手动证书\n'
+  printf '  4) IP 证书（免域名、免 Cloudflare，需放行 TCP 80）\n'
   while :; do
-    c=$(ask "请输入 [1/2/3]（回车沿用当前：$(cert_mode_label)）：" "$def")
+    c=$(ask "请输入 [1/2/3/4]（回车沿用当前：$(cert_mode_label)）：" "$def")
     case $c in
-      1) CERT_MODE=port; return 0 ;;
-      2) CERT_MODE=dns; return 0 ;;
-      3) CERT_MODE=manual; return 0 ;;
-      *) printf '请输入 1、2 或 3\n' ;;
+      1) CERT_MODE=port; USE_IP_CERT=0; return 0 ;;
+      2) CERT_MODE=dns; USE_IP_CERT=0; return 0 ;;
+      3) CERT_MODE=manual; USE_IP_CERT=0; return 0 ;;
+      4) CERT_MODE=port; USE_IP_CERT=1; return 0 ;;
+      *) printf '请输入 1、2、3 或 4\n' ;;
     esac
   done
 }
@@ -534,7 +564,7 @@ cert_ask_domain() {
   while :; do
     case ${CERT_MODE:-port} in
       dns)    d=$(ask '请输入域名（如 example.com 或 *.example.com）：' '') ;;
-      manual) d=$(ask '请输入证书对应的域名（如 example.com）：' '') ;;
+      manual) d=$(ask '请输入证书对应的域名或 IP（如 example.com）：' '') ;;
       *)      d=$(ask '请输入域名（需已将 A 记录解析到本机）：' '') ;;
     esac
     d=${d,,}
@@ -591,16 +621,35 @@ do_cert() {
   if has_panel_drafts; then die "面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名"; fi
   if has_tty; then
     cert_pick_mode
-  elif [[ -z $NEW_DOMAIN ]]; then
+  elif [[ -z $NEW_DOMAIN ]] && ((!USE_IP_CERT)); then
     die "请指定新域名：clashgate cert 新域名"
+  fi
+  if [[ -z $NEW_DOMAIN ]] && ((USE_IP_CERT)); then
+    detect_ip
+    NEW_DOMAIN=$SERVER_IP
   fi
   if [[ -z $NEW_DOMAIN ]]; then cert_ask_domain; fi
   NEW_DOMAIN=${NEW_DOMAIN,,}
   if ! cert_domain_ok "$NEW_DOMAIN" >&2; then exit 1; fi
-  if [[ $NEW_DOMAIN == "$old" ]]; then die "新域名与当前域名相同：$old"; fi
+  if [[ $NEW_DOMAIN == "$old" && ${CERT_MODE:-port} == "$old_mode" ]]; then die "新域名与当前域名相同：$old"; fi
   case ${CERT_MODE:-port} in
     port)
-      if [[ $TLS != internal ]]; then cert_dns_points_here "$NEW_DOMAIN"; fi
+      if is_ip "$NEW_DOMAIN"; then
+        if [[ $TLS != internal && -z ${CS_ACME_SERVER:-} ]]; then
+          detect_ip
+          local mine=""
+          if [[ $NEW_DOMAIN == *:* ]]; then
+            mine=$(ip -6 addr show scope global 2>/dev/null | awk '/inet6/{sub(/\/.*/, "", $2); print tolower($2)}' || true)
+          else
+            mine=$(ip -4 addr show scope global 2>/dev/null | awk '/inet /{sub(/\/.*/, "", $2); print $2}' || true)
+          fi
+          if [[ $NEW_DOMAIN != "${SERVER_IP,,}" ]] && ! grep -qxF "$NEW_DOMAIN" <<<"$mine"; then
+            die "IP $NEW_DOMAIN 不是本机公网地址（本机：$SERVER_IP）"
+          fi
+        fi
+      elif [[ $TLS != internal ]]; then
+        cert_dns_points_here "$NEW_DOMAIN"
+      fi
       busy=$(ss -Hltnp 'sport = :80' 2>/dev/null || true)
       [[ -z $busy ]] || die "80 端口已被其他程序占用（端口模式申请证书需要临时占用 80 端口），请先停止占用程序或改用「DNS API 模式」/「手动证书模式」：" "$busy" ;;
     dns)
@@ -853,7 +902,11 @@ while (($#)); do
     # 以下为开发/测试用隐藏参数，不写入用户文档
     -d|--domain) DOMAIN=${2:?缺少域名}; DOMAIN_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
     --cert-mode)
-      case ${2:-} in port|dns|manual) CERT_MODE=$2; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;; *) die "未知证书方式：${2:-}（可选 port|dns|manual）" ;; esac
+      case ${2:-} in
+        port|dns|manual) CERT_MODE=$2; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;;
+        ip) CERT_MODE=port; CERT_MODE_SET=1; USE_IP_CERT=1; MODE=auto-cert; MODE_SET=1 ;;
+        *) die "未知证书方式：${2:-}（可选 port|dns|ip|manual）" ;;
+      esac
       shift ;;
     --manual-cert) CERT_MODE=manual; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;;
     --cf-token) CF_TOKEN=${2:?缺少 Cloudflare API Token}; CF_TOKEN_SET=1; CERT_MODE=dns; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;

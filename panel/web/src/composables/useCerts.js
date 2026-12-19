@@ -14,7 +14,17 @@ export function useCerts(p) {
   })
   const certRegenLock = ref(false)
 
+  const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/
+  function isIpHost(raw) {
+    const h = String(raw || '').trim().replace(/^\*\./, '').replace(/^\[|\]$/g, '')
+    if (!h) return false
+    if (IPV4_RE.test(h)) return h.split('.').every((o) => Number(o) <= 255)
+    return h.includes(':') && /^[0-9a-fA-F:]+$/.test(h) && !h.includes(':::')
+  }
+
   const certModeValue = computed(() => state.cert_mode || (state.status && state.status.cert_mode) || 'port')
+  const certIsIp = computed(() => isIpHost(state.domain || (state.status && state.status.domain) || ''))
+  const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))
   const certModeLabel = computed(() => {
     if (state.mode === 'no-cert' && !state.certs_present && !state.domain) {
       return t('无证书模式')
@@ -22,6 +32,7 @@ export function useCerts(p) {
     const m = certModeValue.value
     if (m === 'dns') return t('Cloudflare DNS')
     if (m === 'manual') return t('手动证书')
+    if (certIsIp.value) return t('IP 证书（端口模式）')
     return t('端口模式')
   })
   const certDomainDisplay = computed(() => state.domain || (state.status && state.status.domain) || '—')
@@ -32,8 +43,8 @@ export function useCerts(p) {
     return d === null || d === undefined || d === '' ? null : Number(d)
   })
   const certIsTemp = computed(() => /clashgate temporary/i.test(certIssuerDisplay.value))
-  // Shown on the home page only when the certificate needs attention (renewal runs 30 days ahead,
-  // so under 14 days left means it is not working).
+  // Shown on the home page only when the certificate needs attention (domain renewal runs 30 days ahead,
+  // so < 14 days means it is failing; short-lived ~6-day IP certs renew via ARI around day 4, so < 2 days).
   const certAlert = computed(() => {
     if (state.mode === 'no-cert') return ''
     if (state.certs_present === false) return t('没有找到证书，客户端无法更新订阅')
@@ -41,14 +52,14 @@ export function useCerts(p) {
     const d = certDaysValue.value
     if (d === null || !Number.isFinite(d)) return ''
     if (d < 0) return t('证书已过期，客户端无法更新订阅')
-    if (d < 14) {
+    if (d < certWarnDays.value) {
       return certModeValue.value === 'manual'
         ? t('证书 {n} 天后过期，请更换手动证书', { n: d })
         : t('证书 {n} 天后过期，自动续期可能没有成功', { n: d })
     }
     return ''
   })
-  const certBaselineMode = computed(() => (certModeValue.value === 'dns' ? 'dns' : 'port'))
+  const certBaselineMode = computed(() => (certModeValue.value === 'dns' && !certIsIp.value ? 'dns' : 'port'))
   const certModeDirty = computed(() => {
     // Manual: always clickable, so replaced files can be re-checked and loaded.
     if (certModeForm.mode === 'manual') return true
@@ -61,6 +72,7 @@ export function useCerts(p) {
   // without asking Let's Encrypt for a new certificate (the next renewal uses it).
   const certTokenOnly = computed(
     () =>
+      !certIsIp.value &&
       certModeValue.value === 'dns' &&
       certModeForm.mode === 'dns' &&
       (certModeForm.cf_token || '') !== (state.cf_token || '')
@@ -227,10 +239,20 @@ export function useCerts(p) {
     }
   }
 
+  const certSwitchDomain = ref('')
+  const certSwitchCmd = computed(() => {
+    const d = String(certSwitchDomain.value || '').trim().replace(/^\[|\]$/g, '') || 'example.com'
+    return `clashgate cert ${d}`
+  })
+
   return {
     certModeForm,
     certRegenLock,
     certModeValue,
+    certIsIp,
+    certWarnDays,
+    certSwitchDomain,
+    certSwitchCmd,
     certModeLabel,
     certDomainDisplay,
     certIssuerDisplay,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ClashGate v1.57 - admin console (Vue 3 + Tailwind CSS).
+"""ClashGate v1.58 - admin console (Vue 3 + Tailwind CSS).
 
 Stdlib only (Python 3). Serves HTTPS itself with the same certificate
 Mihomo uses (/etc/clashgate/certs); no reverse proxy.
@@ -8,6 +8,8 @@ Unified directory layout under /etc/clashgate.
 Subcommands:
   panel.py hash-password            read password on stdin, print hash
   panel.py cluster-leave            leave the cluster (used by uninstall)
+  panel.py assemble-config          write config.yaml from current fragments
+  panel.py validate-config          validate config.yaml with mihomo -t
   panel.py serve --config FILE      run the HTTP server
 """
 import argparse
@@ -270,9 +272,9 @@ from cg_qr import (  # noqa: E402
     qr_png_data_url,
 )
 
-# Versions compare as integer tuples (parse_version_tuple): 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09. Never publish "1.1"/"1.2" (they
-# would sort below 1.09 on every installed panel); the next releases are 1.58, 1.59, ...
-VERSION = "1.57"
+# Versions compare as integer tuples (parse_version_tuple): 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09. Never publish "1.1"/"1.2" (they
+# would sort below 1.09 on every installed panel); the next releases are 1.59, 1.60, ...
+VERSION = "1.58"
 
 # CLASHGATE_ROOT lets the panel run against a fake tree for local testing.
 ROOT = os.environ.get("CLASHGATE_ROOT", "")
@@ -417,6 +419,8 @@ from cg_config import (  # noqa: E402
     PROTOCOL_DESCRIPTIONS,
     ANYTLS_FP_POOL,
     CERT_TYPES,
+    CUSTOM_ONLY_TYPES,
+    XHTTP_MODES,
     random_anytls_padding,
     LOCK,
     resolve_mihomo_bin,
@@ -450,29 +454,13 @@ from cg_config import (  # noqa: E402
     sudoku_keypair,
     vless_x25519_keypair,
     vless_mlkem768_keypair,
+    mlkem768_client_from_seed,
     certs_present,
     panel_base_url,
     zashboard_url,
     write_env_var,
     render_controller_fragment,
-    x25519_pub_from_priv,
-    derive_vless_encryption,
-    extract_top_level_yaml_section,
-    _first_user_creds,
-    SNELL_VERSION,
-    SNELL_V6_MIN_CORE,
-    SNELL_V6_PSK_LEN,
-    new_snell_psk,
-    snell_client_from_listener,
-    listener_to_inbound,
-    parse_custom_config_state,
     check_reality_dest,
-    build_inbound,
-    can_reset_inbound_password,
-    rotate_inbound_credentials,
-    render_nodes_tsv,
-    render_reality,
-    render_extra,
     assemble_config,
     _json_text,
     _snapshot_files,
@@ -518,22 +506,9 @@ from cg_config import (  # noqa: E402
     _sync_custom_conf_proxies,
     _sync_custom_conf_providers,
     wait_mihomo_ports,
-    load_pending_reload,
-    save_pending_reload,
-    _TRACKED_DRAFT_FILES,
-    _all_tracked_draft_files,
-    _is_tracked_draft_path,
-    _conf_digest,
-    _ensure_pending_baseline,
-    clear_pending_reload,
-    _reconstruct_draft_from_live_conf,
-    discard_pending_reload,
-    reconcile_pending_with_live,
-    refresh_template_if_flagged,
     DNS_IPV6_ONLY,
     ipv6_only,
     ipv6_listen,
-    record_pending_reload,
     _dedup_inbounds,
     save_inbounds,
     save_nodes,
@@ -544,16 +519,74 @@ from cg_config import (  # noqa: E402
     _write_template_state,
     disable_custom_config,
     reset_to_template_config,
-    reality_client,
     sanitize_doh_url_line,
     render_subscription,
     mihomo_status,
 )
+import cg_inbounds  # noqa: E402
+from cg_inbounds import (  # noqa: E402
+    _http_host_header,
+    x25519_pub_from_priv,
+    derive_vless_encryption,
+    extract_top_level_yaml_section,
+    _first_user_creds,
+    SNELL_VERSION,
+    SNELL_V6_MIN_CORE,
+    SNELL_V6_PSK_LEN,
+    new_snell_psk,
+    snell_client_from_listener,
+    listener_to_inbound,
+    parse_custom_config_state,
+    SS_CIPHERS,
+    SUDOKU_AEADS,
+    SUDOKU_TABLES,
+    _adv_reader,
+    _ok_secret,
+    _ok_user,
+    _ok_uuid,
+    _ss2022_key_len,
+    build_inbound,
+    can_reset_inbound_password,
+    rotate_inbound_credentials,
+    render_nodes_tsv,
+    render_reality,
+    render_extra,
+    reality_client,
+)
+import cg_pending  # noqa: E402
+from cg_pending import (  # noqa: E402
+    load_pending_reload,
+    save_pending_reload,
+    _TRACKED_DRAFT_FILES,
+    _all_tracked_draft_files,
+    _is_tracked_draft_path,
+    _conf_digest,
+    _ensure_pending_baseline,
+    clear_pending_reload,
+    _reconstruct_draft_from_live_conf,
+    discard_pending_reload,
+    _yaml_lines,
+    reconcile_pending_with_live,
+    refresh_template_if_flagged,
+    record_pending_reload,
+)
+import cg_backup  # noqa: E402
+from cg_backup import (  # noqa: E402
+    BACKUP_MAX_GZ_BYTES,
+    BACKUP_MAX_RAW_BYTES,
+    BACKUP_MAX_MEMBERS,
+    BACKUP_FIXED_FILES,
+    export_backup_tar,
+    restore_backup_tar,
+)
+import cg_http_cluster  # noqa: E402
+import cg_http_certs  # noqa: E402
 import cg_http  # noqa: E402
 from cg_http import (  # noqa: E402
     resolve_dist_file,
     load_dist_asset,
     render_spa_html,
+    certctl_env,
     parse_cert,
     public_cluster_state,
     Panel,
@@ -562,8 +595,13 @@ from cg_http import (  # noqa: E402
     main,
 )
 cg_cluster.bind()
+cg_http_cluster.bind()
+cg_http_certs.bind()
 cg_http.bind()
 cg_update.bind()
+cg_inbounds.bind()
+cg_pending.bind()
+cg_backup.bind()
 cg_config.bind()
 
 if __name__ == "__main__":

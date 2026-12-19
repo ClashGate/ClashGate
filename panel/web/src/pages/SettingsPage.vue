@@ -9,6 +9,7 @@ import { vCgRadioGroup } from '../radio-group.js'
 const {
   state,
   openPasswordModal,
+  restoreInputEl,
   coreUpdate,
   coreHasUpdate,
   versionLabel,
@@ -19,6 +20,9 @@ const {
   toggleAutoUpdate,
   setUpdateChannel,
   confirmUpdateCore,
+  downloadBackup,
+  triggerRestoreBackup,
+  onRestoreFileChange,
 } = usePanel()
 </script>
 
@@ -182,6 +186,45 @@ const {
               >
                 <span></span>
               </button>
+            </div>
+          </section>
+
+          <!-- 备份与恢复 -->
+          <section id="settings-backup-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center lg:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed max-w-2xl">
+                  {{ t('导出节点、分流、集群、面板设置与证书为 .tar.gz；恢复前自动校验配置，失败自动回滚。') }}
+                </p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                <input
+                  ref="restoreInputEl"
+                  type="file"
+                  accept=".tar.gz,.tgz,application/gzip"
+                  class="hidden"
+                  @change="onRestoreFileChange"
+                />
+                <button
+                  id="settings-backup-export"
+                  type="button"
+                  :disabled="!!busyKey"
+                  @click="downloadBackup"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgSpinner v-if="busyKey === 'backup-export'" :size="13" />{{ busyKey === 'backup-export' ? t('导出中…') : t('导出备份') }}
+                </button>
+                <button
+                  id="settings-backup-restore"
+                  type="button"
+                  :disabled="!!busyKey"
+                  @click="triggerRestoreBackup"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgSpinner v-if="busyKey === 'backup-restore'" :size="13" />{{ busyKey === 'backup-restore' ? t('恢复中…') : t('恢复备份') }}
+                </button>
+              </div>
             </div>
           </section>
 
