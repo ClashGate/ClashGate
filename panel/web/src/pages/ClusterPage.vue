@@ -490,12 +490,14 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                   </form>
                 </section>
 
-                <section id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5" data-cg-card="cluster-config-sync">
-                  <div class="flex flex-wrap items-start justify-between gap-3">
+                <section id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6" data-cg-card="cluster-config-sync">
+                  <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
                     <div class="min-w-0 flex-1">
                       <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('同步集群配置') }}</h2>
                       <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                        {{ t('将本机当前的 ClashGate 配置一键覆盖到所选集群成员（除证书与集群互联外，含面板登录密码、节点、出站、分流与设置）；端口冲突将自动解决并提示。') }}
+                        {{ state.cluster.members.length
+                          ? t('将本机当前的 ClashGate 配置一键覆盖到所选集群成员（除证书与集群互联外，含面板登录密码、节点、出站、分流与设置）；端口冲突将自动解决并提示。')
+                          : t('暂无集群成员，请先添加面板到集群') }}
                       </p>
                     </div>
                     <button
@@ -503,12 +505,9 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       type="button"
                       :disabled="!state.cluster.members.length || !!busyKey || !!clusterBusy"
                       @click="openConfigSyncModal"
-                      class="cg-btn-primary cg-btn-sm shrink-0"
+                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer shrink-0 inline-flex items-center justify-center"
                     >{{ t('同步本机配置') }}</button>
                   </div>
-                  <p v-if="!state.cluster.members.length" class="text-xs text-slate-400">
-                    {{ t('暂无集群成员，请先添加面板到集群') }}
-                  </p>
                 </section>
               </div>
             </div>

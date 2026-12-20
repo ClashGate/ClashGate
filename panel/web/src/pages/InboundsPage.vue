@@ -269,13 +269,13 @@ const ipStackLabel = computed(() => {
       </div>
 
       <div class="space-y-2">
-        <div class="cg-host-row">
+        <div v-if="hostInfo.ipv4" class="cg-host-row">
           <span class="cg-host-k">IPv4</span>
-          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 || '—' }}</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 }}</span>
         </div>
-        <div class="cg-host-row">
+        <div v-if="hostInfo.ipv6" class="cg-host-row">
           <span class="cg-host-k">IPv6</span>
-          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 || '—' }}</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 }}</span>
         </div>
         <div class="cg-host-row">
           <span class="cg-host-k">{{ t('系统运行') }}</span>
