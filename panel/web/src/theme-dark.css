@@ -318,22 +318,6 @@ html[data-theme="dark"] .cg-host-k {
 html[data-theme="dark"] .cg-host-v {
   color: #c0cfe7;
 }
-html[data-theme="dark"] .cg-meter-box {
-  background: #191d22;
-  border: 1px solid #1d2127;
-}
-html[data-theme="dark"] .cg-meter-track {
-  background: #22282f;
-}
-html[data-theme="dark"] .cg-meter-fill.is-ok {
-  background: linear-gradient(90deg, #1d6fe0, #3b82f6);
-}
-html[data-theme="dark"] .cg-meter-fill.is-warn {
-  background: linear-gradient(90deg, #d97706, #f59e0b);
-}
-html[data-theme="dark"] .cg-meter-fill.is-bad {
-  background: linear-gradient(90deg, #dc2626, #f43f5e);
-}
 html[data-theme="dark"] .cg-ver-k {
   color: #627080;
 }

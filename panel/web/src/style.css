@@ -778,40 +778,6 @@ html[lang="fa"] textarea.font-mono {
   min-width: 0;
 }
 
-.cg-meter-box {
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: #f6f9fd;
-  border: 1px solid #edf2f8;
-  display: grid;
-  gap: 7px;
-}
-
-.cg-meter-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  overflow: hidden;
-}
-
-.cg-meter-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 300ms ease;
-}
-
-.cg-meter-fill.is-ok {
-  background: linear-gradient(90deg, #1d6fe0, #3b82f6);
-}
-
-.cg-meter-fill.is-warn {
-  background: linear-gradient(90deg, #d97706, #f59e0b);
-}
-
-.cg-meter-fill.is-bad {
-  background: linear-gradient(90deg, #dc2626, #f43f5e);
-}
-
 .cg-ver-k {
   flex-shrink: 0;
   min-width: 2.5em;
@@ -1418,9 +1384,6 @@ html[lang="fa"] textarea.font-mono {
   .cg-nodes-list,
   .cg-nodes-add {
     order: 0;
-  }
-  .cg-home-host {
-    grid-column: 1 / -1;
   }
 }
 

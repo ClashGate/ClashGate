@@ -28,19 +28,6 @@ const {
 
 const hostInfo = computed(() => state.host_info || {})
 
-function fmtBytes(n) {
-  const v = Number(n || 0)
-  if (!v || v < 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  let cur = v
-  while (cur >= 1024 && i < units.length - 1) {
-    cur /= 1024
-    i += 1
-  }
-  return `${cur >= 100 ? cur.toFixed(0) : cur >= 10 ? cur.toFixed(1) : cur.toFixed(2)} ${units[i]}`
-}
-
 function fmtSysUptime(sec) {
   const s = Number(sec)
   if (!Number.isFinite(s) || s < 0) return '—'
@@ -50,13 +37,6 @@ function fmtSysUptime(sec) {
   if (d > 0) return t('{d} 天 {h} 小时', { d, h })
   if (h > 0) return t('{h} 小时 {m} 分钟', { h, m })
   return t('{m} 分钟', { m: Math.max(1, m) })
-}
-
-function meterTone(pct) {
-  const v = Number(pct || 0)
-  if (v >= 92) return 'is-bad'
-  if (v >= 80) return 'is-warn'
-  return 'is-ok'
 }
 
 const ipStackLabel = computed(() => {
@@ -275,8 +255,8 @@ const ipStackLabel = computed(() => {
     </div>
 
     <!-- Host IP & System Info -->
-    <section id="host-info-card" class="cg-home-host cg-surface rounded-2xl p-5 sm:p-6">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+    <section id="host-info-card" class="cg-home-host cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="cg-rail-icon is-blue"><CgIcon name="server" :size="15" /></span>
           <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务器信息') }}</h2>
@@ -285,105 +265,21 @@ const ipStackLabel = computed(() => {
             class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/70"
           >{{ ipStackLabel }}</span>
         </div>
-        <span v-if="hostInfo.hostname" class="text-xs font-mono text-slate-500 truncate" dir="ltr">{{ hostInfo.hostname }}</span>
+        <span v-if="hostInfo.os_name || hostInfo.hostname" class="text-xs text-slate-500 truncate" dir="ltr">{{ hostInfo.os_name || hostInfo.hostname }}</span>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-4">
-        <!-- Network & IP -->
-        <div class="space-y-3 min-w-0">
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-            <CgIcon name="globe" :size="13" />
-            <span>{{ t('本机 IP 与接入') }}</span>
-          </div>
-          <div class="space-y-2">
-            <div class="cg-host-row">
-              <span class="cg-host-k">IPv4</span>
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 || '—' }}</span>
-                <button
-                  v-if="hostInfo.ipv4"
-                  type="button"
-                  @click="copyRaw(hostInfo.ipv4, 'host-ipv4')"
-                  class="cg-btn-xs cg-btn-secondary shrink-0"
-                ><CgIcon v-if="copiedKey === 'host-ipv4'" name="check" :size="12" />{{ copiedKey === 'host-ipv4' ? t('已复制') : t('复制') }}</button>
-              </div>
-            </div>
-            <div class="cg-host-row">
-              <span class="cg-host-k">IPv6</span>
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 || '—' }}</span>
-                <button
-                  v-if="hostInfo.ipv6"
-                  type="button"
-                  @click="copyRaw(hostInfo.ipv6, 'host-ipv6')"
-                  class="cg-btn-xs cg-btn-secondary shrink-0"
-                ><CgIcon v-if="copiedKey === 'host-ipv6'" name="check" :size="12" />{{ copiedKey === 'host-ipv6' ? t('已复制') : t('复制') }}</button>
-              </div>
-            </div>
-            <div class="cg-host-row">
-              <span class="cg-host-k">{{ hostInfo.is_ip_cert ? t('证书 IP') : t('绑定域名') }}</span>
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="cg-host-v font-mono truncate" dir="ltr">{{ state.domain || '—' }}</span>
-                <span
-                  v-if="state.cert_days !== null && state.cert_days !== undefined"
-                  class="shrink-0 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 tabular-nums"
-                >{{ t('证书剩余 {d} 天', { d: state.cert_days }) }}</span>
-              </div>
-            </div>
-            <div class="cg-host-row">
-              <span class="cg-host-k">{{ t('系统运行') }}</span>
-              <span class="cg-host-v tabular-nums">{{ fmtSysUptime(hostInfo.sys_uptime_s) }}</span>
-            </div>
-          </div>
+      <div class="space-y-2">
+        <div class="cg-host-row">
+          <span class="cg-host-k">IPv4</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 || '—' }}</span>
         </div>
-
-        <!-- System & Resources -->
-        <div class="space-y-3 min-w-0">
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-            <CgIcon name="cpu" :size="13" />
-            <span>{{ t('系统与资源') }}</span>
-          </div>
-          <div class="space-y-2">
-            <div class="cg-host-row">
-              <span class="cg-host-k">{{ t('操作系统') }}</span>
-              <span class="cg-host-v truncate" dir="ltr">{{ hostInfo.os_name || '—' }}</span>
-            </div>
-            <div class="cg-host-row">
-              <span class="cg-host-k">{{ t('内核与架构') }}</span>
-              <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.kernel ? `${hostInfo.kernel} · ${hostInfo.arch}` : (hostInfo.arch || '—') }}</span>
-            </div>
-            <div class="cg-host-row">
-              <span class="cg-host-k">CPU</span>
-              <span class="cg-host-v truncate" dir="ltr">
-                {{ hostInfo.cpu_cores ? `${hostInfo.cpu_cores} vCPU` : '—' }}<template v-if="hostInfo.cpu_model"> · {{ hostInfo.cpu_model }}</template>
-              </span>
-            </div>
-            <div v-if="hostInfo.load_avg" class="cg-host-row">
-              <span class="cg-host-k">{{ t('系统负载') }}</span>
-              <span class="cg-host-v font-mono tabular-nums" dir="ltr">{{ hostInfo.load_avg }}</span>
-            </div>
-          </div>
-
-          <div v-if="hostInfo.mem_total || hostInfo.disk_total" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div v-if="hostInfo.mem_total" class="cg-meter-box">
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-semibold text-slate-600">{{ t('内存') }}</span>
-                <span class="font-mono text-[11px] text-slate-500 tabular-nums" dir="ltr">{{ fmtBytes(hostInfo.mem_used) }} / {{ fmtBytes(hostInfo.mem_total) }} ({{ hostInfo.mem_pct }}%)</span>
-              </div>
-              <div class="cg-meter-track">
-                <div class="cg-meter-fill" :class="meterTone(hostInfo.mem_pct)" :style="{ width: `${hostInfo.mem_pct}%` }"></div>
-              </div>
-            </div>
-            <div v-if="hostInfo.disk_total" class="cg-meter-box">
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-semibold text-slate-600">{{ t('磁盘') }}</span>
-                <span class="font-mono text-[11px] text-slate-500 tabular-nums" dir="ltr">{{ fmtBytes(hostInfo.disk_used) }} / {{ fmtBytes(hostInfo.disk_total) }} ({{ hostInfo.disk_pct }}%)</span>
-              </div>
-              <div class="cg-meter-track">
-                <div class="cg-meter-fill" :class="meterTone(hostInfo.disk_pct)" :style="{ width: `${hostInfo.disk_pct}%` }"></div>
-              </div>
-            </div>
-          </div>
+        <div class="cg-host-row">
+          <span class="cg-host-k">IPv6</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 || '—' }}</span>
+        </div>
+        <div class="cg-host-row">
+          <span class="cg-host-k">{{ t('系统运行') }}</span>
+          <span class="cg-host-v tabular-nums">{{ fmtSysUptime(hostInfo.sys_uptime_s) }}</span>
         </div>
       </div>
     </section>
