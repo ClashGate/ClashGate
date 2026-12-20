@@ -278,62 +278,17 @@ class ClusterRoutesMixin:
             return True
         return "登录会话已过期" in e.remote_msg or "HTTP 404" in str(e) or "HTTP 401" in str(e)
 
-    @staticmethod
-    def _refresh_saved_cluster_client_nodes(fetched_members: list):
-        """Auto-refresh credentials of already-imported cluster client nodes when peers respond with updates."""
-        live_map = {}
-        for m in fetched_members:
-            if not m.get("ok"):
-                continue
-            inst = str(m.get("instance") or "")
-            mname = str(m.get("name") or "")
-            for it in m.get("nodes") or []:
-                cli = it.get("_client")
-                if not inst or not isinstance(cli, dict) or not cli.get("type") or not cli.get("server"):
-                    continue
-                if it.get("pending_reload") or it.get("pending_delete"):
-                    continue
-                live_map[(inst, str(it.get("key") or ""))] = (mname, it, cli)
-        if not live_map:
-            return
-        changed = False
-        with LOCK:
-            cr = load_client_routing()
-            saved = cr.get("cluster_nodes") or []
-            if not saved:
-                return
-            next_nodes = []
-            for entry in saved:
-                hit = live_map.get((entry["instance"], entry["node_key"]))
-                if not hit:
-                    next_nodes.append(entry)
-                    continue
-                mname, it, cli = hit
-                cname = _cluster_client_proxy_name(mname or entry["member_name"], it.get("name") or entry["node_name"])
-                clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
-                clean_cli["name"] = cname
-                updated = {
-                    **entry,
-                    "member_name": mname or entry["member_name"],
-                    "node_name": str(it.get("name") or entry["node_name"]),
-                    "name": cname,
-                    "kind": str(it.get("kind") or entry["kind"]),
-                    "kind_label": str(it.get("kind_label") or entry["kind_label"]),
-                    "port": int(it.get("port") or entry["port"] or 0),
-                    "client": clean_cli,
-                }
-                if updated != entry:
-                    changed = True
-                next_nodes.append(updated)
-            if changed:
-                save_client_routing(cluster_nodes=next_nodes)
-                sync_client_files(live=True)
-
-    def fetch_cluster_member_nodes(self) -> list:
+    def fetch_cluster_member_nodes(self, with_sync_meta: bool = False):
         """Query all linked cluster members in parallel for inbound node lists and live client configs."""
         links = list(load_cluster().get("links") or [])
+        active_instances = {l.get("instance", "") for l in links if l.get("instance")}
         if not links:
-            return []
+            try:
+                pruned = _prune_cluster_client_nodes(keep_instances=set())
+            except Exception as e:
+                pruned = 0
+                sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
+            return ([], {"pruned": pruned, "updated": 0}) if with_sync_meta else []
         min_ver = parse_version_tuple("1.60")
         # Ensure our own instance id is cached before spawning worker threads.
         cluster_instance_id()
@@ -365,7 +320,8 @@ class ClusterRoutesMixin:
                         _update_link(link["instance"], **upd)
                     except Exception:
                         pass
-                raw_nodes = resp.get("nodes") if isinstance(resp.get("nodes"), list) else []
+                has_authoritative_nodes = isinstance(resp.get("nodes"), list)
+                raw_nodes = resp.get("nodes") if has_authoritative_nodes else []
                 norm_nodes = []
                 for it in raw_nodes:
                     if not isinstance(it, dict):
@@ -389,6 +345,7 @@ class ClusterRoutesMixin:
                 return {
                     **base,
                     "ok": True,
+                    "_nodes_authoritative": has_authoritative_nodes,
                     "reason": "",
                     "version": resp_ver,
                     "name": resp_name,
@@ -396,6 +353,8 @@ class ClusterRoutesMixin:
                     "error": "",
                 }
             except ClusterRemoteError as e:
+                if e.code == "bad_token":
+                    return {**base, "ok": False, "reason": "error", "_dropped": True, "nodes": [], "error": str(e)}
                 if self._is_legacy_cluster_error(e):
                     ver_tag = f"（v{ver}）" if (ver and parse_version_tuple(ver) < min_ver) else ""
                     return {
@@ -413,14 +372,20 @@ class ClusterRoutesMixin:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
             members = list(pool.map(_one, links))
+        dropped_instances = {m["instance"] for m in members if m.get("_dropped") and m.get("instance")}
+        sync_meta = {"pruned": 0, "updated": 0}
         try:
-            self._refresh_saved_cluster_client_nodes(members)
+            sync_meta = _sync_cluster_client_nodes_from_members(
+                members, active_instances=active_instances, dropped_instances=dropped_instances
+            )
         except Exception as e:
-            sys.stderr.write(f"cluster client nodes refresh warning: {e}\n")
+            sys.stderr.write(f"cluster client nodes sync warning: {e}\n")
         for m in members:
+            m.pop("_nodes_authoritative", None)
+            m.pop("_dropped", None)
             for it in m.get("nodes") or []:
                 it.pop("_client", None)
-        return members
+        return (members, sync_meta) if with_sync_meta else members
 
     def do_cluster_client_node_add(self, s, form):
         """Fetch live client config from a cluster member and add it to this server's client subscription."""
@@ -503,9 +468,14 @@ class ClusterRoutesMixin:
         return self.respond_mutation(s, "已从本机客户端配置移出", True)
 
     def do_cluster_nodes_ui(self, s):
-        members = self.fetch_cluster_member_nodes()
-        return self.send(200, json.dumps({"ok": True, "members": members}, ensure_ascii=False),
-                         "application/json; charset=utf-8")
+        members, sync_meta = self.fetch_cluster_member_nodes(with_sync_meta=True)
+        payload = {
+            "ok": True,
+            "members": members,
+            "cluster_client_nodes": _format_cluster_client_items(),
+            "client_nodes_changed": bool(sync_meta.get("pruned") or sync_meta.get("updated")),
+        }
+        return self.send(200, json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
 
     def do_cluster_upgrade(self, form):
         """Peer-authenticated remote upgrade trigger (detached, same as /action/upgrade-self)."""

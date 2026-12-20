@@ -3948,6 +3948,114 @@ class GeoDataTest(unittest.TestCase):
                 self.assertIn("Tokyo-ss1", muts[-1][1])
                 sub3 = P.render_subscription(P.read_env(), live=False)
                 self.assertNotIn("Tokyo-ss1", sub3)
+
+                # 2b. Auto-pruning rules:
+                #   - offline peer -> PRESERVE imported node
+                #   - online peer pending_delete (draft not yet applied) -> PRESERVE imported node
+                #   - online peer actually deletes node -> AUTO-DELETE imported node
+                #   - peer leaves cluster (_drop_links or bad_token) -> AUTO-DELETE imported node
+                inst_c = "c" * 32
+                links_3 = [
+                    {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                    {"instance": inst_c, "id": "m3", "name": "OfflinePeer", "url": "https://off.example:8443", "version": "1.61"},
+                ]
+                remote_mode = {"tokyo_nodes": "live", "off_err": "offline"}
+
+                def fake_call_prune(link, path, extra=None, timeout=8):
+                    if link["instance"] == inst_c:
+                        if remote_mode["off_err"] == "bad_token":
+                            raise P.ClusterRemoteError("bad token", "bad_token", "集群连接凭据无效", status=403)
+                        raise P.ClusterError("连接对方面板超时")
+                    if remote_mode["tokyo_nodes"] == "pending_delete":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": [
+                            {"key": "gone:ss1", "name": "ss1", "kind": "shadowsocks", "port": 31001,
+                             "listening": True, "pending_reload": True, "pending_delete": True, "client": {}},
+                        ]}
+                    if remote_mode["tokyo_nodes"] == "deleted":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": []}
+                    return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": [
+                        {"key": "inb:ss1", "name": "ss1", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                         "port": 31001, "listening": True, "pending_reload": False, "pending_delete": False,
+                         "client": {"name": "ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    ]}
+
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+                with mock.patch.dict(P.cg_http_cluster.__dict__, {
+                    "load_cluster": lambda: {"links": links_3},
+                    "cluster_call": fake_call_prune,
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    # Peer offline + Tokyo pending_delete -> BOTH preserved
+                    remote_mode["tokyo_nodes"] = "pending_delete"
+                    h.fetch_cluster_member_nodes()
+                    ids_after_pd = [x["id"] for x in P.load_client_routing()["cluster_nodes"]]
+                    self.assertEqual(ids_after_pd, [f"{inst_a}:inb:ss1", f"{inst_c}:inb:ss9"])
+
+                    # Tokyo applies deletion (nodes: []) -> Tokyo-ss1 auto-deleted; OfflinePeer-ss9 STILL preserved!
+                    remote_mode["tokyo_nodes"] = "deleted"
+                    _, sm = h.fetch_cluster_member_nodes(with_sync_meta=True)
+                    self.assertEqual(sm["pruned"], 1)
+                    ids_after_del = [x["id"] for x in P.load_client_routing()["cluster_nodes"]]
+                    self.assertEqual(ids_after_del, [f"{inst_c}:inb:ss9"])
+
+                    # OfflinePeer comes back with bad_token (it left the cluster) -> OfflinePeer-ss9 auto-deleted!
+                    remote_mode["off_err"] = "bad_token"
+                    _, sm2 = h.fetch_cluster_member_nodes(with_sync_meta=True)
+                    self.assertEqual(sm2["pruned"], 1)
+                    self.assertEqual(P.load_client_routing()["cluster_nodes"], [])
+
+                # _drop_links also prunes imported client nodes for dropped members immediately
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+                with mock.patch.dict(P.cg_cluster.__dict__, {
+                    "load_cluster": lambda: {"links": []},
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    P.cg_cluster._drop_links({inst_a})
+                self.assertEqual([x["id"] for x in P.load_client_routing()["cluster_nodes"]], [f"{inst_c}:inb:ss9"])
+
+                # cluster_watch_once prunes deleted node on online peer while keeping offline peer's node
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+
+                def fake_watch_call(link, path, extra=None, timeout=15):
+                    if link["instance"] == inst_c:
+                        raise P.ClusterError("timeout")
+                    if path == "/api/cluster/status":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61"}
+                    return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": []}
+
+                with mock.patch.dict(P.cg_cluster.__dict__, {
+                    "refresh_cluster_fragments": lambda: None,
+                    "load_cluster": lambda: {"links": links_3},
+                    "cluster_call": fake_watch_call,
+                    "_update_link": lambda *a, **k: None,
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    P.cg_cluster.cluster_watch_once()
+                self.assertEqual([x["id"] for x in P.load_client_routing()["cluster_nodes"]], [f"{inst_c}:inb:ss9"])
         finally:
             if saved_cr is None:
                 if os.path.exists(P.CLIENT_ROUTING_JSON):

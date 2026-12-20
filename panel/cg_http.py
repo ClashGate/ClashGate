@@ -442,21 +442,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             "proxies:\n" + "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in merged_all_proxies)
             if merged_all_proxies else ""
         )
-        cluster_client_items = [
-            {
-                "id": cn["id"],
-                "instance": cn["instance"],
-                "member_name": cn["member_name"],
-                "node_key": cn["node_key"],
-                "node_name": cn["node_name"],
-                "name": cn["name"],
-                "kind": cn["kind"],
-                "kind_label": cn["kind_label"],
-                "port": cn["port"],
-                "single_config": "- " + json.dumps({k: v for k, v in cn["client"].items() if k != "skip-cert-verify"}, ensure_ascii=False),
-            }
-            for cn in cluster_client_nodes
-        ]
+        cluster_client_items = _format_cluster_client_items(cluster_client_nodes)
 
         proxy_items = []
         for p in srv_proxies:

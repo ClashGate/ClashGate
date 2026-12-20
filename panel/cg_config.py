@@ -1964,6 +1964,144 @@ def _merge_client_proxies(local_proxies: list, cluster_nodes=None) -> list:
     return out
 
 
+def _format_cluster_client_items(cluster_nodes=None) -> list:
+    """Serialize imported cluster client nodes for the panel UI (never includes skip-cert-verify)."""
+    items = load_client_routing().get("cluster_nodes") or [] if cluster_nodes is None else _sanitize_cluster_client_nodes(cluster_nodes)
+    return [
+        {
+            "id": cn["id"],
+            "instance": cn["instance"],
+            "member_name": cn["member_name"],
+            "node_key": cn["node_key"],
+            "node_name": cn["node_name"],
+            "name": cn["name"],
+            "kind": cn["kind"],
+            "kind_label": cn["kind_label"],
+            "port": cn["port"],
+            "single_config": "- " + json.dumps({k: v for k, v in cn["client"].items() if k != "skip-cert-verify"}, ensure_ascii=False),
+        }
+        for cn in items
+    ]
+
+
+def _prune_cluster_client_nodes(instances=None, keep_instances=None) -> int:
+    """Drop imported cluster client nodes whose member left or was removed from the cluster."""
+    drop_set = set(instances) if instances is not None else None
+    keep_set = set(keep_instances) if keep_instances is not None else None
+    if drop_set is not None and not drop_set and keep_set is None:
+        return 0
+    removed = 0
+    with LOCK:
+        cr = load_client_routing()
+        saved = cr.get("cluster_nodes") or []
+        if not saved:
+            return 0
+        next_nodes = []
+        for entry in saved:
+            inst = entry.get("instance") or ""
+            if (drop_set is not None and inst in drop_set) or (keep_set is not None and inst not in keep_set):
+                removed += 1
+            else:
+                next_nodes.append(entry)
+        if removed:
+            save_client_routing(cluster_nodes=next_nodes)
+            sync_client_files(live=True)
+    return removed
+
+
+def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instances=None, dropped_instances=None) -> dict:
+    """Reconcile imported cluster client nodes with authoritative peer responses.
+
+    - Members not in `active_instances` or in `dropped_instances` (left / removed from cluster) are pruned.
+    - Online members with an authoritative `nodes` list: entries whose node was deleted (and applied) on
+      the remote peer are pruned; live entries refresh credentials/name if changed.
+    - Offline / unreachable / error members are intentionally left untouched so transient outages do not
+      wipe the user's client subscription.
+    """
+    authoritative_keys = {}
+    pending_delete_names = {}
+    live_map = {}
+    for m in fetched_members or []:
+        if not m.get("ok") or not m.get("_nodes_authoritative"):
+            continue
+        inst = str(m.get("instance") or "")
+        if not inst:
+            continue
+        mname = str(m.get("name") or "")
+        keys = set()
+        pd_names = set()
+        for it in m.get("nodes") or []:
+            if not isinstance(it, dict):
+                continue
+            k = str(it.get("key") or "")
+            if it.get("pending_delete"):
+                nm = str(it.get("name") or "")
+                if nm:
+                    pd_names.add(nm)
+                continue
+            if k:
+                keys.add(k)
+            cli = it.get("_client")
+            if isinstance(cli, dict) and cli.get("type") and cli.get("server") and not it.get("pending_reload"):
+                live_map[(inst, k)] = (mname, it, cli)
+        authoritative_keys[inst] = keys
+        pending_delete_names[inst] = pd_names
+
+    active_set = set(active_instances) if active_instances is not None else None
+    drop_set = set(dropped_instances) if dropped_instances is not None else set()
+    pruned = 0
+    updated_count = 0
+    with LOCK:
+        cr = load_client_routing()
+        saved = cr.get("cluster_nodes") or []
+        if not saved:
+            return {"pruned": 0, "updated": 0}
+        next_nodes = []
+        for entry in saved:
+            inst = entry.get("instance") or ""
+            nkey = entry.get("node_key") or ""
+            # 1. Peer left or was removed from the cluster -> delete immediately.
+            if inst in drop_set or (active_set is not None and inst not in active_set):
+                pruned += 1
+                continue
+            # 2. Peer is online and returned an authoritative node list.
+            if inst in authoritative_keys:
+                exists = (nkey in authoritative_keys[inst]) or (
+                    bool(entry.get("node_name")) and entry["node_name"] in pending_delete_names.get(inst, ())
+                )
+                if not exists:
+                    pruned += 1
+                    continue
+                hit = live_map.get((inst, nkey))
+                if not hit:
+                    next_nodes.append(entry)
+                    continue
+                mname, it, cli = hit
+                cname = _cluster_client_proxy_name(mname or entry["member_name"], it.get("name") or entry["node_name"])
+                clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
+                clean_cli["name"] = cname
+                updated = {
+                    **entry,
+                    "member_name": mname or entry["member_name"],
+                    "node_name": str(it.get("name") or entry["node_name"]),
+                    "name": cname,
+                    "kind": str(it.get("kind") or entry["kind"]),
+                    "kind_label": str(it.get("kind_label") or entry["kind_label"]),
+                    "port": int(it.get("port") or entry["port"] or 0),
+                    "client": clean_cli,
+                }
+                if updated != entry:
+                    updated_count += 1
+                next_nodes.append(updated)
+                continue
+            # 3. Peer is offline / unreachable -> preserve as-is.
+            next_nodes.append(entry)
+        if pruned or updated_count:
+            save_client_routing(cluster_nodes=next_nodes)
+            sync_client_files(live=True)
+    return {"pruned": pruned, "updated": updated_count}
+
+
 def load_client_routing() -> dict:
     out = {"extra_rules": [], "custom_yaml": "", "cluster_nodes": []}
     try:

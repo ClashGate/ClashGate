@@ -1199,8 +1199,17 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
                 for i in instances:
                     st["removed"][i] = int(time.time())
                 save_cluster(st)
+        try:
+            _prune_cluster_client_nodes(instances=instances)
+        except Exception as e:
+            sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
         return []
-    return _cluster_commit(drop)
+    gone = _cluster_commit(drop)
+    try:
+        _prune_cluster_client_nodes(instances=instances)
+    except Exception as e:
+        sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
+    return gone
 
 
 def cluster_leave_all(notify: bool = True, background: bool = False) -> tuple:
@@ -1509,6 +1518,11 @@ def cluster_watch_once() -> dict:
         refresh_cluster_fragments()
     except Exception as e:
         sys.stderr.write(f"cluster watch: refresh failed: {e}\n")
+    try:
+        active_insts = {l.get("instance") for l in load_cluster()["links"] if l.get("instance")}
+        _prune_cluster_client_nodes(keep_instances=active_insts)
+    except Exception as e:
+        sys.stderr.write(f"cluster watch: client nodes prune failed: {e}\n")
     for l in list(load_cluster()["links"]):
         if _CLUSTER_CANCEL.is_set():
             break
@@ -1536,6 +1550,32 @@ def cluster_watch_once() -> dict:
                 rep["renamed"].append(name)
             _update_link(l["instance"], ok=True, error="", seen=int(time.time()),
                          version=str(obj.get("version") or ""), **({"name": name} if name else {}))
+            # If we imported any client nodes from this online member, reconcile deletions & credential updates.
+            # Offline/error responses are ignored so transient outages never remove client nodes.
+            if any(cn.get("instance") == l["instance"] for cn in (load_client_routing().get("cluster_nodes") or [])):
+                try:
+                    inb_resp = cluster_call(l, "/api/cluster/inbounds", {}, timeout=10)
+                    if inb_resp.get("ok") and isinstance(inb_resp.get("nodes"), list):
+                        resp_name = str(inb_resp.get("name") or name or l.get("name") or "").strip()
+                        norm_nodes = []
+                        for it in inb_resp["nodes"]:
+                            if not isinstance(it, dict):
+                                continue
+                            nd = dict(it)
+                            raw_cli = nd.pop("client", None)
+                            if (not nd.get("pending_reload") and not nd.get("pending_delete")
+                                    and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server")):
+                                nd["_client"] = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
+                            norm_nodes.append(nd)
+                        _sync_cluster_client_nodes_from_members([{
+                            "instance": l["instance"],
+                            "name": resp_name,
+                            "ok": True,
+                            "_nodes_authoritative": True,
+                            "nodes": norm_nodes,
+                        }])
+                except ClusterError:
+                    pass
         except Exception as e:   # this member only (e.g. the custom config refuses dropping it)
             rep["failed"].append(l.get("name", ""))
             sys.stderr.write(f"cluster watch: '{l.get('name')}': {e}\n")

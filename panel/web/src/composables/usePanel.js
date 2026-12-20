@@ -922,7 +922,7 @@ export function usePanel() {
   })
 
   // Page-specific state and actions live in their own modules and share the state above.
-  const shared = { activeTab, applyServerState, busyKey, customConfigText, guardBusy, maskAllSensitive, openConfirmDialog, postAction, selectTab, showToast, showVersionPanel, state }
+  const shared = { activeTab, applyServerState, busyKey, customConfigText, guardBusy, maskAllSensitive, openConfirmDialog, postAction, refreshServerStateSilent, selectTab, showToast, showVersionPanel, state }
   const certs = useCerts(shared)
   const routing = useRouting(shared)
   const cluster = useCluster(shared)

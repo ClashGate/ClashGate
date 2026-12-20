@@ -49,11 +49,12 @@ function copyClusterNodeConfig(member, item) {
 const orphanClusterClientNodes = computed(() => {
   const saved = state.cluster_client_nodes || []
   if (!saved.length) return []
+  if (clusterNodesLoading.value && !clusterNodes.value.length) return []
   const visible = new Set()
   for (const m of clusterNodes.value || []) {
     if (!m.ok || !m.instance) continue
     for (const it of m.nodes || []) {
-      if (it && it.key) visible.add(`${m.instance}:${it.key}`)
+      if (it && it.key && !it.pending_delete) visible.add(`${m.instance}:${it.key}`)
     }
   }
   return saved.filter((n) => !visible.has(n.id))

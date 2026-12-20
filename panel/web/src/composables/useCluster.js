@@ -6,7 +6,7 @@ import { getJson, postForm } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
-  const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, state } = p
+  const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, refreshServerStateSilent, showToast, state } = p
 
   // Cluster operations run on the server in the background. Only the first 添加到集群 shows a
   // blocking overlay with the current step (it waits for both cores); 检查 / 重试 / 移除 / 退出 run
@@ -285,6 +285,12 @@ export function useCluster(p) {
       if (unauthorized || seq !== clusterNodesSeq) return
       if (data && data.ok && Array.isArray(data.members)) {
         clusterNodes.value = data.members
+        if (Array.isArray(data.cluster_client_nodes)) {
+          state.cluster_client_nodes = data.cluster_client_nodes
+        }
+        if (data.client_nodes_changed && typeof refreshServerStateSilent === 'function') {
+          refreshServerStateSilent()
+        }
       } else {
         clusterNodesError.value = (data && data.msg) || (error && error.msg) || t('加载集群节点失败')
       }
