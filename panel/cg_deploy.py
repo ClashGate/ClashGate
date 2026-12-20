@@ -526,7 +526,10 @@ if bundle.get("copy_full", True):
             P.get_routing().regenerate_frags()
         cr = bundle.get("client_routing")
         if isinstance(cr, dict) and cr:
-            P.save_client_routing(cr)
+            P.save_client_routing(
+                extra_rules=cr.get("extra_rules") or [],
+                custom_yaml=cr.get("custom_yaml") or "",
+            )
         extra_kinds = bundle.get("extra_kinds") or []
         if extra_kinds:
             cur_inbs = P.load_inbounds()
@@ -1134,7 +1137,11 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                 cr_copy.pop("cluster_nodes", None)
                 if old_client_cluster_nodes:
                     cr_copy["cluster_nodes"] = old_client_cluster_nodes
-                save_client_routing(cr_copy)
+                save_client_routing(
+                    extra_rules=cr_copy.get("extra_rules") or [],
+                    custom_yaml=cr_copy.get("custom_yaml") or "",
+                    cluster_nodes=cr_copy.get("cluster_nodes") or [],
+                )
 
             # 4. Sync server outbounds & providers (excluding cluster outbounds)
             raw_proxies = bundle.get("proxies") if isinstance(bundle.get("proxies"), list) else []
@@ -1299,7 +1306,6 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                 cleaned_inbs = _dedup_inbounds(synced_inbs)
                 atomic_write(INBOUNDS, json.dumps(cleaned_inbs, indent=2, ensure_ascii=False), 0o600)
                 atomic_write(FRAG_EXTRA, render_extra(cleaned_inbs), 0o640)
-                refresh_cluster_fragments()
                 atomic_write(CONF, assemble_config(), 0o640)
 
             rc, err = validate_config(CONF)

@@ -487,7 +487,6 @@ export const EN = {
  "，证书位于": ", with certificates at",
  "（绝对路径": "(absolute path",
  "保存时若检测到其他证书路径，会自动询问是否替换为本项目证书。": "On save, if other certificate paths are detected, you'll be asked before replacing them.",
- "入站节点和集群成员改为在标题旁汇总各状态数量，不再逐行显示状态（入站节点看协议标签的流动边框颜色，集群只标出有问题的成员）；修复首次加入集群失败的问题": "The inbound list and the cluster members now sum up their states next to the title instead of a status label on every row (an inbound node shows its state by the flowing border colour of its protocol tag; only cluster members with a problem are marked); fixed joining a cluster for the first time failing",
  "正常": "OK",
  "异常": "Problem",
  "IP 地址": "IP address",
@@ -638,7 +637,8 @@ export const EN = {
  "选择要覆盖的集群成员并验证各自的面板登录密码": "Select target cluster members and verify each member’s panel password",
  "重新输入「{name}」的面板密码": "Re-enter panel password for “{name}”",
  "除证书配置（HTTPS 证书、域名与集群互联）外，包括面板登录密码、节点、出站、分流规则、客户端分流和面板设置在内的所有配置都会被覆盖，且无法一键撤销。同步完成后，这些成员需使用本机当前的面板密码登录。": "Except for certificate settings (HTTPS certs, domain, and cluster links), all configuration—including panel login password, nodes, outbounds, server/client routing, and settings—will be overwritten and cannot be undone. Afterwards, sign in to those members using this server’s current panel password.",
- "集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；新增一键同步本机配置到集群成员（二次确认、密码校验与端口冲突自动解决）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI": "Cluster members now support one-click passwordless panel sign-in (auto-revoked on leave); added SSH one-click deployment for fresh VPSs with config sync, smart cert recommendations, and Cloudflare auto-DNS; added one-click cluster config sync with double confirmation, member password verification, and automatic port-conflict resolution; added homepage server info card and refreshed the top status rail"
+ "新增集群配置一键同步（二次确认、逐机密码校验与节点端口冲突自动解决）；优化集群页面布局，修改密码恢复仅修改本机；移除首页状态栏待应用卡片（固定三列，有草稿时下方直接提示）；精简首页服务器信息卡片与设置页文案": "Added one-click cluster config sync (double confirmation, per-member password verification, and automatic port-conflict resolution); reordered the Cluster page and restored local-only password changes; removed the Pending Apply status rail card (fixed 3-column rail with an inline banner when drafts exist); slimmed the homepage server info card and Settings copy",
+ "集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI": "Cluster members now support one-click passwordless panel sign-in (auto-revoked on leave); added SSH one-click deployment for fresh VPSs with config sync, smart cert recommendations, and Cloudflare auto-DNS; added homepage server info card and refreshed the top status rail"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

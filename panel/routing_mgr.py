@@ -1,4 +1,4 @@
-"""ClashGate 1.63 server-side routing.
+"""ClashGate 1.64 server-side routing.
 
 Groups live as separate YAML files under /etc/clashgate/routing/, indexed by
 routing.json. Assemble merges them into rule-providers / proxy-groups / rules
