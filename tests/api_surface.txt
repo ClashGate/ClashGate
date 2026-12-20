@@ -188,6 +188,7 @@ forget_session
 format_traffic_detail
 format_traffic_gb
 friendly_error
+get_cached_traffic_by_node
 get_controller_port
 get_local_mihomo_version
 get_mihomo_secret
@@ -197,6 +198,7 @@ get_traffic_stats
 has_cluster_entries
 hash_password
 install_manual_cert
+ipv6_bind
 ipv6_listen
 ipv6_only
 is_cluster_outbound
@@ -239,6 +241,7 @@ parse_yaml_document_factory
 parse_yaml_lines
 pick_port
 pick_reality_sni
+port_is_available
 public_cluster_state
 public_update_check
 qr_png_data_url
@@ -285,6 +288,7 @@ rewrite_cert_paths_in_yaml
 rotate_inbound_credentials
 run
 run_snell_migration
+run_sync_core_update
 sanitize_doh_url_line
 save_client_routing
 save_cluster

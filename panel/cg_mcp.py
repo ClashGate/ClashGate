@@ -722,14 +722,14 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
                 else:
                     return {"ok": False, "msg": f"不支持的模式：{mode}"}, True
                 saved = save_client_routing(extra_rules=merged)
-                sync_client_files()
+                sync_client_files(live=True)
             return {"ok": True, "count": len(saved["extra_rules"]), "extra_rules": saved["extra_rules"]}, False
 
         if name == "set_client_template":
             cy = str(args.get("yaml") or "")
             with LOCK:
                 save_client_routing(custom_yaml=cy)
-                sync_client_files()
+                sync_client_files(live=True)
             return {"ok": True, "has_custom_yaml": bool(cy.strip())}, False
 
         if name == "get_server_config":
@@ -939,9 +939,8 @@ class McpRoutesMixin:
                 self.fails.pop(ip, None)
             self._trust(ip, now)
             return 200, ""
-        recent.append(now)
         with _SESSION_LOCK:
-            self.fails[ip] = recent
+            self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW] + [now]
         return 401, "unauthorized"
 
     def do_mcp(self):
@@ -961,14 +960,15 @@ class McpRoutesMixin:
             return self.send(413, json.dumps({"jsonrpc": "2.0", "id": None,
                                               "error": {"code": -32600, "message": "Request too large"}}),
                              "application/json; charset=utf-8")
-        raw = b""
+        chunks = []
         rem = length
         while rem > 0:
             chunk = self.rfile.read(min(rem, 65536))
             if not chunk:
                 break
-            raw += chunk
+            chunks.append(chunk)
             rem -= len(chunk)
+        raw = b"".join(chunks)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except Exception:

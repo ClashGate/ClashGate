@@ -97,7 +97,7 @@ const {
             class="cg-input px-3.5 py-2.5 rounded-xl bg-[#f5f8fd] hover:bg-emerald-50/50 border border-emerald-100 font-mono text-xs transition cursor-pointer flex items-center justify-between gap-3"
             :class="subUrlRevealed ? 'text-slate-700 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
           >
-            <span class="min-w-0">{{ !state.sub_url ? '/etc/clashgate/client/mihomo-client.yaml' : subUrlRevealed ? state.sub_url : '••••••••••••••••••••••••••••••••' }}</span>
+            <span class="min-w-0" :class="subUrlRevealed || !state.sub_url ? '' : 'truncate'">{{ !state.sub_url ? '/etc/clashgate/client/mihomo-client.yaml' : subUrlRevealed ? state.sub_url : '••••••••••••••••••••••••••••••••' }}</span>
             <CgIcon v-if="state.sub_url" :name="subUrlRevealed ? 'eyeOff' : 'eye'" :size="14" class="text-slate-400" />
           </div>
         </div>
@@ -133,7 +133,8 @@ const {
           </div>
           <div class="cg-btn-row">
             <a
-              :href="state.zb_url || '#'"
+              v-if="state.zb_url"
+              :href="state.zb_url"
               target="_blank"
               rel="noopener"
               class="cg-btn-primary cg-btn-sm"
@@ -141,6 +142,7 @@ const {
               {{ t('打开 Zashboard') }}
             </a>
             <button
+              v-if="state.zb_url"
               type="button"
               @click="copyRaw(state.zb_url, 'zb-url')"
               class="cg-btn-sm cg-btn-secondary"
@@ -173,7 +175,7 @@ const {
             class="cg-input px-3.5 py-2.5 rounded-xl bg-[#f5f8fd] hover:bg-emerald-50/50 border border-emerald-100 font-mono text-xs transition cursor-pointer flex items-center justify-between gap-3"
             :class="zbUrlRevealed ? 'text-slate-700 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
           >
-            <span class="min-w-0">{{ !state.zb_url ? '—' : zbUrlRevealed ? state.zb_url : '••••••••••••••••••••••••••••••••' }}</span>
+            <span class="min-w-0" :class="zbUrlRevealed || !state.zb_url ? '' : 'truncate'">{{ !state.zb_url ? '—' : zbUrlRevealed ? state.zb_url : '••••••••••••••••••••••••••••••••' }}</span>
             <CgIcon v-if="state.zb_url" :name="zbUrlRevealed ? 'eyeOff' : 'eye'" :size="14" class="text-slate-400" />
           </div>
         </div>

@@ -4,7 +4,6 @@ import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
 import { usePanel } from '../composables/usePanel.js'
-import { getJson } from '../composables/api.js'
 import { vCgDialog } from '../dialog.js'
 
 const {
@@ -25,6 +24,11 @@ const {
   submitAddInbound,
   resetInboundPassword,
   deleteInbound,
+  clusterNodes,
+  clusterNodesLoading,
+  clusterNodesError,
+  clusterMemberCount,
+  loadClusterNodes,
 } = usePanel()
 
 // A node that is not applied yet is not served (its draft credentials would not work): ask the
@@ -66,21 +70,17 @@ const nodeCounts = computed(() => {
 const optWrapEl = ref(null)
 const optInnerEl = ref(null)
 let optRo = null
-let optReady = false
 watch([optWrapEl, optInnerEl], ([wrap, inner]) => {
   if (optRo) {
     optRo.disconnect()
     optRo = null
   }
-  optReady = false
   if (typeof ResizeObserver === 'undefined' || !wrap || !inner) return
   optRo = new ResizeObserver(() => {
     const w = optWrapEl.value
     const inn = optInnerEl.value
     if (!w || !inn) return
-    const h = inn.offsetHeight
-    w.style.height = `${h}px`
-    if (!optReady) requestAnimationFrame(() => { optReady = true })
+    w.style.height = `${inn.offsetHeight}px`
   })
   optRo.observe(inner)
 })
@@ -88,41 +88,8 @@ onUnmounted(() => {
   if (optRo) optRo.disconnect()
 })
 
-// Read-only overview of inbound nodes on connected cluster members.
-const clusterNodes = ref([])
-const clusterNodesLoading = ref(false)
-const clusterNodesError = ref('')
-const clusterMemberCount = computed(() => (state.cluster && Array.isArray(state.cluster.members) ? state.cluster.members.length : 0))
-
-async function loadClusterNodes() {
-  if (!clusterMemberCount.value) {
-    clusterNodes.value = []
-    clusterNodesError.value = ''
-    return
-  }
-  clusterNodesLoading.value = true
-  clusterNodesError.value = ''
-  try {
-    const { data, unauthorized } = await getJson('/api/cluster/nodes')
-    if (unauthorized) return
-    if (data && data.ok && Array.isArray(data.members)) {
-      clusterNodes.value = data.members
-    } else {
-      clusterNodesError.value = (data && data.msg) || t('加载集群节点失败')
-    }
-  } catch {
-    clusterNodesError.value = t('加载集群节点失败')
-  } finally {
-    clusterNodesLoading.value = false
-  }
-}
-
 onMounted(() => {
   if (clusterMemberCount.value) loadClusterNodes()
-})
-watch(clusterMemberCount, (n, prev) => {
-  if (n > 0 && n !== prev) loadClusterNodes()
-  if (!n) clusterNodes.value = []
 })
 </script>
 
@@ -257,13 +224,14 @@ watch(clusterMemberCount, (n, prev) => {
 
       <div
         v-if="clusterNodesError"
+        role="alert"
         class="rounded-xl bg-rose-50 border border-rose-200/80 px-4 py-3 text-xs text-rose-700"
       >
         {{ clusterNodesError }}
       </div>
 
       <div
-        v-else-if="clusterNodesLoading && !clusterNodes.length"
+        v-if="clusterNodesLoading && !clusterNodes.length"
         class="py-6 text-center text-sm text-slate-500 inline-flex items-center justify-center gap-2 w-full"
       >
         <CgSpinner :size="14" /><span>{{ t('正在获取集群成员节点…') }}</span>
@@ -322,6 +290,13 @@ watch(clusterMemberCount, (n, prev) => {
           </div>
         </div>
       </div>
+
+      <div
+        v-else-if="!clusterNodesError"
+        class="py-6 text-center text-xs text-slate-500"
+      >
+        {{ t('暂无集群成员节点') }}
+      </div>
     </section>
 
     <!-- 添加节点弹框 -->
@@ -363,6 +338,7 @@ watch(clusterMemberCount, (n, prev) => {
                   <label for="kind" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('协议类型') }}</label>
                   <select
                     id="kind"
+                    data-autofocus
                     v-model="inboundForm.kind"
                     name="kind"
                     class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
@@ -407,7 +383,7 @@ watch(clusterMemberCount, (n, prev) => {
 
               <!-- Dynamic protocol options: animated smoothly to each protocol's natural height -->
               <div ref="optWrapEl" class="cg-opt-wrap">
-                <div ref="optInnerEl">
+                <div ref="optInnerEl" class="pb-1">
                   <div
                     v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
                     class="pt-4 space-y-4"
@@ -531,7 +507,7 @@ watch(clusterMemberCount, (n, prev) => {
               </div>
 
               <div class="flex items-center justify-end gap-2.5 pt-4">
-                <button type="button" @click="closeAddInboundModal" class="cg-btn-sm cg-btn-secondary h-10 px-4">{{ t('取消') }}</button>
+                <button type="button" @click="closeAddInboundModal" class="cg-btn-secondary h-10 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center cursor-pointer">{{ t('取消') }}</button>
                 <button
                   type="submit"
                   :disabled="busyKey === 'add-inbound'"

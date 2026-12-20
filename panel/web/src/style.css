@@ -33,6 +33,7 @@ html:not(.cg-ready) #app {
 
 @layer base {
   html {
+    scrollbar-gutter: stable;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -427,6 +428,12 @@ html[lang="fa"] textarea.font-mono {
 @media (max-width: 479px) {
   .cg-rail {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 480px) and (max-width: 1023px) {
+  .cg-rail.is-3 > :last-child {
+    grid-column: 1 / -1;
   }
 }
 
@@ -989,6 +996,12 @@ html[lang="fa"] textarea.font-mono {
 .cg-about-back:hover {
   color: #1d6fe0;
   background: #fff;
+}
+@media (max-width: 639px) {
+  .cg-about-back {
+    position: static;
+    margin-top: 14px;
+  }
 }
 .cg-about-tag {
   padding: 1px 8px;
@@ -1559,6 +1572,8 @@ textarea.cg-input:focus {
 /* Smooth height wrapper for protocol-specific fields in the add-node card. */
 .cg-opt-wrap {
   overflow: hidden;
+  margin-inline: -4px;
+  padding-inline: 4px;
   transition: height 200ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: height;
 }

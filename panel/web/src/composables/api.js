@@ -54,6 +54,6 @@ export async function getJson(url, { signal } = {}) {
     window.location.href = '/login'
     return { res, data: null, unauthorized: true }
   }
-  const data = res.ok ? await res.json().catch(() => null) : null
-  return { res, data, unauthorized: false }
+  const parsed = await res.json().catch(() => null)
+  return { res, data: res.ok ? parsed : null, error: res.ok ? null : parsed, unauthorized: false }
 }

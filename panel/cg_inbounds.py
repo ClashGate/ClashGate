@@ -491,15 +491,9 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
         live_n, live_i = live_nodes_and_inbounds()
         live_ports = {int(n["port"]) for n in live_n} | {int(i["port"]) for i in live_i}
         if port not in live_ports:
-            for spec in sorted(ufw_specs_for_node(kind, port)):
-                stype = socket.SOCK_DGRAM if spec.endswith("/udp") else socket.SOCK_STREAM
-                probe = socket.socket(socket.AF_INET, stype)
-                try:
-                    probe.bind(("0.0.0.0", port))
-                except OSError:
-                    raise ValueError(f"端口 {port} 已被占用") from None
-                finally:
-                    probe.close()
+            protos = tuple(spec.rsplit("/", 1)[1] for spec in sorted(ufw_specs_for_node(kind, port)))
+            if not port_is_available(port, protos):
+                raise ValueError(f"端口 {port} 已被占用")
     else:
         port = pick_port(env, kind)
     existing_names = {n["name"] for n in read_nodes()} | {i["name"] for i in load_inbounds()}

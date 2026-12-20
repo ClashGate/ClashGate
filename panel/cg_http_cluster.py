@@ -27,10 +27,14 @@ class ClusterRoutesMixin:
     def _cjson(self, code: int, obj: dict):
         return self.send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
-    def _cluster_rate_limited(self) -> bool:
+    def _cluster_rate_limited(self, per_ip_only: bool = False) -> bool:
         ip, now = self.login_bucket(), time.time()
         with _SESSION_LOCK:
+            for k in [k for k, v in self.fails.items() if not v or now - v[-1] >= LOGIN_WINDOW]:
+                self.fails.pop(k, None)
             recent = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW]
+            if per_ip_only:
+                return len(recent) >= LOGIN_MAX_FAILS_PER_IP
             total = sum(len([t for t in v if now - t < LOGIN_WINDOW]) for v in self.fails.values())
         return len(recent) >= LOGIN_MAX_FAILS_PER_IP or (total >= LOGIN_MAX_FAILS_TOTAL and not self._is_trusted(ip, now))
 
@@ -45,13 +49,19 @@ class ClusterRoutesMixin:
 
     def _cluster_link_auth(self, form):
         """(link, None) for a valid instance + key, else (None, error response sent)."""
-        if self._cluster_rate_limited():
+        # Peer-authenticated RPCs use a 32-byte link secret; only rate-limit per IP so
+        # distributed login brute-force from unrelated IPs cannot lock out cluster peers.
+        if self._cluster_rate_limited(per_ip_only=True):
             return None, self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试。"})
         inst, key = str(form.get("instance") or ""), str(form.get("key") or "")
         link = _link_by(load_cluster(), instance=inst) if _INST_RE.fullmatch(inst) else None
         if not link or not key or not hmac.compare_digest(key.encode(), str(link.get("key") or "").encode()):
             self._cluster_note_fail()
             return None, self._cjson(403, {"ok": False, "code": "bad_token", "msg": "集群连接凭据无效"})
+        ip, now = self.login_bucket(), time.time()
+        with _SESSION_LOCK:
+            self.fails.pop(ip, None)
+        self._trust(ip, now)
         return link, None
 
     def do_cluster_join(self, form):
@@ -171,33 +181,92 @@ class ClusterRoutesMixin:
         return self._cjson(200, {"ok": True, "version": VERSION, "name": local_node_name(),
                                  "members": cluster_members_view(load_cluster(), skip=link["instance"])})
 
+    def _local_inbounds_summary(self) -> list:
+        """Lightweight read-only inbound metadata + cached traffic (no QR, routing, or live controller poll)."""
+        st = mihomo_status()
+        listening = set(st.get("listening") or ())
+        nodes, inbs = read_nodes(), load_inbounds()
+        pending_items = list(load_pending_reload().get("items") or [])
+        pending_node_names = {
+            it.get("name") for it in pending_items
+            if it.get("op") in ("add", "reset-password") and it.get("name")
+        }
+        node_traffic = get_cached_traffic_by_node()
+        empty_nt = {"up_bytes": 0, "down_bytes": 0, "total_bytes": 0, "display": "0 B", "detail": "↑ 0 B · ↓ 0 B"}
+        out = []
+        for n in nodes:
+            is_pending = n["name"] in pending_node_names
+            nt = node_traffic.get(n["name"]) or empty_nt
+            out.append({
+                "key": f"node:{n['name']}",
+                "name": n["name"],
+                "kind": "vless-reality",
+                "kind_label": KIND_ZH["vless-reality"],
+                "port": n["port"],
+                "listening": n["port"] in listening and not is_pending,
+                "pending_reload": is_pending,
+                "pending_delete": False,
+                "traffic_up_bytes": int(nt["up_bytes"]),
+                "traffic_down_bytes": int(nt["down_bytes"]),
+                "traffic_total_bytes": int(nt["total_bytes"]),
+                "traffic_display": nt["display"],
+                "traffic_detail": nt["detail"],
+            })
+        for i in inbs:
+            is_pending = i["name"] in pending_node_names
+            nt = node_traffic.get(i["name"]) or empty_nt
+            out.append({
+                "key": f"inb:{i['id']}",
+                "name": i["name"],
+                "kind": i["kind"],
+                "kind_label": KIND_ZH.get(i["kind"], i["kind"]),
+                "port": i["port"],
+                "listening": i["port"] in listening and not is_pending,
+                "pending_reload": is_pending,
+                "pending_delete": False,
+                "traffic_up_bytes": int(nt["up_bytes"]),
+                "traffic_down_bytes": int(nt["down_bytes"]),
+                "traffic_total_bytes": int(nt["total_bytes"]),
+                "traffic_display": nt["display"],
+                "traffic_detail": nt["detail"],
+            })
+        for d in self._pending_delete_items(listening, pending_items, nodes, inbs):
+            nt = node_traffic.get(d["name"]) or empty_nt
+            out.append({
+                "key": d["key"],
+                "name": d["name"],
+                "kind": d["kind"],
+                "kind_label": d["kind_label"],
+                "port": d["port"],
+                "listening": bool(d["listening"]),
+                "pending_reload": True,
+                "pending_delete": True,
+                "traffic_up_bytes": int(nt["up_bytes"]),
+                "traffic_down_bytes": int(nt["down_bytes"]),
+                "traffic_total_bytes": int(nt["total_bytes"]),
+                "traffic_display": nt["display"],
+                "traffic_detail": nt["detail"],
+            })
+        return out
+
     def do_cluster_inbounds(self, form):
         """Peer-authenticated read-only list of this server's inbound nodes (metadata & traffic only)."""
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
         try:
-            st = self.build_client_state({"csrf": ""})
-            nodes = []
-            for it in st.get("inbounds") or []:
-                nodes.append({
-                    "key": it.get("key", ""),
-                    "name": it.get("name", ""),
-                    "kind": it.get("kind", ""),
-                    "kind_label": it.get("kind_label", ""),
-                    "port": it.get("port", 0),
-                    "listening": bool(it.get("listening")),
-                    "pending_reload": bool(it.get("pending_reload")),
-                    "pending_delete": bool(it.get("pending_delete")),
-                    "traffic_up_bytes": int(it.get("traffic_up_bytes") or 0),
-                    "traffic_down_bytes": int(it.get("traffic_down_bytes") or 0),
-                    "traffic_total_bytes": int(it.get("traffic_total_bytes") or 0),
-                    "traffic_display": it.get("traffic_display") or "0 B",
-                    "traffic_detail": it.get("traffic_detail") or "",
-                })
+            nodes = self._local_inbounds_summary()
             return self._cjson(200, {"ok": True, "name": local_node_name(), "version": VERSION, "nodes": nodes})
         except Exception as e:
             return self._cjson(500, {"ok": False, "code": "error", "msg": str(e)[:200]})
+
+    @staticmethod
+    def _is_legacy_cluster_error(e: ClusterRemoteError) -> bool:
+        if e.code:
+            return False
+        if getattr(e, "status", 0) in (401, 404):
+            return True
+        return "登录会话已过期" in e.remote_msg or "HTTP 404" in str(e) or "HTTP 401" in str(e)
 
     def fetch_cluster_member_nodes(self) -> list:
         """Query all linked cluster members in parallel for read-only inbound node lists."""
@@ -205,6 +274,8 @@ class ClusterRoutesMixin:
         if not links:
             return []
         min_ver = parse_version_tuple("1.60")
+        # Ensure our own instance id is cached before spawning worker threads.
+        cluster_instance_id()
 
         def _one(link):
             ver = str(link.get("version") or "").strip()
@@ -215,33 +286,42 @@ class ClusterRoutesMixin:
                 "url": link.get("url", ""),
                 "version": ver,
             }
-            if ver and parse_version_tuple(ver) < min_ver:
-                return {
-                    **base,
-                    "ok": False,
-                    "reason": "old_version",
-                    "nodes": [],
-                    "error": f"对方版本过低（v{ver}），请升级至 v1.60 及以上版本后重试",
-                }
             try:
-                resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=4)
+                resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=8)
+                resp_ver = str(resp.get("version") or base["version"]).strip()
+                resp_name = str(resp.get("name") or base["name"]).strip()
+                # Refresh cached version/seen in cluster.json when the peer upgraded.
+                upd = {}
+                if resp_ver and resp_ver != ver:
+                    upd["version"] = resp_ver[:16]
+                if not link.get("ok"):
+                    upd["ok"] = True
+                    upd["error"] = ""
+                now = int(time.time())
+                if upd or now - int(link.get("seen") or 0) >= 60:
+                    upd["seen"] = now
+                    try:
+                        _update_link(link["instance"], **upd)
+                    except Exception:
+                        pass
                 return {
                     **base,
                     "ok": True,
                     "reason": "",
-                    "version": str(resp.get("version") or base["version"]),
-                    "name": str(resp.get("name") or base["name"]),
+                    "version": resp_ver,
+                    "name": resp_name,
                     "nodes": resp.get("nodes") if isinstance(resp.get("nodes"), list) else [],
                     "error": "",
                 }
             except ClusterRemoteError as e:
-                if not e.code and ("登录会话已过期" in e.remote_msg or "HTTP 404" in str(e)):
+                if self._is_legacy_cluster_error(e):
+                    ver_tag = f"（v{ver}）" if (ver and parse_version_tuple(ver) < min_ver) else ""
                     return {
                         **base,
                         "ok": False,
                         "reason": "old_version",
                         "nodes": [],
-                        "error": "对方版本过低，请升级至 v1.60 及以上版本后重试",
+                        "error": f"对方版本过低{ver_tag}，请升级至 v1.60 及以上版本后重试",
                     }
                 return {**base, "ok": False, "reason": "error", "nodes": [], "error": str(e)}
             except ClusterError as e:
@@ -281,16 +361,13 @@ class ClusterRoutesMixin:
             return self.respond_mutation(s, "集群成员不存在", False)
         name = x.get("name", "")
         ver = str(x.get("version") or "").strip()
-        if ver and parse_version_tuple(ver) < parse_version_tuple("1.60"):
-            return self.respond_mutation(
-                s, f"「{name}」版本过低（v{ver}），请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", False
-            )
         try:
             resp = cluster_call(x, "/api/cluster/upgrade", {}, timeout=20)
         except ClusterRemoteError as e:
-            if not e.code and ("登录会话已过期" in e.remote_msg or "HTTP 404" in str(e)):
+            if self._is_legacy_cluster_error(e):
+                ver_tag = f"（v{ver}）" if (ver and parse_version_tuple(ver) < parse_version_tuple("1.60")) else ""
                 return self.respond_mutation(
-                    s, f"「{name}」版本过低，请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", False
+                    s, f"「{name}」版本过低{ver_tag}，请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", False
                 )
             return self.respond_mutation(s, f"触发「{name}」更新失败：{e}", False)
         except ClusterError as e:

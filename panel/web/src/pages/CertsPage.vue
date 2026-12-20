@@ -150,7 +150,7 @@ const {
               </div>
 
               <div
-                class="rounded-xl border p-3.5"
+                class="rounded-xl border p-3.5 sm:col-span-2 lg:col-span-1"
                 :class="
                   certDaysValue !== null && certDaysValue < certWarnDays
                     ? 'bg-amber-50/80 border-amber-200/90'
@@ -368,7 +368,7 @@ const {
                 <button
                   id="cert-switch-copy"
                   type="button"
-                  class="cg-btn-sm cg-btn-secondary h-10 px-3.5 shrink-0"
+                  class="cg-btn-secondary h-10 px-3.5 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   @click="copyRaw(certSwitchCmd, 'cert-switch-cmd')"
                 >
                   <CgIcon v-if="copiedKey === 'cert-switch-cmd'" name="check" :size="13" />{{ copiedKey === 'cert-switch-cmd' ? t('已复制') : t('复制命令') }}

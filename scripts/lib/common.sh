@@ -221,6 +221,7 @@ load_env() { # persisted install settings; CLI flags given this run win
       PANEL_PORT)      [[ ${PANEL_PORT_SET:-0} == 1 ]]      || PANEL_PORT=$v ;;
       CONTROLLER_PORT) [[ ${CONTROLLER_PORT_SET:-0} == 1 ]] || CONTROLLER_PORT=$v ;;
       EMAIL|MIHOMO_SECRET) printf -v "$k" '%s' "$v" ;;
+      CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP) [[ -n ${!k:-} ]] || printf -v "$k" '%s' "$v" ;;
     esac
   done < "$ENV_FILE"
   # Legacy Beat installs without UPDATE_CHANNEL keep ClashGateBeat until the panel sets a channel.
@@ -325,11 +326,19 @@ is_ipv4() {
 }
 
 is_ipv6() {
-  local ip=${1:-}
+  local ip=${1:-} rest g n=0 parts=() IFS=:
   [[ $ip == *:* && $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* ]] || return 1
-  # At most one "::" compression marker
-  local rest=${ip#*::}
-  [[ $rest != *::* ]]
+  rest=${ip#*::}
+  [[ $rest != *::* ]] || return 1
+  [[ $ip != :* || $ip == ::* ]] || return 1
+  [[ $ip != *: || $ip == *:: ]] || return 1
+  read -r -a parts <<<"$ip"
+  for g in "${parts[@]}"; do
+    [[ -z $g ]] && continue
+    [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+    n=$((n + 1))
+  done
+  if [[ $ip == *::* ]]; then ((n <= 7)); else ((n == 8)); fi
 }
 
 is_ip() {
@@ -380,10 +389,13 @@ mode_label() {
 }
 
 record_update_source() { # persist channel tip id after a successful self-update
-  local sha="" branch=${REPO_BRANCH:-main} slug=${REPO_SLUG:-ClashGate/ClashGate} channel=${UPDATE_CHANNEL:-}
+  local sha="" ver="$CS_VERSION" branch=${REPO_BRANCH:-main} slug=${REPO_SLUG:-ClashGate/ClashGate} channel=${UPDATE_CHANNEL:-}
   if [[ -f $LIB_DIR/scripts/lib/common.sh ]]; then
+    local disk_ver
+    disk_ver=$(sed -n 's/^CS_VERSION=//p' "$LIB_DIR/scripts/lib/common.sh" | head -n1)
+    [[ -n $disk_ver ]] && ver=$disk_ver
     sha=$(sed -n 's/^CS_SOURCE_SHA=//p' "$LIB_DIR/scripts/lib/common.sh" | head -n1)
-    [[ -n $sha ]] && sha="$sha+$(sed -n 's/^CS_VERSION=//p' "$LIB_DIR/scripts/lib/common.sh" | head -n1)"
+    [[ -n $sha ]] && sha="$sha+$ver"
   fi
   if [[ -z $sha ]]; then
     sha=$(curl -fsSL --connect-timeout 15 --max-time 30 --retry 2 -H 'Accept: application/vnd.github+json' \
@@ -395,7 +407,7 @@ record_update_source() { # persist channel tip id after a successful self-update
   (
     umask 077
     jq -n --arg channel "$channel" --arg repo "$slug" --arg branch "$branch" \
-      --arg sha "$sha" --arg version "$CS_VERSION" --argjson updated_at "$(date +%s)" \
+      --arg sha "$sha" --arg version "$ver" --argjson updated_at "$(date +%s)" \
       '{channel:$channel,repo:$repo,branch:$branch,sha:$sha,version:$version,updated_at:$updated_at}' > "$tmp"
   )
   chmod 600 "$tmp" 2>/dev/null || true
@@ -422,8 +434,12 @@ install_files() { # 把源码树 $CS_HOME 安装到统一目录 /etc/clashgate�
   chmod 755 "$stage/install.sh" "$stage/uninstall.sh" "$stage/scripts/cmd/clashgate.sh" "$stage/scripts/certctl.sh" "$stage/panel/panel.py"
   for d in "${CS_TREE_PARTS[@]}"; do
     rm -rf "$CS_ROOT/$d.old"
-    if [[ -e $CS_ROOT/$d ]]; then mv "$CS_ROOT/$d" "$CS_ROOT/$d.old"; fi
-    mv "$stage/$d" "$CS_ROOT/$d"
+    if [[ -e $CS_ROOT/$d ]]; then mv "$CS_ROOT/$d" "$CS_ROOT/$d.old" || { rm -rf "$stage"; return 1; }; fi
+    if ! mv "$stage/$d" "$CS_ROOT/$d"; then
+      if [[ -e $CS_ROOT/$d.old && ! -e $CS_ROOT/$d ]]; then mv "$CS_ROOT/$d.old" "$CS_ROOT/$d" || true; fi
+      rm -rf "$stage"
+      return 1
+    fi
     rm -rf "$CS_ROOT/$d.old"
   done
   rm -rf "$stage"

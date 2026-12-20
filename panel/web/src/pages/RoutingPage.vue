@@ -59,7 +59,7 @@ const {
                 v-for="(g, idx) in routingGroups"
                 :key="g.id"
                 draggable="true"
-                class="rounded-xl border bg-white px-3.5 py-3 cursor-move select-none transition hover:border-slate-300 hover:shadow-sm"
+                class="rounded-xl border bg-white px-3.5 py-3 transition hover:border-slate-300 hover:shadow-sm"
                 :class="[routingDragOver === idx ? 'border-sky-400 ring-2 ring-sky-100' : 'border-slate-200', routingDragIdx === idx ? 'opacity-50' : '']"
                 @dragstart="onRoutingDragStart(idx, $event)"
                 @dragover.prevent="routingDragOver = idx"
@@ -67,7 +67,7 @@ const {
                 @drop.prevent="onRoutingDrop(idx)"
                 @dragend="routingDragIdx = -1; routingDragOver = -1"
               >
-                <div class="flex items-center gap-2 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap cursor-move select-none">
                   <span class="text-slate-400 text-lg leading-none" aria-hidden="true">⋮⋮</span>
                   <span class="text-xs text-slate-400 tabular-nums w-5">{{ idx + 1 }}</span>
                   <div class="min-w-0 flex-1">

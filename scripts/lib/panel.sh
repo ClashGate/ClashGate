@@ -31,10 +31,10 @@ urlencode() {
     c=${s:i:1}
     case "$c" in
       [a-zA-Z0-9.~_-]) out+="$c" ;;
-      *) printf -v hex '%%%02X' "'$c"; out+="$hex" ;;
+      *) builtin printf -v hex '%%%02X' "'$c"; out+="$hex" ;;
     esac
   done
-  printf '%s' "$out"
+  builtin printf '%s' "$out"
 }
 
 zashboard_url() {

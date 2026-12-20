@@ -481,7 +481,7 @@ def port_is_available(port: int, protos=("tcp",)) -> bool:
     used_ports() only knows this panel's reserved ports. On a host that also has other
     processes (or TIME_WAIT leftovers), bind() is the check that matches listen errors.
     """
-    fam = socket.AF_INET6 if ipv6_only() else socket.AF_INET
+    fam = socket.AF_INET6 if ipv6_bind() else socket.AF_INET
     addr = "::" if fam == socket.AF_INET6 else "0.0.0.0"
     for proto in protos:
         stype = socket.SOCK_DGRAM if proto == "udp" else socket.SOCK_STREAM
@@ -654,7 +654,16 @@ DNS_IPV6_ONLY = (
 
 def ipv6_only(env: dict = None) -> bool:
     env = read_env() if env is None else env
-    return ":" in (env.get("SERVER_IP") or "")
+    ip = os.environ.get("CS_SERVER_IP") or env.get("SERVER_IP") or ""
+    return ":" in ip
+
+
+def ipv6_bind(env: dict = None) -> bool:
+    """True when listeners/controller/panel should bind '::' (IPv6-only host OR IPv6 IP cert)."""
+    env = read_env() if env is None else env
+    ip = os.environ.get("CS_SERVER_IP") or env.get("SERVER_IP") or ""
+    dom = env.get("DOMAIN") or ""
+    return ":" in ip or ":" in dom
 
 
 def ipv6_listen(text: str) -> str:
@@ -710,7 +719,7 @@ def assemble_config() -> str:
     rp_block, pg_block, ru_block = get_routing().read_frags()
 
     v6 = ipv6_only()
-    if v6:
+    if ipv6_bind():
         ctrl, block = ipv6_listen(ctrl), ipv6_listen(block)
     out = []
     skip_dns = False
@@ -1280,8 +1289,8 @@ def reformat_flow_entries() -> bool:
         return True
 
 
-def validate_config(path=CONF, bin_path: str = ""):
-    if os.path.isdir(CS_ROOT):
+def validate_config(path=CONF, bin_path: str = "", ensure_geo: bool = True):
+    if ensure_geo and os.path.isdir(CS_ROOT):
         ensure_geodata()
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "ui"), exist_ok=True)
@@ -1368,13 +1377,14 @@ def sync_ufw(old_specs: set, new_specs: set):
         run([FIREWALL_CMD_BIN, "--reload"])
 
 
-def sync_client_files():
-    """Keep /etc/clashgate/client/{mihomo-client,proxies}.yaml in sync with current nodes and inbounds."""
+def sync_client_files(live: bool = False):
+    """Keep /etc/clashgate/client/{mihomo-client,proxies}.yaml in sync with current (or live) nodes and inbounds."""
     try:
         env = read_env()
-        proxies = [reality_client(n, env) for n in read_nodes()] + [i["client"] for i in load_inbounds()]
+        nodes, inbs = live_nodes_and_inbounds() if live else (read_nodes(), load_inbounds())
+        proxies = [reality_client(n, env) for n in nodes] + [i["client"] for i in inbs]
         os.makedirs(CLIENT_DIR, mode=0o700, exist_ok=True)
-        atomic_write(CLIENT_DIR + "/mihomo-client.yaml", render_subscription(env, live=False), 0o600)
+        atomic_write(CLIENT_DIR + "/mihomo-client.yaml", render_subscription(env, live=live), 0o600)
         p_body = "".join("  - " + json.dumps(p, ensure_ascii=False) + "\n" for p in proxies) if proxies else "  []\n"
         atomic_write(CLIENT_DIR + "/proxies.yaml", "proxies:\n" + p_body, 0o600)
     except Exception as e:
@@ -1937,6 +1947,13 @@ def list_client_proxy_groups() -> list:
     return groups
 
 
+_YAML_RULE_UNSAFE = re.compile(r"(?:^[\s\-?:,\[\]{}#&*!|>'\"%@`]|:\s|:$|\s#|\s$)")
+
+
+def _format_client_rule(rule: str) -> str:
+    return json.dumps(rule, ensure_ascii=False) if _YAML_RULE_UNSAFE.search(rule) else rule
+
+
 def render_subscription(env: dict, live: bool = True) -> str:
     """Full mihomo client config: install Reality nodes + panel/custom inbounds, via client.yaml.tpl.
 
@@ -1963,22 +1980,30 @@ def render_subscription(env: dict, live: bool = True) -> str:
             out.append(p_lines + "\n")
         elif key == "@@PROXY_NAMES@@":
             out.append(n_lines + "\n")
-        elif extra_rules and not rules_injected and key == "rules:":
-            out.append(line if line.endswith("\n") else line + "\n")
+        elif extra_rules and not rules_injected and (
+            re.fullmatch(r"rules:\s*(?:#.*)?", key)
+            or re.fullmatch(r"rules:\s*\[\s*\]\s*(?:#.*)?", key)
+        ):
+            out.append("rules:\n")
             for r in extra_rules:
-                out.append(f"  - {r}\n")
+                out.append(f"  - {_format_client_rule(r)}\n")
             rules_injected = True
         else:
             out.append(sanitize_doh_url_line(line.replace("@@VERSION@@", VERSION)))
     if extra_rules and not rules_injected:
         out.append("\nrules:\n")
         for r in extra_rules:
-            out.append(f"  - {r}\n")
+            out.append(f"  - {_format_client_rule(r)}\n")
     return "".join(out)
 
 
 _STATUS_CACHE = {}
 _STATUS_CACHE_LOCK = threading.Lock()
+
+
+def _reset_status_cache():
+    with _STATUS_CACHE_LOCK:
+        _STATUS_CACHE.clear()
 
 
 def _cached_by_file(kind: str, path: str, compute):

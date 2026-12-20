@@ -259,11 +259,13 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             try:
                 with open(self.cfg_path) as f:
                     d = json.load(f)
-                    if d.get("sub_token"):
-                        self.cfg["sub_token"] = d["sub_token"]
+                    if isinstance(d, dict) and d.get("sub_token"):
+                        with _SESSION_LOCK:
+                            self.cfg["sub_token"] = d["sub_token"]
             except Exception:
                 pass
-        return self.cfg.get("sub_token", "")
+        with _SESSION_LOCK:
+            return self.cfg.get("sub_token", "")
 
     def lang(self):
         return _detect_lang(self.headers.get("Cookie") or "", self.headers.get("Accept-Language") or "")
@@ -777,9 +779,13 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 pass
             if d.get("state") == "done" and d.get("rc") == 0 and not d.get("recorded"):
                 try:
-                    record_panel_check(VERSION, False)
-                    d["recorded"] = True
-                    atomic_write(UPGRADE_STATUS_JSON, json.dumps(d) + "\n", 0o600)
+                    with LOCK:
+                        fresh = load_upgrade_status()
+                        if fresh.get("state") == "done" and fresh.get("rc") == 0 and not fresh.get("recorded"):
+                            record_panel_check(VERSION, False)
+                            fresh["recorded"] = True
+                            atomic_write(UPGRADE_STATUS_JSON, json.dumps(fresh) + "\n", 0o600)
+                            d["recorded"] = True
                 except Exception:
                     pass
             return self.send(200, json.dumps(d, ensure_ascii=False), "application/json; charset=utf-8")
@@ -1053,9 +1059,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             remember_session(tok, sess)
             cookie = self._session_cookie(tok)
             return self.redirect("/", cookie)
-        recent.append(now)
         with _SESSION_LOCK:
-            self.fails[ip] = recent
+            self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW] + [now]
         self.send(401, self.login_page("用户名或密码错误。"))
 
     def do_discard_pending(self, s):
@@ -1072,18 +1077,14 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         return self.respond_mutation(s, "已丢弃待应用草稿", True)
 
     def do_settings(self, s, form):
+        updates = {}
+        node_name_new = ""
         if "node_name" in form:
             try:
-                name = validate_node_name(form.get("node_name"))
-                with LOCK:
-                    save_panel_settings({"node_name": name})
+                node_name_new = validate_node_name(form.get("node_name"))
+                updates["node_name"] = node_name_new
             except ValueError as e:
                 return self.respond_mutation(s, str(e), False)
-            if load_cluster()["links"]:
-                cluster_push_name_async()
-                return self.respond_mutation(s, f"本机名称已保存为「{name}」，正在通知其他集群成员", True)
-            return self.respond_mutation(s, f"本机名称已保存为「{name}」", True)
-        updates = {}
         channel_raw = (form.get("update_channel") or "").strip()
         for key in ("custom_server_enabled", "auto_update", "mcp_enabled"):
             if key not in form:
@@ -1121,11 +1122,18 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             if "update_channel" in updates:
                 apply_update_channel_env(updates["update_channel"])
                 # Keep other toggles if sent together.
-                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token") if k in updates}
+                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token", "node_name") if k in updates}
                 if other:
                     save_panel_settings(other)
             else:
                 save_panel_settings(updates)
+        has_links = bool(load_cluster()["links"]) if node_name_new else False
+        if node_name_new and has_links:
+            cluster_push_name_async()
+        if node_name_new and len(updates) == 1:
+            if has_links:
+                return self.respond_mutation(s, f"本机名称已保存为「{node_name_new}」，正在通知其他集群成员", True)
+            return self.respond_mutation(s, f"本机名称已保存为「{node_name_new}」", True)
         if "mcp_enabled" in updates and len(updates) in (1, 2) and set(updates) <= {"mcp_enabled", "mcp_token"}:
             return self.respond_mutation(s, "已开启 MCP 接口，请在下方复制地址与 Token。" if updates["mcp_enabled"] else "已关闭 MCP 接口。", True)
         if "update_channel" in updates and len(updates) == 1:
@@ -1155,7 +1163,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         new_pw = form.get("new_password", "")
         confirm_pw = form.get("confirm_password", "")
         with LOCK:
-            disk_cfg = dict(self.cfg)
+            with _SESSION_LOCK:
+                disk_cfg = dict(self.cfg)
             cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
             if cfg_file and os.path.isfile(cfg_file):
                 try:
@@ -1163,7 +1172,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                         loaded = json.load(f)
                     if isinstance(loaded, dict):
                         disk_cfg.update(loaded)
-                        self.cfg.update(loaded)
+                        with _SESSION_LOCK:
+                            self.cfg.update(loaded)
                 except Exception:
                     pass
             if not cur_pw or not verify_password(cur_pw, disk_cfg.get("password_hash", "")):
@@ -1173,7 +1183,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             if confirm_pw and new_pw != confirm_pw:
                 return self.respond_mutation(s, "两次输入的新密码不一致", False)
             new_hash = hash_password(new_pw)
-            self.cfg["password_hash"] = new_hash
+            with _SESSION_LOCK:
+                self.cfg["password_hash"] = new_hash
             disk_cfg["password_hash"] = new_hash
             if cfg_file:
                 atomic_write(cfg_file, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
@@ -1262,13 +1273,15 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         return self.respond_mutation(s, f"{zh}失败：{out[-300:]}（Mihomo 当前状态：{state}）", False)
 
     def _commit_sub_token(self, new_token):
-        self.cfg["sub_token"] = new_token
+        with _SESSION_LOCK:
+            self.cfg["sub_token"] = new_token
+            cfg_snapshot = dict(self.cfg)
         if self.cfg_path:
             try:
                 with open(self.cfg_path) as f:
                     disk_cfg = json.load(f)
             except Exception:
-                disk_cfg = dict(self.cfg)
+                disk_cfg = cfg_snapshot
             disk_cfg["sub_token"] = new_token
             atomic_write(self.cfg_path, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
 
@@ -1314,11 +1327,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 json.dumps({"ok": True, "running": True, "msg": tstate["msg"]}, ensure_ascii=False),
                 "application/json; charset=utf-8",
             )
-        with LOCK:
-            try:
-                _, _, _, msg = update_mihomo_core_direct()
-            except Exception as e:
-                return self.respond_mutation(s, f"更新内核失败：{e}", False)
+        try:
+            msg = run_sync_core_update()
+        except Exception as e:
+            return self.respond_mutation(s, f"更新内核失败：{e}", False)
         return self.respond_mutation(s, msg, True)
 
     def do_check_update(self, s):
@@ -1406,8 +1418,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     True,
                 )
             cur = load_inbounds()
-            target_name = raw_name or DEFAULT_NODE_NAMES.get(raw_kind, raw_kind)
-            if any(existing.get("name") == target_name for existing in cur):
+            if raw_name and (any(existing.get("name") == raw_name for existing in cur)
+                             or any(n.get("name") == raw_name for n in read_nodes())):
                 return self.respond_mutation(s, "节点名称重复，添加失败", False)
             try:
                 # 1.44: with custom server on, the locked options may be typed in (adv_*); blank = default
@@ -1837,7 +1849,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         q = parse_qs(urlparse(self.path).query)
         msg, ok = q.get("msg", [""])[0], q.get("ok", ["1"])[0] == "1"
         tab_q = q.get("tab", [""])[0]
-        if tab_q in ("inbounds", "outbounds", "readable", "advanced", "certs", "settings", "cluster", "about"):
+        if tab_q in ("inbounds", "nodes", "outbounds", "routing", "readable", "advanced", "certs", "settings", "cluster", "about"):
             initial_tab = tab_q
         env = read_env()
         st = mihomo_status()
@@ -1943,8 +1955,8 @@ def serve(cfg_path):
     threading.Thread(target=run_snell_migration, name="snell-v6-migration", daemon=True).start()
     threading.Thread(target=ensure_geodata, name="geodata", daemon=True).start()
     host = cfg.get("listen", "0.0.0.0")
-    if host == "0.0.0.0" and ipv6_only():
-        host = "::"   # IPv6-only server: listen on both stacks (Linux default bindv6only=0)
+    if host == "0.0.0.0" and ipv6_bind():
+        host = "::"   # IPv6-only host or IPv6 IP cert: listen on both stacks (Linux default bindv6only=0)
     addr = (host, int(cfg.get("port", 8443)))
     six = {"address_family": socket.AF_INET6} if ":" in host else {}
     if cfg.get("tls_cert"):
@@ -1967,7 +1979,8 @@ def main():
     sub.add_parser("hash-password")
     sub.add_parser("cluster-leave")
     sub.add_parser("assemble-config")
-    sub.add_parser("validate-config")
+    vp = sub.add_parser("validate-config")
+    vp.add_argument("--no-geodata", action="store_true")
     sp = sub.add_parser("serve")
     sp.add_argument("--config", required=True)
     a = ap.parse_args()
@@ -1988,7 +2001,7 @@ def main():
     elif a.cmd == "assemble-config":
         atomic_write(CONF, assemble_config(), 0o640)
     elif a.cmd == "validate-config":
-        rc, out = validate_config(CONF)
+        rc, out = validate_config(CONF, ensure_geo=not a.no_geodata)
         if rc != 0:
             sys.stderr.write((out or "") + ("\n" if out and not out.endswith("\n") else ""))
         sys.exit(rc)

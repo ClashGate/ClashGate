@@ -252,6 +252,8 @@ export function usePanel() {
     else if (confirmDialog.show) closeConfirmDialog()
     else if (routing.renameDialog.show) routing.closeRenameDialog()
     else if (settings.showPasswordModal.value) settings.closePasswordModal()
+    else if (settings.showMcpModal.value) settings.closeMcpModal()
+    else if (inbounds.showAddInboundModal.value) inbounds.closeAddInboundModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }
 
@@ -625,9 +627,12 @@ export function usePanel() {
     }
     if (newState.domain !== undefined) state.domain = newState.domain
     if (newState.cf_token !== undefined) {
-      if (newState.cf_token !== state.cf_token) cfTokenRevealed.value = false
+      const prevCf = state.cf_token
+      if (newState.cf_token !== prevCf) cfTokenRevealed.value = false
       state.cf_token = newState.cf_token
-      if (newState.cf_token) certs.certModeForm.cf_token = newState.cf_token
+      if (newState.cf_token && (!opts.silent || certs.certModeForm.cf_token === prevCf)) {
+        certs.certModeForm.cf_token = newState.cf_token
+      }
     }
     if (newState.cert_failure !== undefined) state.cert_failure = newState.cert_failure || null
     if (newState.cert_issuer !== undefined) state.cert_issuer = newState.cert_issuer
@@ -875,8 +880,8 @@ export function usePanel() {
       showToast(lockedMsg, false)
     }
     window.addEventListener('popstate', handlePopstate)
-    updates.resumeUpgradeIfRunning()
     if (pageMode.value === 'dashboard') {
+      updates.resumeUpgradeIfRunning()
       certs.resumeCertTaskIfRunning()
       resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') autoCheckCluster() })
     }

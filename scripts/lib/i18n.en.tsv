@@ -307,3 +307,4 @@ IP %s 不是本机公网地址（本机探测：%s）	IP %s is not this server's
 安装已停止：IP 证书只能为本机公网 IP 申请（本机：%s）	Installation stopped: IP certificates can only be issued for this server's public IP (this server: %s)
 证书不包含 IP %s（请检查证书与所填 IP 是否一致）：%s\n	Certificate does not cover IP %s (check that the certificate matches the IP): %s\n
 IP 证书（端口模式）	IP certificate (port mode)
+另一个更新任务正在运行，请稍后再试	Another update is already running; please try again later

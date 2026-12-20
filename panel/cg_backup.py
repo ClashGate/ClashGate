@@ -1,10 +1,12 @@
 """Export and restore ClashGate configuration archives (.tar.gz)."""
 import datetime
+import gzip
 import io
 import os
 import re
 import sys
 import tarfile
+import zlib
 
 BACKUP_MAX_GZ_BYTES = 10 * 1024 * 1024
 BACKUP_MAX_RAW_BYTES = 30 * 1024 * 1024
@@ -46,6 +48,58 @@ BACKUP_FIXED_FILES = (
 
 _BACKUP_ROUTING_RE = re.compile(r"^routing/[A-Za-z0-9._-]{1,120}\.ya?ml$")
 _BACKUP_CORE_REQUIRED = ("clashgate.env", "nodes.tsv", "custom_config.yaml")
+# Mode / state files that must be cleared when absent from a restored archive so old state cannot mix with new.
+_BACKUP_CLEAR_IF_ABSENT = frozenset((
+    "custom_config.yaml",
+    "custom_config.yaml.saved",
+    "default_env.tplbak",
+    "nodes.tsv.tplbak",
+    "inbounds.json.tplbak",
+    "proxies.json.tplbak",
+    "providers.json.tplbak",
+    "inbounds.json",
+    "proxies.json",
+    "providers.json",
+    "routing.json",
+    "client_routing.json",
+    "cluster.json",
+    "masque.json",
+    "controller.yaml",
+    "listeners.reality.yaml",
+    "listeners.extra.yaml",
+    "listeners.cluster.yaml",
+    "proxies.extra.yaml",
+    "proxies.cluster.yaml",
+    "providers.extra.yaml",
+    "routing.rule-providers.yaml",
+    "routing.proxy-groups.yaml",
+    "routing.rules.yaml",
+))
+
+
+class _BoundedDecompStream:
+    """Wrap a decompressed stream with a hard byte ceiling to block gzip-bomb DoS."""
+    def __init__(self, stream, limit: int):
+        self._stream = stream
+        self._limit = limit
+        self._seen = 0
+
+    def read(self, size: int = -1) -> bytes:
+        rem = self._limit - self._seen
+        if rem < 0:
+            raise ValueError("备份解压后超过 30MB 限制")
+        want = rem + 1 if size is None or size < 0 else min(size, rem + 1)
+        chunk = self._stream.read(want)
+        self._seen += len(chunk)
+        if self._seen > self._limit:
+            raise ValueError("备份解压后超过 30MB 限制")
+        return chunk
+
+
+class _RestoreFailed(Exception):
+    def __init__(self, msg: str, need_reload: bool = False):
+        super().__init__(msg)
+        self.need_reload = need_reload
 
 
 def bind():
@@ -131,15 +185,16 @@ def export_backup_tar() -> tuple:
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     filename = f"clashgate-backup-{ts}.tar.gz"
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for rel, full in _list_existing_backup_files():
-            with open(full, "rb") as f:
-                data = f.read()
-            info = tarfile.TarInfo(name=rel)
-            info.size = len(data)
-            info.mode = _mode_for_relpath(rel)
-            info.mtime = int(os.path.getmtime(full))
-            tf.addfile(info, io.BytesIO(data))
+    with LOCK:
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for rel, full in _list_existing_backup_files():
+                with open(full, "rb") as f:
+                    data = f.read()
+                info = tarfile.TarInfo(name=rel)
+                info.size = len(data)
+                info.mode = _mode_for_relpath(rel)
+                info.mtime = int(os.path.getmtime(full))
+                tf.addfile(info, io.BytesIO(data))
     return buf.getvalue(), filename
 
 
@@ -150,32 +205,40 @@ def _extract_allowed_members(raw_bytes: bytes) -> dict:
         raise ValueError("备份文件过大（超过 10MB 限制）")
     extracted = {}
     total_raw = 0
+    member_count = 0
+    # Cap total decompressed tar stream (raw payload + tar headers/padding) to prevent gzip-bomb OOM.
+    stream_limit = BACKUP_MAX_RAW_BYTES + BACKUP_MAX_MEMBERS * 4096 + 65536
     try:
-        with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:gz") as tf:
-            members = tf.getmembers()
-            if len(members) > BACKUP_MAX_MEMBERS:
-                raise ValueError("备份文件条目过多")
-            for m in members:
-                if m.isdir():
-                    continue
-                if not m.isfile():
-                    raise ValueError(f"备份包含不安全的文件类型：{m.name}")
-                rel = m.name
-                if rel.startswith("./"):
-                    rel = rel[2:]
-                if not _is_allowed_relpath(rel):
-                    raise ValueError(f"备份包含不允许的路径：{m.name}")
-                if m.size < 0 or total_raw + m.size > BACKUP_MAX_RAW_BYTES:
-                    raise ValueError("备份解压后超过 30MB 限制")
-                fobj = tf.extractfile(m)
-                if fobj is None:
-                    raise ValueError(f"无法读取备份条目：{m.name}")
-                data = fobj.read(BACKUP_MAX_RAW_BYTES - total_raw + 1)
-                total_raw += len(data)
-                if total_raw > BACKUP_MAX_RAW_BYTES:
-                    raise ValueError("备份解压后超过 30MB 限制")
-                extracted[rel] = data
-    except tarfile.TarError as e:
+        with gzip.GzipFile(fileobj=io.BytesIO(raw_bytes), mode="rb") as gzf:
+            bounded = _BoundedDecompStream(gzf, stream_limit)
+            with tarfile.open(fileobj=bounded, mode="r|") as tf:
+                while True:
+                    m = tf.next()
+                    if m is None:
+                        break
+                    member_count += 1
+                    if member_count > BACKUP_MAX_MEMBERS:
+                        raise ValueError("备份文件条目过多")
+                    if m.isdir():
+                        continue
+                    if not m.isfile():
+                        raise ValueError(f"备份包含不安全的文件类型：{m.name}")
+                    rel = m.name
+                    if rel.startswith("./"):
+                        rel = rel[2:]
+                    if not _is_allowed_relpath(rel):
+                        raise ValueError(f"备份包含不允许的路径：{m.name}")
+                    if m.size < 0 or total_raw + m.size > BACKUP_MAX_RAW_BYTES:
+                        raise ValueError("备份解压后超过 30MB 限制")
+                    fobj = tf.extractfile(m)
+                    if fobj is None:
+                        raise ValueError(f"无法读取备份条目：{m.name}")
+                    data = fobj.read(BACKUP_MAX_RAW_BYTES - total_raw + 1)
+                    total_raw += len(data)
+                    if total_raw > BACKUP_MAX_RAW_BYTES:
+                        raise ValueError("备份解压后超过 30MB 限制")
+                    extracted[rel] = data
+    except (tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError, OSError) as e:
         raise ValueError(f"备份文件格式无效：{e}") from None
     if not any(k in extracted for k in _BACKUP_CORE_REQUIRED):
         raise ValueError("备份缺少核心配置文件（clashgate.env / nodes.tsv / custom_config.yaml）")
@@ -209,52 +272,65 @@ def _restore_backup_bytes(snap: dict):
 def restore_backup_tar(raw_bytes: bytes) -> dict:
     """Validate and atomically restore a .tar.gz backup, rolling back if validation or reload fails."""
     extracted = _extract_allowed_members(raw_bytes)
-    existing_rels = {rel for rel, _ in _list_existing_backup_files()}
-    target_rels = existing_rels | set(extracted.keys())
     with LOCK:
+        existing_rels = {rel for rel, _ in _list_existing_backup_files()}
+        target_rels = existing_rels | set(extracted.keys())
         snap = _snapshot_backup_bytes(target_rels)
-        # Clear stale routing YAMLs not present in the backup when the backup carries routing files.
-        has_routing_backup = any(r.startswith("routing/") for r in extracted)
         try:
-            if has_routing_backup:
-                for rel in sorted(existing_rels):
-                    if rel.startswith("routing/") and rel not in extracted:
-                        full = os.path.join(CS_ROOT, *rel.split("/"))
-                        try:
-                            os.unlink(full)
-                        except FileNotFoundError:
-                            pass
+            old_specs = collect_ufw_specs(read_nodes(), load_inbounds()) | cluster_ufw_specs()
+        except Exception:
+            old_specs = set()
+        has_routing_backup = any(r.startswith("routing/") for r in extracted) or "routing.json" in extracted
+        try:
+            # Remove stale state/mode files absent from the backup so custom/cluster/routing state cannot leak.
+            for rel in sorted(existing_rels):
+                if rel in extracted:
+                    continue
+                drop_routing = has_routing_backup and rel.startswith("routing/")
+                drop_nodes = rel == "nodes.tsv" and "custom_config.yaml" in extracted
+                if rel in _BACKUP_CLEAR_IF_ABSENT or drop_routing or drop_nodes:
+                    full = os.path.join(CS_ROOT, *rel.split("/"))
+                    try:
+                        os.unlink(full)
+                    except FileNotFoundError:
+                        pass
             for rel, data in extracted.items():
                 full = os.path.join(CS_ROOT, *rel.split("/"))
                 _write_bytes_atomic(full, data, _mode_for_relpath(rel))
+            if not is_custom_config_mode():
+                get_routing().ensure_seeded()
+                get_routing().regenerate_frags()
             atomic_write(CONF, assemble_config(), 0o640)
             rc, err = validate_config(CONF)
             if rc != 0:
-                _restore_backup_bytes(snap)
-                try:
-                    atomic_write(CONF, assemble_config(), 0o640)
-                except Exception:
-                    pass
-                raise ValueError(f"恢复后的配置未通过校验：{err}")
+                raise _RestoreFailed(f"恢复后的配置未通过校验：{err}")
             clear_pending_reload()
             sync_client_files()
             rc, err = reload_core(restart=True)
             if rc != 0:
-                _restore_backup_bytes(snap)
+                raise _RestoreFailed(f"配置已回滚，重启核心失败：{err}", need_reload=True)
+            try:
+                new_specs = collect_ufw_specs(read_nodes(), load_inbounds()) | cluster_ufw_specs()
+                sync_ufw(old_specs, new_specs)
+            except Exception as e:
+                sys.stderr.write(f"backup restore ufw warning: {e}\n")
+            _panel = sys.modules.get("panel") or sys.modules.get("__main__")
+            if _panel is not None:
+                _panel._PENDING_UFW_BASELINE = None
+            _RECENT_ADD_REQS.clear()
+            _reset_status_cache()
+            _reset_cluster_cache()
+        except Exception as e:
+            _restore_backup_bytes(snap)
+            _reset_cluster_cache()
+            _reset_status_cache()
+            if isinstance(e, _RestoreFailed) and e.need_reload:
                 try:
-                    atomic_write(CONF, assemble_config(), 0o640)
                     sync_client_files()
                     reload_core(restart=True)
                 except Exception:
                     pass
-                raise ValueError(f"配置已回滚，重启核心失败：{err}")
-        except ValueError:
-            raise
-        except Exception as e:
-            _restore_backup_bytes(snap)
-            try:
-                atomic_write(CONF, assemble_config(), 0o640)
-            except Exception:
-                pass
+            if isinstance(e, _RestoreFailed):
+                raise ValueError(str(e)) from None
             raise ValueError(f"恢复备份失败，已回滚：{e}") from None
     return {"restored": len(extracted), "panel_json_restored": "panel.json" in extracted}

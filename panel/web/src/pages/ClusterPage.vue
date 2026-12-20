@@ -189,7 +189,7 @@ const memberCounts = computed(() => {
                           {{ t('还没和「{names}」互联，点「重试」再试一次', { names: m.missing.join(listSep) }) }}
                         </p>
                       </div>
-                      <div class="flex items-center gap-2 shrink-0">
+                      <div class="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                         <button
                           v-if="m.ok === false || (m.missing && m.missing.length)"
                           type="button"
@@ -220,7 +220,7 @@ const memberCounts = computed(() => {
                         <div class="text-xs text-slate-500 font-mono cg-wrap text-start" dir="ltr">{{ p.url }}</div>
                         <p v-if="p.error" class="text-xs text-amber-700 cg-wrap">{{ p.error }}</p>
                       </div>
-                      <div class="flex items-center gap-2 shrink-0">
+                      <div class="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                       <button
                         type="button"
                         :disabled="!!busyKey || !!clusterBusy"

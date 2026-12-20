@@ -45,7 +45,7 @@ command -v curl >/dev/null || die "$(L "缺少 curl，请先安装（如 apt-get
 command -v tar >/dev/null || die "$(L "缺少 tar，请先安装（如 apt-get install -y tar 或 dnf/yum install -y tar）" "tar is missing; install it first (e.g. apt-get install -y tar or dnf/yum install -y tar)" "tar не найден; сначала установите его (например, apt-get install -y tar или dnf/yum install -y tar)")"
 tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
 printf "$(L '正在从 GitHub (%s) 下载安装文件……' 'Downloading install files from GitHub (%s)...' 'Загрузка установочных файлов с GitHub (%s)...')"$'\n' "$REPO_SLUG"
-curl -fsSL --retry 3 "$REPO_TARBALL" | tar -xz -C "$tmp" --strip-components=1 \
+curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 "$REPO_TARBALL" | tar -xz -C "$tmp" --strip-components=1 \
   || { rm -rf "$tmp"; die "$(L "下载失败：$REPO_TARBALL（请确认服务器可以访问 GitHub）" "Download failed: $REPO_TARBALL (make sure the server can reach GitHub)" "Ошибка загрузки: $REPO_TARBALL (убедитесь, что сервер может подключиться к GitHub)")"; }
 [[ -f $tmp/scripts/cmd/clashgate.sh ]] || { rm -rf "$tmp"; die "$(L 下载的文件不完整 'The downloaded files are incomplete' 'Загруженные файлы неполные')"; }
 CS_BOOTSTRAP_TMP=$tmp CS_DEFAULT_ACTION=install exec bash "$tmp/scripts/cmd/clashgate.sh" "$@"

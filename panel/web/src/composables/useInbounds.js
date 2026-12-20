@@ -4,7 +4,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { t } from '../i18n.js'
 
 export function useInbounds(p) {
-  const { busyKey, guardBusy, openConfirmDialog, postAction, state } = p
+  const { activeTab, busyKey, guardBusy, openConfirmDialog, postAction, state } = p
 
   // 1.44, custom server: the options the safe defaults lock, as optional fields of the add-node form.
   // Blank = the default (random secret, default cipher ...), so nothing changes for users who skip
@@ -149,6 +149,9 @@ export function useInbounds(p) {
     if (busyKey.value === 'add-inbound') return
     showAddInboundModal.value = false
   }
+  watch(activeTab, () => {
+    showAddInboundModal.value = false
+  })
 
   let pendingAddReqId = ''
   watch(

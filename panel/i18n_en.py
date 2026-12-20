@@ -421,6 +421,7 @@ TABLE = [
     ("80 端口被占用。IP 证书需要临时使用 80 端口，请释放该端口后再试。", "Port 80 is in use. IP certificates need port 80 briefly. Free it and try again."),
     ("IP 证书需要 socat，请先在服务器上安装 socat。", "IP certificates need socat. Install socat on the server first."),
     ("请确认公网 IP 为本机地址、云防火墙已放行 TCP 80（IP 证书不支持 Cloudflare DNS），稍后再试。", "Make sure the public IP belongs to this server and the cloud firewall allows TCP 80 (IP certificates do not support Cloudflare DNS), then try again later."),
+    ("Mihomo 内核更新正在进行中，请稍候", "Mihomo core update is already in progress, please wait"),
 ]
 
 _COMPILED = []

@@ -1,12 +1,12 @@
 // Panel state and actions for the cluster page and this server's name.
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { t, lang } from '../i18n.js'
 import { getJson, postForm } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
-  const { applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, state } = p
+  const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, state } = p
 
   // Cluster operations run on the server in the background. Only the first 添加到集群 shows a
   // blocking overlay with the current step (it waits for both cores); 检查 / 重试 / 移除 / 退出 run
@@ -256,6 +256,58 @@ export function useCluster(p) {
     })
   }
 
+  // Read-only overview of inbound nodes on connected cluster members (cached across tab switches).
+  const clusterNodes = ref([])
+  const clusterNodesLoading = ref(false)
+  const clusterNodesError = ref('')
+  let clusterNodesSeq = 0
+  const clusterMemberCount = computed(() => (
+    state.cluster && Array.isArray(state.cluster.members) ? state.cluster.members.length : 0
+  ))
+  const clusterMemberSig = computed(() => (
+    state.cluster && Array.isArray(state.cluster.members)
+      ? state.cluster.members.map((m) => `${m.id || ''}:${m.name || ''}:${m.ok !== false ? '1' : '0'}:${m.version || ''}`).join('|')
+      : ''
+  ))
+
+  async function loadClusterNodes() {
+    const seq = ++clusterNodesSeq
+    if (!clusterMemberCount.value) {
+      clusterNodes.value = []
+      clusterNodesError.value = ''
+      clusterNodesLoading.value = false
+      return
+    }
+    clusterNodesLoading.value = true
+    clusterNodesError.value = ''
+    try {
+      const { data, error, unauthorized } = await getJson('/api/cluster/nodes')
+      if (unauthorized || seq !== clusterNodesSeq) return
+      if (data && data.ok && Array.isArray(data.members)) {
+        clusterNodes.value = data.members
+      } else {
+        clusterNodesError.value = (data && data.msg) || (error && error.msg) || t('加载集群节点失败')
+      }
+    } catch {
+      if (seq === clusterNodesSeq) clusterNodesError.value = t('加载集群节点失败')
+    } finally {
+      if (seq === clusterNodesSeq) clusterNodesLoading.value = false
+    }
+  }
+
+  watch(clusterMemberSig, (sig, prev) => {
+    if (!sig) {
+      clusterNodesSeq += 1
+      clusterNodes.value = []
+      clusterNodesError.value = ''
+      clusterNodesLoading.value = false
+      return
+    }
+    if (sig !== prev && activeTab.value === 'nodes') {
+      loadClusterNodes()
+    }
+  })
+
   return {
     nodeNameInput,
     nodeNameSaved,
@@ -280,5 +332,10 @@ export function useCluster(p) {
     dismissPending,
     retryClusterMember,
     autoCheckCluster,
+    clusterNodes,
+    clusterNodesLoading,
+    clusterNodesError,
+    clusterMemberCount,
+    loadClusterNodes,
   }
 }

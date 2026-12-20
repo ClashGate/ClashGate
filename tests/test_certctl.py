@@ -16,7 +16,7 @@ mkdir -p "$cs/scripts/lib" "$cs/acme.sh" "$work/bin"
 cp "$repo/scripts/lib/"{acme.sh,i18n.sh,i18n.en.tsv,i18n.ru.tsv} "$cs/scripts/lib/"
 for f in "$cs/scripts/lib/"*; do sed -i 's/\r$//' "$f"; done
 sed "s|^LOCK_FILE=.*|LOCK_FILE=$work/cert.lock|" "$repo/scripts/certctl.sh" > "$cs/scripts/certctl.sh"
-printf 'DOMAIN="%s"\nTLS="production"\nCERT_MODE="%s"\nCF_TOKEN="test-token-private"\nCS_DNS_HOOK="dns_test"\n' "${TEST_DOMAIN:-example.test}" "$TEST_MODE" > "$cs/clashgate.env"
+printf 'DOMAIN="%s"\nSERVER_IP="%s"\nTLS="production"\nCERT_MODE="%s"\nCF_TOKEN="test-token-private"\nCS_DNS_HOOK="dns_test"\n' "${TEST_DOMAIN:-example.test}" "${TEST_SERVER_IP:-}" "$TEST_MODE" > "$cs/clashgate.env"
 export CLASHGATE_LANG=en ACME_ARGS=$work/acme.args
 cat > "$cs/acme.sh/acme.sh" <<'SH'
 #!/usr/bin/env bash
@@ -55,10 +55,10 @@ fi
 
 
 class CertctlTest(unittest.TestCase):
-    def run_ctl(self, mode="port", action="issue", domain="example.test"):
+    def run_ctl(self, mode="port", action="issue", domain="example.test", server_ip=""):
         result = subprocess.run(
             ["bash", "-s"], input=HARNESS, cwd=REPO,
-            env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action, TEST_DOMAIN=domain),
+            env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action, TEST_DOMAIN=domain, TEST_SERVER_IP=server_ip),
             capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -114,6 +114,13 @@ class CertctlTest(unittest.TestCase):
         out_dns = self.run_ctl(mode="dns", action="issue", domain="203.0.113.10")
         self.assertIn("RESULT=1", out_dns)
         self.assertIn("DNS API", out_dns)
+
+    def test_ipv6_only_domain_uses_listen_v6(self):
+        out = self.run_ctl(mode="port", action="issue", domain="v6.example.test", server_ip="2001:db8::10")
+        args = out.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+        self.assertIn("--standalone", args)
+        self.assertIn("--listen-v6", args)
+        self.assertNotIn("--certificate-profile", args)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,24 @@
 // Panel state and actions for the settings page (password, custom server, auto update, channel).
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { ref, reactive } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import { t } from '../i18n.js'
 
 export function useSettings(p) {
   const { activeTab, busyKey, openConfirmDialog, postAction, selectTab, showToast, state } = p
+
+  const showMcpModal = ref(false)
+  function openMcpModal() {
+    if (state.mcp_enabled && state.mcp_token) showMcpModal.value = true
+  }
+  function closeMcpModal() {
+    showMcpModal.value = false
+  }
+  watch(() => Boolean(state.mcp_enabled && state.mcp_token), (ok) => {
+    if (!ok) showMcpModal.value = false
+  })
+  watch(activeTab, () => {
+    showMcpModal.value = false
+  })
 
   // Change Password Modal state
   const showPasswordModal = ref(false)
@@ -146,7 +160,7 @@ export function useSettings(p) {
     try {
       const resp = await fetch('/api/backup', { credentials: 'same-origin' })
       if (resp.status === 401) {
-        showToast(t('登录会话已过期，请刷新页面重新登录'), false)
+        window.location.href = '/login'
         return
       }
       if (!resp.ok) {
@@ -264,6 +278,9 @@ export function useSettings(p) {
 
   return {
     showPasswordModal,
+    showMcpModal,
+    openMcpModal,
+    closeMcpModal,
     passwordForm,
     restoreInputEl,
     openPasswordModal,

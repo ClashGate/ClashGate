@@ -20,8 +20,8 @@ preflight_cert() {
   fi
   [[ -n ${PANEL_PORT:-} ]] || PANEL_PORT=$(rand_port)
   [[ -n ${CONTROLLER_PORT:-} ]] || CONTROLLER_PORT=$(rand_port)
-  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((PANEL_PORT >= 1 && PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
-  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((CONTROLLER_PORT >= 1 && CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
+  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((10#$PANEL_PORT >= 1 && 10#$PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
+  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((10#$CONTROLLER_PORT >= 1 && 10#$CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
   [[ $PANEL_PORT != "$CONTROLLER_PORT" ]] || die "管理面板端口不能与 Mihomo 控制端口（$CONTROLLER_PORT）相同"
   local busy
   busy=$(ss -Hltnp "sport = :$PANEL_PORT or sport = :$CONTROLLER_PORT" 2>/dev/null || true)
@@ -124,7 +124,7 @@ check_manual_cert_files() {
   chown root:mihomo "$crt" "$key" 2>/dev/null || true
   chmod 640 "$crt" "$key"
   if id mihomo >/dev/null 2>&1; then
-    su -s /bin/sh mihomo -c "test -r $key" || { printf 'mihomo 用户无法读取证书私钥：%s\n' "$key" >&2; return 1; }
+    su -s /bin/sh mihomo -c 'test -r "$1"' _ "$key" || { printf 'mihomo 用户无法读取证书私钥：%s\n' "$key" >&2; return 1; }
   fi
   return 0
 }
@@ -146,8 +146,8 @@ cert_pair_ok() { # cert_pair_ok <证书> <私钥> <域名>：未过期、包含�
       return 1
     fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
-  b=$(openssl pkey -in "$key" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  b=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
   if [[ -z $a || $a != "$b" ]]; then
     printf '证书与私钥不匹配：%s 与 %s\n' "$crt" "$key" >&2
     return 1
@@ -201,16 +201,16 @@ issue_cert() {
   systemctl daemon-reload
   local out rc=0
   out=$("$LIB_DIR/scripts/certctl.sh" issue 2>&1) || rc=$?
-  ( umask 077; printf '%s\n' "$out" > "$CS_ETC/cert-install.log" )
+  ( umask 077; builtin printf '%s\n' "$out" > "$CS_ETC/cert-install.log" )
   if ((rc != 0)); then
     # Keep the actual diagnostic even when it does not contain "error" (e.g. key-length rejection).
-    printf '%s\n' "$out" | tail -n 12 >&2
+    builtin printf '%s\n' "$out" | tail -n 12 >&2
     # 1.48: no temporary self-signed certificate: stop. Nodes are not generated yet (do_install issues the
     # certificate first), so running the install command again after the fix is a clean install.
     die "证书申请失败，安装已停止。请根据上方错误修复后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
   fi
   info "证书已就绪：$CONF_DIR/certs/（$(cert_issuer)，到期 $(cert_enddate)；Mihomo 与面板共用）"
-  su -s /bin/sh mihomo -c "test -r $CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
+  su -s /bin/sh mihomo -c 'test -r "$1"' _ "$CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
   systemctl enable --now clashgate-cert.timer >/dev/null 2>&1
 }
 

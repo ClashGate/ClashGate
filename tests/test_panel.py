@@ -3621,7 +3621,7 @@ class GeoDataTest(unittest.TestCase):
         self.assertTrue(len(cr0["proxy_groups"]) > 0)
 
         from unittest import mock
-        with mock.patch.dict(P.cg_mcp.__dict__, {"sync_client_files": lambda: None}):
+        with mock.patch.dict(P.cg_mcp.__dict__, {"sync_client_files": lambda *a, **kw: None}):
             c, d, _ = make_req(json.dumps({
                 "jsonrpc": "2.0", "id": 8, "method": "tools/call",
                 "params": {"name": "set_client_rules", "arguments": {
@@ -3648,16 +3648,16 @@ class GeoDataTest(unittest.TestCase):
                       "switch_cert_mode", "update_cf_token", "update_core", "upgrade_panel"):
             self.assertIn(extra, tool_names)
 
-        # 5. Peer cluster inbounds endpoint returns safe metadata without secrets
+        # 5. Peer cluster inbounds endpoint uses lightweight _local_inbounds_summary (no secrets, no build_client_state)
         h_ci = object.__new__(P.Panel)
         h_ci._cluster_link_auth = lambda form: ({"instance": "a" * 32, "name": "peer"}, None)
-        h_ci.build_client_state = lambda s: {"inbounds": [{
+        h_ci.build_client_state = mock.Mock(side_effect=AssertionError("must not call heavy build_client_state"))
+        h_ci._local_inbounds_summary = lambda: [{
             "key": "node:n1", "name": "n1", "kind": "vless-reality", "kind_label": "VLESS Reality",
             "port": 28443, "listening": True, "pending_reload": False, "pending_delete": False,
-            "single_config": "SECRET_CFG", "readable_config": "SECRET_YAML",
             "traffic_up_bytes": 10, "traffic_down_bytes": 20, "traffic_total_bytes": 30,
             "traffic_display": "30 B", "traffic_detail": "↑ 10 B · ↓ 20 B",
-        }]}
+        }]
         sent = []
         h_ci._cjson = lambda code, obj: sent.append((code, obj))
         h_ci.do_cluster_inbounds({})
@@ -3669,41 +3669,149 @@ class GeoDataTest(unittest.TestCase):
         self.assertEqual(node0["traffic_display"], "30 B")
 
         nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        cluster_js = read(os.path.join(REPO, "panel/web/src/composables/useCluster.js"))
         self.assertIn('id="cluster-nodes-section"', nodes_vue)
-        self.assertIn("/api/cluster/nodes", nodes_vue)
         self.assertIn("old_version", nodes_vue)
+        self.assertIn("/api/cluster/nodes", cluster_js)
 
-        # 6. Cluster members below v1.60 (or returning legacy 401 session expired) report old_version
+        # 6. Stale cached version (< 1.60) MUST still probe peer: upgraded peer recovers and updates cluster.json;
+        # truly old peer (HTTP 401/404 without code) reports old_version.
         h_cn = object.__new__(P.Panel)
         links = [
-            {"instance": "a" * 32, "id": "1", "name": "old", "url": "https://a.example", "version": "1.54"},
-            {"instance": "b" * 32, "id": "2", "name": "unver", "url": "https://b.example", "version": ""},
+            {"instance": "a" * 32, "id": "1", "name": "upgraded", "url": "https://a.example", "version": "1.54"},
+            {"instance": "b" * 32, "id": "2", "name": "legacy", "url": "https://b.example", "version": "1.54"},
+            {"instance": "c" * 32, "id": "3", "name": "unver", "url": "https://c.example", "version": ""},
         ]
+        updated = []
+
+        def fake_call(link, path, extra=None, timeout=8):
+            if link["id"] == "1":
+                return {"ok": True, "name": "upgraded", "version": "1.60", "nodes": [{"key": "node:n1", "name": "n1"}]}
+            if link["id"] == "2":
+                raise P.ClusterRemoteError("err", "", "登录会话已过期，请刷新页面重新登录", status=401)
+            raise P.ClusterRemoteError("err (HTTP 404)", "", "", status=404)
+
         with mock.patch.dict(P.cg_http_cluster.__dict__, {
             "load_cluster": lambda: {"links": links},
-            "cluster_call": mock.Mock(side_effect=P.ClusterRemoteError("err", "", "登录会话已过期，请刷新页面重新登录")),
+            "cluster_call": fake_call,
+            "_update_link": lambda inst, **kw: updated.append((inst, kw)),
         }):
             out_m = h_cn.fetch_cluster_member_nodes()
-        self.assertEqual([m["reason"] for m in out_m], ["old_version", "old_version"])
-        self.assertIn("v1.60", out_m[0]["error"])
-        self.assertNotIn("登录会话已过期", out_m[1]["error"])
+        self.assertTrue(out_m[0]["ok"])
+        self.assertEqual(out_m[0]["version"], "1.60")
+        self.assertEqual(len(out_m[0]["nodes"]), 1)
+        self.assertTrue(any(inst == "a" * 32 and kw.get("version") == "1.60" for inst, kw in updated))
+        self.assertEqual([m["reason"] for m in out_m[1:]], ["old_version", "old_version"])
+        self.assertIn("v1.60", out_m[1]["error"])
+        self.assertNotIn("登录会话已过期", out_m[2]["error"])
 
-        # 7. Cluster member upgrade rejects < 1.60 and calls /api/cluster/upgrade on >= 1.60
+        # 7. Cluster member upgrade probes peer even when cached version < 1.60; maps legacy 401/404 to old_version
         muts = []
         h_cn.respond_mutation = lambda s, msg, ok, detail="": muts.append((ok, msg))
+
+        def fake_up(link, path, extra=None, timeout=20):
+            if link["id"] == "old1":
+                raise P.ClusterRemoteError("err", "", "登录会话已过期", status=401)
+            return {"ok": True, "msg": "已开始升级"}
+
         with mock.patch.dict(P.cg_http_cluster.__dict__, {
             "load_cluster": lambda: {"links": [
                 {"instance": "a" * 32, "id": "old1", "name": "old-node", "url": "https://a.example", "version": "1.54"},
-                {"instance": "b" * 32, "id": "new1", "name": "new-node", "url": "https://b.example", "version": "1.60"},
+                {"instance": "b" * 32, "id": "new1", "name": "new-node", "url": "https://b.example", "version": "1.54"},
             ]},
-            "cluster_call": mock.Mock(return_value={"ok": True, "msg": "已开始升级"}),
-        }) as _:
+            "cluster_call": fake_up,
+        }):
             h_cn.do_cluster_upgrade_member({}, {"id": "old1"})
             h_cn.do_cluster_upgrade_member({}, {"id": "new1"})
         self.assertFalse(muts[0][0])
         self.assertIn("v1.60", muts[0][1])
         self.assertTrue(muts[1][0])
         self.assertIn("已开始升级", muts[1][1])
+
+    def test_code_review_regressions(self):
+        """Regression tests for backup rollback/gzip-bomb, settings node_name combo, blank-name add, client rules YAML, dual-stack IPv6 bind."""
+        import gzip
+        import io
+        import tarfile
+        from unittest import mock
+
+        # 1. Dual-stack IPv6 IP cert: ipv6_bind True, ipv6_only False
+        self.assertFalse(P.ipv6_only({"SERVER_IP": "1.2.3.4", "DOMAIN": "2001:db8::1"}))
+        self.assertTrue(P.ipv6_bind({"SERVER_IP": "1.2.3.4", "DOMAIN": "2001:db8::1"}))
+        self.assertTrue(P.ipv6_only({"SERVER_IP": "2001:db8::1", "DOMAIN": "example.com"}))
+        self.assertTrue(P.ipv6_bind({"SERVER_IP": "2001:db8::1", "DOMAIN": "example.com"}))
+
+        # 2. Client routing rules: quotes YAML-unsafe characters and handles `rules: []` without duplicate key
+        try:
+            P.save_client_routing(
+                extra_rules=["DOMAIN-SUFFIX,foo: bar,DIRECT", "DOMAIN-SUFFIX,ok.example,DIRECT"],
+                custom_yaml="proxies:\n@@PROXIES@@\nrules: []\n",
+            )
+            sub = P.render_subscription(P.read_env(), live=False)
+            self.assertEqual(sub.count("rules:"), 1)
+            self.assertIn('  - "DOMAIN-SUFFIX,foo: bar,DIRECT"\n', sub)
+            self.assertIn("  - DOMAIN-SUFFIX,ok.example,DIRECT\n", sub)
+        finally:
+            if os.path.exists(P.CLIENT_ROUTING_JSON):
+                os.remove(P.CLIENT_ROUTING_JSON)
+
+        # 3. Backup restore rejects oversized decompressed payload (gzip-bomb bound) and rolls back on ValueError
+        bomb_buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=bomb_buf, mode="wb") as gz:
+            gz.write(b"\x00" * (P.BACKUP_MAX_RAW_BYTES + 2 * 1024 * 1024))
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(bomb_buf.getvalue())
+
+        # Rollback on ValueError raised during assemble_config()
+        good_tar = io.BytesIO()
+        with tarfile.open(fileobj=good_tar, mode="w:gz") as tf:
+            env_b = b'MODE="auto-cert"\nSERVER_IP="1.2.3.4"\nDOMAIN="bak.example"\n'
+            ti = tarfile.TarInfo("clashgate.env")
+            ti.size = len(env_b)
+            tf.addfile(ti, io.BytesIO(env_b))
+        orig_env = read(P.ENV_FILE) if os.path.exists(P.ENV_FILE) else ""
+        with mock.patch.dict(P.cg_backup.__dict__, {"assemble_config": mock.Mock(side_effect=ValueError("boom"))}):
+            with self.assertRaises(ValueError):
+                P.restore_backup_tar(good_tar.getvalue())
+        self.assertEqual(read(P.ENV_FILE) if os.path.exists(P.ENV_FILE) else "", orig_env)
+
+        # 4. do_settings applies node_name together with other fields (no early return)
+        h = object.__new__(P.Panel)
+        res = []
+        h.respond_mutation = lambda s, msg, ok=True, detail="": res.append((ok, msg))
+        saved_raw = read(P.PANEL_SETTINGS) if os.path.exists(P.PANEL_SETTINGS) else None
+        try:
+            with mock.patch.dict(P.cg_http.__dict__, {"load_cluster": lambda: {"links": []}}):
+                h.do_settings({}, {"node_name": "combo-node", "auto_update": "1"})
+            self.assertTrue(res and res[-1][0])
+            st_after = P.load_panel_settings()
+            self.assertEqual(st_after["node_name"], "combo-node")
+            self.assertTrue(st_after["auto_update"])
+        finally:
+            if saved_raw is None:
+                if os.path.exists(P.PANEL_SETTINGS):
+                    os.remove(P.PANEL_SETTINGS)
+            else:
+                P.atomic_write(P.PANEL_SETTINGS, saved_raw, 0o600)
+
+        # 5. do_add allows blank name on second inbound (auto-numbering via build_inbound)
+        h_add = object.__new__(P.Panel)
+        add_res = []
+        h_add.respond_mutation = lambda s, msg, ok=True, detail="": add_res.append((ok, msg))
+        env = P.read_env()
+        old_inbs = P.load_inbounds()
+        try:
+            inb1 = P.build_inbound("shadowsocks", {"name": "Shadowsocks", "port": "31551"}, env)
+            P.atomic_write(P.INBOUNDS, json.dumps([inb1]), 0o600)
+            with mock.patch.dict(P.cg_http.__dict__, {
+                "save_inbounds": lambda items: None,
+                "record_pending_reload": lambda **kw: None,
+            }):
+                h_add.do_add({}, {"kind": "shadowsocks", "name": "", "port": "31552"})
+            self.assertTrue(add_res and add_res[-1][0], add_res)
+            self.assertIn("Shadowsocks-31552", add_res[-1][1])
+        finally:
+            P.atomic_write(P.INBOUNDS, json.dumps(old_inbs), 0o600)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ html[data-theme="christmas"] {
   --color-emerald-950: #072615;
   --cgx-green: #1a7f47;
   --cgx-green-hover: #136338;
+  --cgx-green-soft: #eef8f1;
   --cgx-green-rgb: 26, 127, 71;
   --cgx-red: #d9393a;
   --cgx-gold: #f2b12e;
@@ -264,7 +265,7 @@ html[data-theme="christmas"] .cg-top::after {
 @media (prefers-reduced-motion: reduce) {
   .cg-xmas-snow { display: none; }
 }
-html[data-theme="christmas"] .cg-spinner:not(.is-light) { color: var(--cgx-green); }
+html[data-theme="christmas"] .cg-spinner:not(.is-light):not(.is-inherit) { color: var(--cgx-green); }
 html[data-theme="christmas"] .cg-progress::after { background: linear-gradient(90deg, transparent, var(--cgx-green) 45%, transparent); }
 html[data-theme="christmas"] .cg-about-hero {
   background: radial-gradient(520px 260px at 88% -20%, rgba(26, 127, 71, 0.08), transparent 65%), #fff;

@@ -97,7 +97,7 @@ core_download() {
   tmp=$(mktemp)
   while read -r name; do
     if [[ -n $CORE_REL ]]; then
-      url=$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .browser_download_url' <<<"$CORE_REL" 2>/dev/null)
+      url=$(jq -r --arg n "$name" '(.assets // [])[] | select(.name==$n) | .browser_download_url' <<<"$CORE_REL" 2>/dev/null) || url=""
       [[ -n "$url" ]] || continue
     else
       url="https://github.com/MetaCubeX/mihomo/releases/download/${CORE_TAG}/${name}"
@@ -188,6 +188,12 @@ detect_ip() { # 优先公网 IPv4；没有 IPv4 出口（纯 IPv6 服务器）�
   if has_tty; then
     while [[ ! $SERVER_IP =~ $IPV4_RE && ! $SERVER_IP =~ $IPV6_RE ]]; do
       SERVER_IP=$(ask '无法自动探测公网 IP，请手动输入本机公网 IP（IPv4 或 IPv6）：' '')
+      SERVER_IP=${SERVER_IP#"${SERVER_IP%%[![:space:]]*}"}
+      SERVER_IP=${SERVER_IP%"${SERVER_IP##*[![:space:]]}"}
+      if [[ $SERVER_IP == \[*\] ]]; then
+        local _inner=${SERVER_IP#[}; _inner=${_inner%]}
+        [[ $_inner == *:* ]] && SERVER_IP=$_inner
+      fi
     done
     return
   fi
@@ -198,7 +204,7 @@ rand_port() {
   local p
   while :; do
     p=$((RANDOM % 20000 + 20000))
-    grep -q "	$p	" "$STATE" 2>/dev/null && continue
+    grep -q "	$p	" "$STATE" "$STATE.new" 2>/dev/null && continue
     [[ $p == "${PANEL_PORT:-}" || $p == "${CONTROLLER_PORT:-}" ]] && continue
     ss -ltun 2>/dev/null | grep -q ":$p " && continue
     echo "$p"; return
@@ -262,12 +268,13 @@ ensure_geodata() {
 }
 
 validate_conf() {
-  local py=""
+  local py="" rc=0
   if [[ -f $LIB_DIR/panel/panel.py ]] && py=$(py_bin 2>/dev/null); then
-    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" MIHOMO_BIN="$BIN" "$py" "$LIB_DIR/panel/panel.py" validate-config >/dev/null
-    return $?
+    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" MIHOMO_BIN="$BIN" "$py" "$LIB_DIR/panel/panel.py" validate-config --no-geodata >/dev/null 2>&1 || rc=$?
+    if ((rc != 2 && rc != 127)); then return "$rc"; fi
+    rc=0
   fi
-  local d rc=0 f
+  local d f
   d=$(mktemp -d)
   mkdir -p "$d/ui"   # 避免 mihomo -t 校验时临时下载 external-ui
   [[ -d $CONF_DIR/certs ]] && ln -s "$CONF_DIR/certs" "$d/certs"
@@ -345,13 +352,13 @@ seed_routing() {
     [[ -f $ROUTING_DIR/$base ]] || install -m 640 "$f" "$ROUTING_DIR/$base"
   done
   if [[ -f $LIB_DIR/panel/panel.py ]]; then
-    CS_ROOT="$CS_ROOT" PYTHONPATH="$LIB_DIR/panel${PYTHONPATH:+:$PYTHONPATH}" "$(py_bin || echo python3)" -c \
+    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" CS_ROOT="$CS_ROOT" PYTHONPATH="$LIB_DIR/panel${PYTHONPATH:+:$PYTHONPATH}" "$(py_bin || echo python3)" -c \
       'import os,importlib.util,sys; p=os.path.join(os.environ["CS_ROOT"],"panel","panel.py"); spec=importlib.util.spec_from_file_location("cg_panel_seed", p); m=importlib.util.module_from_spec(spec); sys.modules[spec.name]=m; sys.modules.setdefault("panel", m); spec.loader.exec_module(m); m.get_routing().ensure_seeded(force=False)' \
       || warn "分流默认模板生成失败（可稍后在面板「服务端分流」中恢复）"
   fi
   [[ -f $FRAG_RULE_PROVIDERS ]] || : > "$FRAG_RULE_PROVIDERS"
-  [[ -f $FRAG_PROXY_GROUPS ]] || printf '%s\n' 'proxy-groups: []' > "$FRAG_PROXY_GROUPS"
-  [[ -f $FRAG_RULES ]] || printf '%s\n' 'rules:' '  - MATCH,🐟 漏网之鱼' > "$FRAG_RULES"
+  [[ -f $FRAG_PROXY_GROUPS ]] || builtin printf '%s\n' 'proxy-groups: []' > "$FRAG_PROXY_GROUPS"
+  [[ -f $FRAG_RULES ]] || builtin printf '%s\n' 'rules:' '  - MATCH,DIRECT' > "$FRAG_RULES"
   chmod 640 "$FRAG_RULE_PROVIDERS" "$FRAG_PROXY_GROUPS" "$FRAG_RULES" 2>/dev/null || true
   chown root:mihomo "$FRAG_RULE_PROVIDERS" "$FRAG_PROXY_GROUPS" "$FRAG_RULES" "$ROUTING_JSON" 2>/dev/null || true
   chown -R root:mihomo "$ROUTING_DIR" 2>/dev/null || true
@@ -372,18 +379,20 @@ assemble_config() {
   seed_routing
   local py=""
   if [[ -f $LIB_DIR/panel/panel.py ]] && py=$(py_bin 2>/dev/null); then
-    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" "$py" "$LIB_DIR/panel/panel.py" assemble-config && return 0
+    CLASHGATE_ROOT="${CLASHGATE_ROOT:-}" CS_SERVER_IP="${SERVER_IP:-}" "$py" "$LIB_DIR/panel/panel.py" assemble-config && return 0
   fi
   # IPv6-only server (SERVER_IP is IPv6): listen on "::" and use the system resolver with AAAA
-  # (the IPv4 public DNS is unreachable there). Mirrors panel assemble_config() / DNS_IPV6_ONLY.
-  local v6=0
+  # (the IPv4 public DNS is unreachable there). Dual-stack with an IPv6 IP cert also binds "::".
+  # Mirrors panel assemble_config() / DNS_IPV6_ONLY.
+  local v6=0 v6_bind=0
   [[ ${SERVER_IP:-} == *:* ]] && v6=1
+  [[ ${SERVER_IP:-} == *:* || ${DOMAIN:-} == *:* ]] && v6_bind=1
   awk -v c="$FRAG_CONTROLLER" -v pv="$FRAG_PROVIDERS" -v p="$FRAG_PROXIES" \
       -v rp="$FRAG_RULE_PROVIDERS" -v pg="$FRAG_PROXY_GROUPS" -v ru="$FRAG_RULES" \
       -v r="$FRAG_REALITY" -v e="$FRAG_EXTRA" \
-      -v cp="$FRAG_CLUSTER_PROXIES" -v cl="$FRAG_CLUSTER_LISTENERS" -v v6="$v6" '
+      -v cp="$FRAG_CLUSTER_PROXIES" -v cl="$FRAG_CLUSTER_LISTENERS" -v v6="$v6" -v v6b="$v6_bind" '
     function v6fix(s) {
-      if (v6 == 1) {
+      if (v6b == 1) {
         gsub(/listen: 0\.0\.0\.0/, "listen: \"::\"", s)
         gsub(/"listen": "0\.0\.0\.0"/, "\"listen\": \"::\"", s)
         gsub(/external-controller-tls: "0\.0\.0\.0:/, "external-controller-tls: \"[::]:", s)
@@ -487,14 +496,19 @@ render_server() {
 
 proxy_line() { # name port uuid pub sid sni [enc]
   local enc_part=""
-  [[ -n ${7:-} ]] && enc_part=$(printf ',"encryption":"%s"' "$7")
-  printf '{"name":"%s","type":"vless","server":"%s","port":%s,"uuid":"%s","tls":true,"flow":"xtls-rprx-vision","client-fingerprint":"safari"%s,"reality-opts":{"public-key":"%s","short-id":"%s"},"network":"tcp","udp":true,"servername":"%s"}' \
+  [[ -n ${7:-} ]] && enc_part=$(builtin printf ',"encryption":"%s"' "$7")
+  builtin printf '{"name":"%s","type":"vless","server":"%s","port":%s,"uuid":"%s","tls":true,"flow":"xtls-rprx-vision","client-fingerprint":"safari"%s,"reality-opts":{"public-key":"%s","short-id":"%s"},"network":"tcp","udp":true,"servername":"%s"}' \
     "$1" "$SERVER_IP" "$2" "$3" "$enc_part" "$4" "$5" "$6"
 }
 
 render_client() {
   log "生成客户端配置"
-  local proxies="" names="" name port uuid priv pub sid sni dec enc line cname p_arg n_arg
+  local proxies="" names="" name port uuid priv pub sid sni dec enc line cname p_arg n_arg ver="$CS_VERSION"
+  if [[ -f $LIB_DIR/scripts/lib/common.sh ]]; then
+    local disk_ver
+    disk_ver=$(sed -n 's/^CS_VERSION=//p' "$LIB_DIR/scripts/lib/common.sh" | head -n1)
+    [[ -n $disk_ver ]] && ver=$disk_ver
+  fi
   while IFS=$'\t' read -r name port uuid priv pub sid sni dec enc; do
     [[ -n $name ]] || continue
     line=$(proxy_line "$name" "$port" "$uuid" "$pub" "$sid" "$sni" "${enc:-}")
@@ -511,11 +525,11 @@ render_client() {
   install -d -m 700 "$CLIENT_DIR"
   p_arg="${proxies%$'\n'}"; [[ -n $p_arg ]] || p_arg="  []"
   n_arg="${names%$'\n'}";   [[ -n $n_arg ]] || n_arg='      - "DIRECT"'
-  P="$p_arg" N="$n_arg" V="$CS_VERSION" awk \
+  P="$p_arg" N="$n_arg" V="$ver" awk \
     '/^@@PROXIES@@$/{print ENVIRON["P"]; next} /^@@PROXY_NAMES@@$/{print ENVIRON["N"]; next} {gsub(/@@VERSION@@/, ENVIRON["V"]); gsub(/\/dns-query#[^"'\''[:space:]]*/, "/dns-query"); print}' \
     "$LIB_DIR/resources/client.yaml.tpl" > "$CLIENT_DIR/mihomo-client.yaml"
   chmod 600 "$CLIENT_DIR/mihomo-client.yaml"
-  { echo "proxies:"; printf '%s' "${proxies:-  []$'\n'}"; } > "$CLIENT_DIR/proxies.yaml"
+  { builtin echo "proxies:"; builtin printf '%s' "${proxies:-  []$'\n'}"; } > "$CLIENT_DIR/proxies.yaml"
   chmod 600 "$CLIENT_DIR/proxies.yaml"
 }
 

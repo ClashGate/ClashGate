@@ -1,5 +1,4 @@
 <script setup>
-import { ref } from 'vue'
 import { t } from '../i18n.js'
 import { theme, setTheme } from '../theme.js'
 import { usePanel } from '../composables/usePanel.js'
@@ -8,10 +7,11 @@ import CgSpinner from '../CgSpinner.vue'
 import { vCgRadioGroup } from '../radio-group.js'
 import { vCgDialog } from '../dialog.js'
 
-const showMcpModal = ref(false)
-
 const {
   state,
+  showMcpModal,
+  openMcpModal,
+  closeMcpModal,
   openPasswordModal,
   restoreInputEl,
   mcpTokenRevealed,
@@ -203,10 +203,10 @@ const {
 
           <!-- MCP 接口 -->
           <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
-            <div class="flex items-center justify-between gap-4">
+            <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h2>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed truncate">
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
                   {{ t('让 AI 客户端通过 /mcp 管理 ClashGate。') }}
                 </p>
               </div>
@@ -216,7 +216,7 @@ const {
                   id="mcp-open-config"
                   type="button"
                   class="cg-btn-sm cg-btn-secondary"
-                  @click="showMcpModal = true"
+                  @click="openMcpModal"
                 >
                   {{ t('查看配置') }}
                 </button>
@@ -242,7 +242,7 @@ const {
             <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed truncate">
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
                   {{ t('导出或恢复节点、分流与证书配置。') }}
                 </p>
               </div>
@@ -302,7 +302,7 @@ const {
               v-if="showMcpModal && state.mcp_enabled && state.mcp_token"
               id="mcp-config-modal"
               class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
-              @click.self="showMcpModal = false"
+              @click.self="closeMcpModal"
             >
               <div
                 v-cg-dialog
@@ -311,13 +311,13 @@ const {
                 aria-labelledby="mcp-dialog-title"
                 tabindex="-1"
                 class="cg-modal-panel w-full max-w-lg bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
-                @keydown.esc="showMcpModal = false"
+                @keydown.esc="closeMcpModal"
               >
                 <div class="flex items-center justify-between gap-2">
                   <h3 id="mcp-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h3>
                   <button
                     type="button"
-                    @click="showMcpModal = false"
+                    @click="closeMcpModal"
                     class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer shrink-0"
                     :aria-label="t('关闭')"
                   >✕</button>
@@ -354,7 +354,7 @@ const {
                         class="cg-input flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50/60 font-mono text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
                         :class="mcpTokenRevealed ? 'text-slate-800 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
                       >
-                        <span class="min-w-0">{{ mcpTokenRevealed ? state.mcp_token : '••••••••••••••••••••••••' }}</span>
+                        <span class="min-w-0" :class="mcpTokenRevealed ? '' : 'truncate'">{{ mcpTokenRevealed ? state.mcp_token : '••••••••••••••••••••••••' }}</span>
                         <CgIcon :name="mcpTokenRevealed ? 'eyeOff' : 'eye'" :size="13" class="text-slate-400 shrink-0" />
                       </code>
                       <button

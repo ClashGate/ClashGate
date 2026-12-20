@@ -83,30 +83,72 @@ def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
     return up, down
 
 
+def _read_traffic_disk() -> tuple:
+    saved = {"base_up": 0, "base_down": 0, "last_up": 0, "last_down": 0, "updated_at": 0}
+    by_node = {}
+    conn_seen = {}
+    try:
+        with open(TRAFFIC_JSON) as f:
+            d = json.load(f)
+            if isinstance(d, dict):
+                for k in saved:
+                    if k in d:
+                        saved[k] = max(0, int(d[k] or 0))
+                raw_nodes = d.get("by_node")
+                if isinstance(raw_nodes, dict):
+                    for name, slot in raw_nodes.items():
+                        if isinstance(name, str) and name and not name.startswith(CLUSTER_LISTENER_PREFIX) and isinstance(slot, dict):
+                            by_node[name] = {
+                                "up": max(0, int(slot.get("up") or 0)),
+                                "down": max(0, int(slot.get("down") or 0)),
+                            }
+                raw_seen = d.get("conn_seen")
+                if isinstance(raw_seen, dict):
+                    for cid, pair in raw_seen.items():
+                        if isinstance(cid, str) and cid and isinstance(pair, list) and len(pair) == 2:
+                            conn_seen[cid] = (max(0, int(pair[0] or 0)), max(0, int(pair[1] or 0)))
+    except Exception:
+        pass
+    return saved, by_node, conn_seen
+
+
+def _format_node_traffic_view(by_node: dict) -> dict:
+    node_view = {}
+    for name, slot in by_node.items():
+        nu, nd = slot["up"], slot["down"]
+        nt = nu + nd
+        node_view[name] = {
+            "up_bytes": nu,
+            "down_bytes": nd,
+            "total_bytes": nt,
+            "display": _format_bytes(nt),
+            "detail": format_traffic_detail(nu, nd),
+        }
+    return node_view
+
+
+def get_cached_traffic_by_node() -> dict:
+    """Read persisted per-node traffic without polling Mihomo (fast path for cluster peer RPCs)."""
+    _, by_node, _ = _read_traffic_disk()
+    return _format_node_traffic_view(by_node)
+
+
 def get_traffic_stats(env: dict = None) -> dict:
     """Compute cumulative proxied traffic (total and per-inbound) across Mihomo restarts."""
-    with TRAFFIC_LOCK:
-        saved = {"base_up": 0, "base_down": 0, "last_up": 0, "last_down": 0, "updated_at": 0}
-        by_node = {}
-        try:
-            with open(TRAFFIC_JSON) as f:
-                d = json.load(f)
-                if isinstance(d, dict):
-                    for k in saved:
-                        if k in d:
-                            saved[k] = max(0, int(d[k] or 0))
-                    raw_nodes = d.get("by_node")
-                    if isinstance(raw_nodes, dict):
-                        for name, slot in raw_nodes.items():
-                            if isinstance(name, str) and name and isinstance(slot, dict):
-                                by_node[name] = {
-                                    "up": max(0, int(slot.get("up") or 0)),
-                                    "down": max(0, int(slot.get("down") or 0)),
-                                }
-        except Exception:
-            pass
-
+    if env is None:
+        env = read_env()
+    # Controller is disabled in no-cert mode; avoid 6s loopback timeout polls on every request.
+    if (env.get("MODE") or "").strip() == "no-cert" and not is_custom_config_mode():
+        cur_up, cur_down, conns = None, None, []
+    else:
+        # Poll Mihomo controller outside TRAFFIC_LOCK so network latency never stalls other readers.
         cur_up, cur_down, conns = _fetch_mihomo_connections(env)
+
+    with TRAFFIC_LOCK:
+        saved, by_node, disk_seen = _read_traffic_disk()
+        if not _CONN_SEEN and disk_seen:
+            _CONN_SEEN.update(disk_seen)
+
         if cur_up is not None and cur_down is not None:
             # If Mihomo restarted, current session counters reset below last recorded session counters
             if cur_up < saved["last_up"] or cur_down < saved["last_down"]:
@@ -125,6 +167,8 @@ def get_traffic_stats(env: dict = None) -> dict:
                     continue
                 meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
                 name = str(meta.get("inboundName") or "").strip()
+                if name.startswith(CLUSTER_LISTENER_PREFIX):
+                    continue
                 c_up = max(0, int(c.get("upload") or 0))
                 c_down = max(0, int(c.get("download") or 0))
                 prev_up, prev_down = _CONN_SEEN.get(cid, (0, 0))
@@ -147,6 +191,8 @@ def get_traffic_stats(env: dict = None) -> dict:
                 disk = dict(saved)
                 if by_node:
                     disk["by_node"] = by_node
+                if next_seen:
+                    disk["conn_seen"] = {cid: [u, d] for cid, (u, d) in next_seen.items()}
                 try:
                     atomic_write(TRAFFIC_JSON, json.dumps(disk, indent=2, ensure_ascii=False) + "\n", 0o600)
                 except Exception:
@@ -154,17 +200,6 @@ def get_traffic_stats(env: dict = None) -> dict:
         total_up = saved["base_up"] + saved["last_up"]
         total_down = saved["base_down"] + saved["last_down"]
         total_bytes = total_up + total_down
-        node_view = {}
-        for name, slot in by_node.items():
-            nu, nd = slot["up"], slot["down"]
-            nt = nu + nd
-            node_view[name] = {
-                "up_bytes": nu,
-                "down_bytes": nd,
-                "total_bytes": nt,
-                "display": _format_bytes(nt),
-                "detail": format_traffic_detail(nu, nd),
-            }
         return {
             "up_bytes": total_up,
             "down_bytes": total_down,
@@ -172,7 +207,7 @@ def get_traffic_stats(env: dict = None) -> dict:
             "total_gb": round(total_bytes / (1024 ** 3), 2),
             "display": format_traffic_gb(total_bytes),
             "detail": format_traffic_detail(total_up, total_down),
-            "by_node": node_view,
+            "by_node": _format_node_traffic_view(by_node),
         }
 
 
@@ -801,9 +836,13 @@ def _apply_auto_update():
         save_update_check(data)
         return
     # Mark first: the update restarts this service, so nothing after it would run.
-    data["auto_applied_at"] = int(time.time())
-    save_update_check(data)
-    err = start_upgrade_job(cmd_bin)
+    with LOCK:
+        cur = load_upgrade_status()
+        if cur.get("state") == "running" and time.time() - float(cur.get("started_at") or 0) < 600:
+            return
+        data["auto_applied_at"] = int(time.time())
+        save_update_check(data)
+        err = start_upgrade_job(cmd_bin)
     if err:
         sys.stderr.write(f"auto update failed to start: {err}\n")
         return
@@ -940,6 +979,33 @@ def update_mihomo_core_direct(swap_lock=None) -> tuple:
         msg = f"Mihomo 内核已更新至 {latest_tag} 并重启生效。"
     record_core_check(latest_tag, latest_tag, False)
     return changed, local_ver, latest_tag, msg
+
+
+def run_sync_core_update() -> str:
+    """Serialize synchronous core update (e.g. MCP) with async UI core updates without holding LOCK across downloads."""
+    with _CORE_UPDATE_TASK_LOCK:
+        if _CORE_UPDATE_TASK["running"]:
+            raise RuntimeError("Mihomo 内核更新正在进行中，请稍候")
+        _CORE_UPDATE_TASK["running"] = True
+        _CORE_UPDATE_TASK["ok"] = None
+        _CORE_UPDATE_TASK["msg"] = "正在检查并更新 Mihomo 内核，请稍候…"
+        _CORE_UPDATE_TASK["started_at"] = time.time()
+        _CORE_UPDATE_TASK["finished_at"] = 0.0
+    ok = False
+    msg = ""
+    try:
+        _, _, _, msg = update_mihomo_core_direct(swap_lock=LOCK)
+        ok = True
+        return msg
+    except Exception as e:
+        msg = f"更新内核失败：{e}"
+        raise
+    finally:
+        with _CORE_UPDATE_TASK_LOCK:
+            _CORE_UPDATE_TASK["running"] = False
+            _CORE_UPDATE_TASK["ok"] = ok
+            _CORE_UPDATE_TASK["msg"] = msg
+            _CORE_UPDATE_TASK["finished_at"] = time.time()
 
 
 def start_background_core_update() -> dict:

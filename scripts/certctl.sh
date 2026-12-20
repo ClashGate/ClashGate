@@ -51,18 +51,40 @@ err() {
 while IFS='=' read -r _k _v; do
   _v=${_v%\"}; _v=${_v#\"}
   case "$_k" in
-    DOMAIN|TLS|CERT_MODE|CF_TOKEN|EMAIL|REPO_NAME|CLASHGATE_LANG|CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP)
+    DOMAIN|SERVER_IP|TLS|CERT_MODE|CF_TOKEN|EMAIL|REPO_NAME|CLASHGATE_LANG|CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP)
       printf -v "$_k" '%s' "$_v" ;;
   esac
 done < "$ENV_FILE"
 unset _k _v
-[[ -n "${DOMAIN:-}" ]] || { err "未设置 DOMAIN"; exit 1; }
 if [[ ${REPO_NAME:-ClashGate} == ClashGateBeat ]]; then
   TLS=${TLS:-staging}
 else
   TLS=${TLS:-production}
 fi
 CERT_MODE=${CERT_MODE:-port}
+ACTION=${1:-renew}
+FORCE_ISSUE=0
+if [[ $ACTION == reissue ]]; then
+  ACTION=issue
+  FORCE_ISSUE=1
+  # Optional overrides from the panel / CLI so clashgate.env stays untouched until reissue succeeds
+  # (avoids racing clashgate-cert.timer during a domain/mode/token switch).
+  if [[ -n ${CS_DOMAIN_OVERRIDE:-} ]]; then
+    DOMAIN=$CS_DOMAIN_OVERRIDE
+  fi
+  case ${CS_CERT_MODE_OVERRIDE:-} in
+    port|dns) CERT_MODE=$CS_CERT_MODE_OVERRIDE ;;
+  esac
+  if [[ -n ${CS_CF_TOKEN_OVERRIDE+x} && $CERT_MODE == dns ]]; then
+    CF_TOKEN=$CS_CF_TOKEN_OVERRIDE
+  fi
+fi
+AUTO=0
+if [[ $ACTION == auto ]]; then   # the daily timer: renew, with back-off after failures (below)
+  ACTION=renew
+  AUTO=1
+fi
+[[ -n "${DOMAIN:-}" ]] || { err "未设置 DOMAIN"; exit 1; }
 BASE_DOMAIN=${DOMAIN#\*.}
 BASE_DOMAIN=${BASE_DOMAIN#"${BASE_DOMAIN%%[![:space:]]*}"}
 BASE_DOMAIN=${BASE_DOMAIN%"${BASE_DOMAIN##*[![:space:]]}"}
@@ -81,10 +103,19 @@ is_ipv4() {
   done
 }
 is_ipv6() {
-  local ip=${1:-} rest
+  local ip=${1:-} rest g n=0 parts=() IFS=:
   [[ $ip == *:* && $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* ]] || return 1
   rest=${ip#*::}
-  [[ $rest != *::* ]]
+  [[ $rest != *::* ]] || return 1
+  [[ $ip != :* || $ip == ::* ]] || return 1
+  [[ $ip != *: || $ip == *:: ]] || return 1
+  read -r -a parts <<<"$ip"
+  for g in "${parts[@]}"; do
+    [[ -z $g ]] && continue
+    [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+    n=$((n + 1))
+  done
+  if [[ $ip == *::* ]]; then ((n <= 7)); else ((n == 8)); fi
 }
 is_ip() { is_ipv4 "${1:-}" || is_ipv6 "${1:-}"; }
 IS_IP=0
@@ -97,25 +128,6 @@ if is_ip "$BASE_DOMAIN"; then
   BASE_DOMAIN=${BASE_DOMAIN,,}
   DOMAIN=$BASE_DOMAIN
 fi
-ACTION=${1:-renew}
-FORCE_ISSUE=0
-if [[ $ACTION == reissue ]]; then
-  ACTION=issue
-  FORCE_ISSUE=1
-  # Optional overrides from the panel so clashgate.env stays untouched until reissue succeeds
-  # (avoids racing clashgate-cert.timer during a mode/token switch).
-  case ${CS_CERT_MODE_OVERRIDE:-} in
-    port|dns) CERT_MODE=$CS_CERT_MODE_OVERRIDE ;;
-  esac
-  if [[ -n ${CS_CF_TOKEN_OVERRIDE+x} && $CERT_MODE == dns ]]; then
-    CF_TOKEN=$CS_CF_TOKEN_OVERRIDE
-  fi
-fi
-AUTO=0
-if [[ $ACTION == auto ]]; then   # the daily timer: renew, with back-off after failures (below)
-  ACTION=renew
-  AUTO=1
-fi
 
 trap 'err "第 $LINENO 行执行失败：$BASH_COMMAND"' ERR
 
@@ -126,7 +138,7 @@ restart_mihomo() {
   systemctl restart mihomo && say "已重启 Mihomo 以加载新证书" || err "重启 Mihomo 失败"
 }
 
-pubkey_sum() { openssl pkey "$@" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
+pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
 
 valid_pair() { # valid_pair <crt> <key>：证书未过期、包含本域名或 IP、与私钥匹配
   local crt=$1 key=$2 a b
@@ -144,14 +156,14 @@ valid_pair() { # valid_pair <crt> <key>：证书未过期、包含本域名或 I
   [[ -n $a && $a == "$b" ]] || { err "证书与私钥不匹配：$crt"; return 1; }
 }
 
-deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化 / 无效返回 1（无效时保留原证书）
+deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化返回 2，无效返回 1（无效时保留原证书）
   local crt=$1 key=$2
   valid_pair "$crt" "$key" || return 1
   install -d -m 750 -o root -g mihomo "$DEST"
   if [[ -f $DEST/fullchain.pem && -f $DEST/privkey.pem ]] && cmp -s "$crt" "$DEST/fullchain.pem" && cmp -s "$key" "$DEST/privkey.pem"; then
     chown root:mihomo "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
     chmod 640 "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
-    return 1
+    return 2
   fi
   install -m 640 -o root -g mihomo "$crt" "$DEST/fullchain.pem.new"
   install -m 640 -o root -g mihomo "$key" "$DEST/privkey.pem.new"
@@ -159,12 +171,16 @@ deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化 / 无效返回 
   mv -f "$DEST/fullchain.pem.new" "$DEST/fullchain.pem"
   local end; end=$(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" | cut -d= -f2)
   say "证书已更新 -> $DEST（到期：$end）"
+  return 0
 }
 
 deploy_live() { # acme.sh 输出 -> /etc/clashgate/certs；重复调用无副作用
   [[ -f $LIVE/fullchain.pem && -f $LIVE/privkey.pem ]] || { err "$LIVE 中没有证书"; return 1; }
-  if deploy "$LIVE/fullchain.pem" "$LIVE/privkey.pem"; then restart_mihomo; fi
-  return 0
+  local drc=0
+  deploy "$LIVE/fullchain.pem" "$LIVE/privkey.pem" || drc=$?
+  if ((drc == 0)); then restart_mihomo; return 0; fi
+  ((drc == 2)) && return 0
+  return 1
 }
 
 selfsign() { # selfsign <dir> <CN> <days>：仅供 TLS=internal（开发调试用的本机 CA），正式安装不会用到
@@ -210,7 +226,10 @@ if [[ $TLS == internal ]]; then   # 开发用：本机自签，不走 ACME
   if [[ ! -f $d/$fname.crt ]] || ! openssl x509 -checkend $((30 * 86400)) -noout -in "$d/$fname.crt" >/dev/null 2>&1; then
     selfsign "$d" "clashgate internal CA" 90
   fi
-  if deploy "$d/$fname.crt" "$d/$fname.key" && [[ $ACTION == renew ]]; then restart_mihomo; fi
+  drc=0
+  deploy "$d/$fname.crt" "$d/$fname.key" || drc=$?
+  if ((drc == 0)) && [[ $ACTION == renew ]]; then restart_mihomo; fi
+  ((drc == 0 || drc == 2)) || exit 1
   exit 0
 fi
 
@@ -222,7 +241,7 @@ if ((AUTO)) && [[ -f $FAILED_FILE ]]; then
   { read -r last_at; read -r _; read -r fails; } <"$FAILED_FILE" 2>/dev/null || true
   if [[ $last_at =~ ^[0-9]+$ && $fails =~ ^[0-9]+$ ]] && ((fails > 0)); then
     if ((IS_IP)); then
-      if (($(date +%s) - last_at < 6 * 3600 - 1800)); then
+      if (($(date +%s) - last_at < 5 * 3600)); then
         exit 0
       fi
     else
@@ -248,7 +267,7 @@ record_result() {
       date +%s
       builtin echo "$CERT_MODE"
       builtin echo $((fails + 1))   # failures in a row (the daily timer backs off on it)
-      while IFS= read -r line; do   # the token never goes into the file (quoted pattern: literal match)
+      while IFS= read -r line || [[ -n $line ]]; do   # the token never goes into the file (quoted pattern: literal match)
         [[ -n ${CF_TOKEN:-} ]] && line=${line//"$CF_TOKEN"/***}
         builtin echo "$line"
       done < <(tail -n 80 "$RUN_LOG")
@@ -345,7 +364,9 @@ if [[ $ACTION == renew ]] && ((issued)) && [[ $saved_api == "$api" && $saved_web
   rc=0
   acme --cron "${extra[@]}" || rc=$?
   deploy_live || true   # 自愈：/etc/clashgate/certs 被误删 / 改动时重新部署（无变化时什么也不做）
-  ((rc == 0)) || err "续期失败；当前证书仍可用到 $(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" 2>/dev/null | cut -d= -f2)"
+  if ((rc != 0)); then
+    err "续期失败；当前证书仍可用到 $(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" 2>/dev/null | cut -d= -f2)"
+  fi
   exit "$rc"
 fi
 
@@ -372,6 +393,9 @@ else
     fi
     mode_zh="IP 证书（端口模式）"
   else
+    if is_ipv6 "${SERVER_IP:-}"; then
+      mode_args+=(--listen-v6)
+    fi
     mode_zh="端口模式"
   fi
 fi

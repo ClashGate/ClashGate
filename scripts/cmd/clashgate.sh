@@ -87,6 +87,21 @@ ClashGate (clashgate) —— 代理服务端管理命令 (v$CS_VERSION)
 EOF
 }
 
+normalize_domain_input() {
+  local d=${1:-}
+  d=${d#"${d%%[![:space:]]*}"}
+  d=${d%"${d##*[![:space:]]}"}
+  if [[ $d == \[*\] ]]; then
+    local inner=${d#[}; inner=${inner%]}
+    [[ $inner == *:* ]] && d=$inner
+  fi
+  d=${d,,}
+  if is_ip "$d" && command -v python3 >/dev/null 2>&1; then
+    d=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$d" 2>/dev/null || builtin printf '%s' "$d")
+  fi
+  builtin printf '%s' "$d"
+}
+
 interactive_setup() {
   has_tty || return 0
   local menu=0 c
@@ -126,13 +141,17 @@ interactive_setup() {
   if ((USE_IP_CERT)) && [[ $CERT_MODE == port ]]; then
     : # 公网 IP 将在 detect_ip 后自动填入 DOMAIN
   elif [[ $CERT_MODE == manual ]]; then
-    while [[ -z $DOMAIN ]] || (! is_ip "${DOMAIN,,}" && ! [[ ${DOMAIN,,} =~ $WILDCARD_DOMAIN_RE ]]); do
+    while :; do
+      [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
+      if [[ -n $DOMAIN ]] && (is_ip "$DOMAIN" || [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]]); then break; fi
       [[ -n $DOMAIN ]] && printf '域名格式不正确：%s\n' "$DOMAIN"
       DOMAIN=$(ask '请输入证书对应的域名或 IP（如 example.com）：' '')
     done
     printf '手动证书目录路径：\033[1;36m%s/certs/\033[0m（安装过程中将提示放入 fullchain.pem 与 privkey.pem 并检测有效性）\n' "$CONF_DIR"
   elif [[ $CERT_MODE == dns ]]; then
-    while [[ -z $DOMAIN || ! ${DOMAIN,,} =~ $WILDCARD_DOMAIN_RE ]]; do
+    while :; do
+      [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
+      if [[ -n $DOMAIN && $DOMAIN =~ $WILDCARD_DOMAIN_RE ]]; then break; fi
       [[ -n $DOMAIN ]] && printf '域名格式不正确：%s\n' "$DOMAIN"
       DOMAIN=$(ask '请输入域名（如 example.com 或 *.example.com）：' '')
     done
@@ -141,7 +160,9 @@ interactive_setup() {
       CF_TOKEN=$(ask '请输入 Cloudflare API Token（需具备该域名的 DNS 编辑权限）：' '')
     done
   else
-    while [[ -z $DOMAIN ]] || (! is_ip "${DOMAIN,,}" && ! [[ ${DOMAIN,,} =~ $DOMAIN_RE ]]); do
+    while :; do
+      [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
+      if [[ -n $DOMAIN ]] && (is_ip "$DOMAIN" || [[ $DOMAIN =~ $DOMAIN_RE ]]); then break; fi
       if [[ $DOMAIN == \*.* ]]; then
         printf '通配符域名仅支持「DNS API 模式」或「手动证书模式」，请输入具体域名\n'
       elif [[ -n $DOMAIN ]]; then
@@ -275,6 +296,11 @@ do_install() {
 # clashgate update：同时更新 Mihomo 内核与 clashgate 自身（脚本、面板、模板、unit）；面板的「升级」与自动更新也调用它
 do_update() {
   require_installed; load_env
+  if command -v flock >/dev/null 2>&1 && [[ -d /run ]]; then
+    exec 8>/run/clashgate-update.lock
+    flock -n 8 || die "另一个更新任务正在运行，请稍后再试"
+  fi
+  CS_FILES_UPDATED=0
   STEP=0; TOTAL=4
   install_deps
   if [[ $MODE == auto-cert ]]; then ensure_python; fi
@@ -282,7 +308,11 @@ do_update() {
   ensure_geodata || warn "地理数据下载失败：$GEO_FAILED（请确认服务器可以访问 jsDelivr 或 GitHub）"
   update_self
   log "重启服务"
-  validate_conf || die "配置未通过校验（mihomo -t），未重启"
+  if ! validate_conf; then
+    # Restart panel if files were replaced so the old Python process never serves mismatched new dist/ assets.
+    ((CS_FILES_UPDATED)) && [[ $MODE == auto-cert ]] && systemctl restart clashgate 2>/dev/null || true
+    die "配置未通过校验（mihomo -t），未重启"
+  fi
   # A new core binary needs a restart; otherwise a hot reload keeps the open connections.
   if ((CORE_UPDATED)) || ! systemctl is-active --quiet mihomo; then
     systemctl restart mihomo
@@ -313,14 +343,27 @@ update_self() {
   tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
   fetch_repo "$tmp"
   CS_HOME=$tmp install_files   # 替换 /etc/clashgate 下的代码子目录；保留配置与证书
+  CS_FILES_UPDATED=1
   chmod 1775 "$CONF_DIR" 2>/dev/null || true   # sticky: mihomo may not replace root-owned files
   rm -rf "$tmp"
   install -m 644 "$LIB_DIR/scripts/init/mihomo.service" "$UNIT"
   if [[ $MODE == auto-cert ]]; then
     install_panel_unit
-    if [[ ${CERT_MODE:-port} != manual ]]; then
+    if [[ ${CERT_MODE:-port} != manual || -f /etc/systemd/system/clashgate-cert.timer ]]; then
       install -m 644 "$LIB_DIR/scripts/init/clashgate-cert.service" \
         "$LIB_DIR/scripts/init/clashgate-cert.timer" /etc/systemd/system/
+    fi
+    if [[ ${CERT_MODE:-port} != manual && $TLS != internal && -x $ACME_HOME/acme.sh ]]; then
+      local acme_ver
+      acme_ver=$(sed -n 's/^ACMESH_VERSION=\([0-9.]*\).*/\1/p' "$LIB_DIR/scripts/lib/common.sh" 2>/dev/null | head -n1)
+      acme_ver=${acme_ver:-$ACMESH_VERSION}
+      if ! "$ACME_HOME/acme.sh" --home "$ACME_HOME" --version 2>/dev/null | grep -q "v$acme_ver"; then
+        if acme_fetch_install "$ACME_HOME" "$acme_ver" "${EMAIL:-}"; then
+          info "已安装 acme.sh v$acme_ver -> $ACME_HOME（续期由 clashgate-cert.timer 负责）"
+        else
+          warn "acme.sh v$acme_ver 下载或安装失败（请确认服务器可以访问 GitHub）"
+        fi
+      fi
     fi
   fi
   systemctl daemon-reload
@@ -334,9 +377,9 @@ update_self() {
   render_controller
   save_env
   if ! has_panel_drafts; then
-    cp -a "$CONF" "$CONF.bak"
+    [[ -f $CONF ]] && cp -a "$CONF" "$CONF.bak"
     assemble_config
-    if validate_conf; then rm -f "$CONF.bak"; else mv -f "$CONF.bak" "$CONF"; warn "新模板生成的配置未通过校验，已保留原配置"; fi
+    if validate_conf; then rm -f "$CONF.bak"; else [[ -f $CONF.bak ]] && mv -f "$CONF.bak" "$CONF"; warn "新模板生成的配置未通过校验，已保留原配置"; fi
     ( render_client ) >/dev/null 2>&1 || true   # subshell: keep the step counter of `update` intact
     rm -f "$CS_ROOT/template_refresh"
   else
@@ -409,14 +452,14 @@ do_info() {
   [[ -f $STATE ]] || die "尚未安装"
   load_env
   detect_ip
-  echo "proxies:"
+  builtin echo "proxies:"
   while IFS=$'\t' read -r name port uuid priv pub sid sni dec enc; do
     [[ -n $name ]] || continue
-    echo "    - $(proxy_line "$name" "$port" "$uuid" "$pub" "$sid" "$sni" "${enc:-}")"
+    builtin echo "    - $(proxy_line "$name" "$port" "$uuid" "$pub" "$sid" "$sni" "${enc:-}")"
   done < "$STATE"
   if [[ -f $CS_ETC/inbounds.json ]]; then
     jq -rc '.[] | (.name // .client.name) as $n | .client | del(.["skip-cert-verify"]) | .name = $n' "$CS_ETC/inbounds.json" 2>/dev/null | while IFS= read -r c; do
-      [[ -n $c ]] && echo "    - $c"
+      [[ -n $c ]] && builtin echo "    - $c"
     done
   fi
   printf '客户端配置目录：%s\n' "$CLIENT_DIR"
@@ -567,7 +610,7 @@ cert_ask_domain() {
       manual) d=$(ask '请输入证书对应的域名或 IP（如 example.com）：' '') ;;
       *)      d=$(ask '请输入域名（需已将 A 记录解析到本机）：' '') ;;
     esac
-    d=${d,,}
+    d=$(normalize_domain_input "$d")
     if cert_domain_ok "$d"; then break; fi
   done
   NEW_DOMAIN=$d
@@ -603,6 +646,8 @@ cert_wait_manual() { # 手动证书：等用户把新证书放进 certs.new/ 并
 
 cert_dns_points_here() { # 端口模式：Let's Encrypt 要能通过新域名连到本机，解析不对就不去申请（省下申请次数）
   local ips
+  [[ -n ${SERVER_IP:-} ]] || detect_ip
+  [[ -n ${SERVER_IP:-} ]] || die "无法探测公网 IP，请检查服务器网络"
   if [[ $SERVER_IP == *:* ]]; then
     ips=$(getent ahostsv6 "$1" 2>/dev/null | awk '$1 !~ /^::ffff:/ {print $1}' | sort -u | tr '\n' ' ' || true)
   else
@@ -615,7 +660,10 @@ cert_dns_points_here() { # 端口模式：Let's Encrypt 要能通过新域名连
 
 do_cert() {
   require_installed; load_env; require_panel
-  local old=$DOMAIN old_mode=${CERT_MODE:-port} nd=$CONF_DIR/certs.new out rc=0 busy ports=()
+  local old=$DOMAIN old_mode nd=$CONF_DIR/certs.new out rc=0 busy ports=()
+  # Read persisted mode from clashgate.env before any CLI override so timer enable/disable transitions stay accurate.
+  old_mode=$(sed -n 's/^CERT_MODE="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n1)
+  old_mode=${old_mode:-port}
   NEW_DOMAIN=${ACTION_ARG:-}
   if [[ -s $CUSTOM_CONF ]]; then die "已启用自定义服务端配置，请先在面板「设置」页关闭后再更换域名"; fi
   if has_panel_drafts; then die "面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名"; fi
@@ -629,7 +677,7 @@ do_cert() {
     NEW_DOMAIN=$SERVER_IP
   fi
   if [[ -z $NEW_DOMAIN ]]; then cert_ask_domain; fi
-  NEW_DOMAIN=${NEW_DOMAIN,,}
+  NEW_DOMAIN=$(normalize_domain_input "$NEW_DOMAIN")
   if ! cert_domain_ok "$NEW_DOMAIN" >&2; then exit 1; fi
   if [[ $NEW_DOMAIN == "$old" && ${CERT_MODE:-port} == "$old_mode" ]]; then die "新域名与当前域名相同：$old"; fi
   case ${CERT_MODE:-port} in
@@ -671,6 +719,7 @@ do_cert() {
   STEP=0; TOTAL=6
   CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
   cert_backup || die "无法备份当前配置，没有做任何修改"
+  trap 'cert_restore; rm -rf "$CERT_BAK"; exit 130' INT TERM
   # 1. 新证书：申请失败就把一切恢复原样
   if [[ ${CERT_MODE:-port} == manual ]]; then
     log "启用 $NEW_DOMAIN 的新证书"
@@ -683,15 +732,16 @@ do_cert() {
     chmod 640 "$CONF_DIR/certs/fullchain.pem" "$CONF_DIR/certs/privkey.pem"
     DOMAIN=$NEW_DOMAIN; save_env
   else
-    log "申请 $NEW_DOMAIN 的证书（$(cert_mode_label)）"
-    DOMAIN=$NEW_DOMAIN; save_env
-    out=$("$LIB_DIR/scripts/certctl.sh" reissue 2>&1) || rc=$?
+    log "申请 $NEW_DOMAIN 的证书（$(DOMAIN=$NEW_DOMAIN cert_mode_label)）"
+    out=$(CS_DOMAIN_OVERRIDE="$NEW_DOMAIN" CS_CERT_MODE_OVERRIDE="${CERT_MODE:-port}" CS_CF_TOKEN_OVERRIDE="${CF_TOKEN:-}" \
+      "$LIB_DIR/scripts/certctl.sh" reissue 2>&1) || rc=$?
     ( umask 077; builtin printf '%s\n' "$out" > "$CS_ETC/cert-change.log" )
     if ((rc != 0)); then
-      builtin printf '%s\n' "$out" | grep -iE '^certctl:|error|invalid|fail|timeout|refused|unauthorized|connection' | tail -n 8 >&2 || true
+      builtin printf '%s\n' "$out" | tail -n 12 >&2 || true
       cert_restore
       die "证书申请失败，未做任何改动（完整输出：$CS_ETC/cert-change.log）"
     fi
+    DOMAIN=$NEW_DOMAIN; save_env
   fi
   # 2. 新凭据与新节点（同重装）；配置通不过校验就整体恢复
   SUB_TOKEN=$(new_sub_token)

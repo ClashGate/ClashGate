@@ -115,6 +115,7 @@ from cg_update import (  # noqa: E402
     format_traffic_detail,
     _controller_uses_tls,
     fetch_mihomo_connections_totals,
+    get_cached_traffic_by_node,
     get_traffic_stats,
     start_traffic_poller,
     parse_version_tuple,
@@ -154,6 +155,7 @@ from cg_update import (  # noqa: E402
     _CORE_UPDATE_TASK_LOCK,
     _CORE_UPDATE_TASK,
     update_mihomo_core_direct,
+    run_sync_core_update,
     start_background_core_update,
 )
 import cg_cluster  # noqa: E402
@@ -192,6 +194,7 @@ from cg_cluster import (  # noqa: E402
     _INST_RE,
     _ENC_RE,
     load_cluster,
+    _reset_cluster_cache,
     cluster_instance_id,
     cluster_proxy_from_link,
     cluster_listener_from_link,
@@ -450,6 +453,7 @@ from cg_config import (  # noqa: E402
     extract_yaml_secret,
     get_mihomo_secret,
     used_ports,
+    port_is_available,
     pick_port,
     reality_keypair,
     sudoku_keypair,
@@ -509,6 +513,7 @@ from cg_config import (  # noqa: E402
     wait_mihomo_ports,
     DNS_IPV6_ONLY,
     ipv6_only,
+    ipv6_bind,
     ipv6_listen,
     _dedup_inbounds,
     save_inbounds,
@@ -525,6 +530,7 @@ from cg_config import (  # noqa: E402
     list_client_proxy_groups,
     sanitize_doh_url_line,
     render_subscription,
+    _reset_status_cache,
     mihomo_status,
 )
 import cg_inbounds  # noqa: E402
