@@ -344,8 +344,34 @@ MCP_TOOLS = [
     },
     {
         "name": "list_cluster_nodes",
-        "description": "Query all connected cluster members for their read-only inbound node lists and traffic stats.",
+        "description": "Query all connected cluster members for their inbound node lists, traffic stats, and copyable client configs.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "add_cluster_node_to_client",
+        "description": "Import a live inbound node from a connected cluster member into this server's client subscription immediately.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "instance": {"type": "string", "description": "32-hex instance ID of the cluster member from list_cluster_nodes."},
+                "node_key": {"type": "string", "description": "Node key (e.g. 'node:VlessReality' or 'inb:...') from list_cluster_nodes."},
+            },
+            "required": ["instance", "node_key"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "remove_cluster_node_from_client",
+        "description": "Remove an imported cluster member node from this server's client subscription.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "Imported node id ('<instance>:<node_key>')."},
+                "instance": {"type": "string"},
+                "node_key": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "add_cluster_member",
@@ -698,6 +724,10 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
                 "extra_rules": cr["extra_rules"],
                 "has_custom_yaml": bool(cr["custom_yaml"].strip()),
                 "custom_yaml": cr["custom_yaml"],
+                "cluster_nodes": [
+                    {k: v for k, v in cn.items() if k != "client"}
+                    for cn in (cr.get("cluster_nodes") or [])
+                ],
                 "proxy_groups": list_client_proxy_groups(),
             }, False
 
@@ -788,6 +818,21 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
         if name == "list_cluster_nodes":
             members = panel_obj.fetch_cluster_member_nodes()
             return {"count": len(members), "members": members}, False
+
+        if name == "add_cluster_node_to_client":
+            res = _call_panel_mutation(panel_obj, "do_cluster_client_node_add", {
+                "instance": str(args.get("instance") or "").strip(),
+                "node_key": str(args.get("node_key") or "").strip(),
+            })
+            return res, not res["ok"]
+
+        if name == "remove_cluster_node_from_client":
+            res = _call_panel_mutation(panel_obj, "do_cluster_client_node_remove", {
+                "id": str(args.get("id") or "").strip(),
+                "instance": str(args.get("instance") or "").strip(),
+                "node_key": str(args.get("node_key") or "").strip(),
+            })
+            return res, not res["ok"]
 
         if name == "add_cluster_member":
             res = _call_panel_mutation(panel_obj, "do_cluster_add", {

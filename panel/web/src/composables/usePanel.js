@@ -127,6 +127,7 @@ export function usePanel() {
     pending_reload_items: Array.isArray(boot.pending_reload_items) ? boot.pending_reload_items : [],
     status: { ...(boot.status || {}) },
     inbounds: Array.isArray(boot.inbounds) ? boot.inbounds : [],
+    cluster_client_nodes: Array.isArray(boot.cluster_client_nodes) ? boot.cluster_client_nodes : [],
     all_proxies_yaml: boot.all_proxies_yaml || '',
     proxies: Array.isArray(boot.proxies) ? boot.proxies : [],
     providers: Array.isArray(boot.providers) ? boot.providers : [],
@@ -680,6 +681,7 @@ export function usePanel() {
       noteTrafficSample()
     }
     if (Array.isArray(newState.inbounds)) state.inbounds = newState.inbounds
+    if (Array.isArray(newState.cluster_client_nodes)) state.cluster_client_nodes = newState.cluster_client_nodes
     if (newState.all_proxies_yaml !== undefined) state.all_proxies_yaml = newState.all_proxies_yaml
     if (Array.isArray(newState.proxies)) state.proxies = newState.proxies
     if (Array.isArray(newState.providers)) state.providers = newState.providers

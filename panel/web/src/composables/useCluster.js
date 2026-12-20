@@ -308,6 +308,37 @@ export function useCluster(p) {
     }
   })
 
+  const addedClusterNodeIds = computed(() => new Set((state.cluster_client_nodes || []).map((n) => n.id)))
+
+  function isClusterNodeAdded(member, item) {
+    if (!member || !item || !member.instance || !item.key) return false
+    return addedClusterNodeIds.value.has(`${member.instance}:${item.key}`)
+  }
+
+  async function addClusterNodeToClient(member, item) {
+    if (guardBusy()) return
+    if (!member || !item || !member.instance || !item.key) return
+    if (item.pending_reload || item.pending_delete) {
+      showToast(t('该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加'), false)
+      return
+    }
+    if (!item.has_client_config && !item.single_config) {
+      showToast(t('对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置'), false)
+      return
+    }
+    const id = `${member.instance}:${item.key}`
+    await postAction('/cluster/client-nodes/add', { instance: member.instance, node_key: item.key }, `cl-add-${id}`)
+  }
+
+  async function removeClusterNodeFromClient(memberOrEntry, item = null) {
+    if (guardBusy()) return
+    const id = item
+      ? `${memberOrEntry.instance}:${item.key}`
+      : String((memberOrEntry && memberOrEntry.id) || '')
+    if (!id) return
+    await postAction('/cluster/client-nodes/remove', { id }, `cl-del-${id}`)
+  }
+
   return {
     nodeNameInput,
     nodeNameSaved,
@@ -337,5 +368,9 @@ export function useCluster(p) {
     clusterNodesError,
     clusterMemberCount,
     loadClusterNodes,
+    addedClusterNodeIds,
+    isClusterNodeAdded,
+    addClusterNodeToClient,
+    removeClusterNodeFromClient,
   }
 }

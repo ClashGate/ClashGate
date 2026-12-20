@@ -29,7 +29,35 @@ const {
   clusterNodesError,
   clusterMemberCount,
   loadClusterNodes,
+  isClusterNodeAdded,
+  addClusterNodeToClient,
+  removeClusterNodeFromClient,
 } = usePanel()
+
+function copyClusterNodeConfig(member, item) {
+  if (item.pending_reload || item.pending_delete) {
+    showToast(t('该节点尚未在对方生效，请先在对方面板点「应用配置」再复制'), false)
+    return
+  }
+  if (!item.single_config) {
+    showToast(t('对方版本过低，请先将其升级至 v1.61 及以上后再复制节点配置'), false)
+    return
+  }
+  copyRaw(item.single_config, `cluster-${member.instance}:${item.key}`)
+}
+
+const orphanClusterClientNodes = computed(() => {
+  const saved = state.cluster_client_nodes || []
+  if (!saved.length) return []
+  const visible = new Set()
+  for (const m of clusterNodes.value || []) {
+    if (!m.ok || !m.instance) continue
+    for (const it of m.nodes || []) {
+      if (it && it.key) visible.add(`${m.instance}:${it.key}`)
+    }
+  }
+  return saved.filter((n) => !visible.has(n.id))
+})
 
 // A node that is not applied yet is not served (its draft credentials would not work): ask the
 // user to apply first instead of copying. The server sends no config for such nodes either.
@@ -200,16 +228,24 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 集群成员节点（只读） -->
-    <section v-if="clusterMemberCount > 0" id="cluster-nodes-section" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
+    <!-- 集群成员节点 -->
+    <section
+      v-if="clusterMemberCount > 0 || (state.cluster_client_nodes && state.cluster_client_nodes.length > 0)"
+      id="cluster-nodes-section"
+      class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4"
+    >
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-wrap min-w-0">
           <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员节点') }}</h2>
-          <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
-            {{ t('只读') }}
+          <span
+            v-if="state.cluster_client_nodes && state.cluster_client_nodes.length"
+            class="px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
+          >
+            {{ t('已加入客户端 {n}', { n: state.cluster_client_nodes.length }) }}
           </span>
         </div>
         <button
+          v-if="clusterMemberCount > 0"
           id="cluster-nodes-refresh"
           type="button"
           :disabled="clusterNodesLoading"
@@ -263,10 +299,10 @@ onMounted(() => {
             <div
               v-for="item in m.nodes"
               :key="(m.instance || m.name) + ':' + item.key"
-              class="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-              :class="item.pending_delete ? 'bg-slate-50/60' : ''"
+              class="px-4 py-3 transition flex flex-wrap items-center justify-between gap-3"
+              :class="item.pending_delete ? 'bg-slate-50/60' : 'hover:bg-emerald-50/35'"
             >
-              <div class="space-y-1 min-w-0 flex-1">
+              <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span
                     class="font-bold text-sm cg-wrap"
@@ -286,16 +322,93 @@ onMounted(() => {
                   </template>
                 </div>
               </div>
+
+              <div v-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+                <button
+                  type="button"
+                  @click="copyClusterNodeConfig(m, item)"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgIcon v-if="copiedKey === `cluster-${m.instance}:${item.key}`" name="check" :size="13" />{{ copiedKey === `cluster-${m.instance}:${item.key}` ? t('已复制') : t('复制配置') }}
+                </button>
+                <button
+                  v-if="!isClusterNodeAdded(m, item)"
+                  type="button"
+                  :disabled="busyKey === `cl-add-${m.instance}:${item.key}`"
+                  @click="addClusterNodeToClient(m, item)"
+                  class="cg-btn-sm cg-btn-primary"
+                >
+                  <CgSpinner v-if="busyKey === `cl-add-${m.instance}:${item.key}`" :size="13" light />{{ busyKey === `cl-add-${m.instance}:${item.key}` ? t('添加中…') : t('添加到客户端') }}
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  :disabled="busyKey === `cl-del-${m.instance}:${item.key}`"
+                  @click="removeClusterNodeFromClient(m, item)"
+                  class="cg-btn-sm cg-btn-danger"
+                >
+                  <CgSpinner v-if="busyKey === `cl-del-${m.instance}:${item.key}`" :size="13" inherit />{{ busyKey === `cl-del-${m.instance}:${item.key}` ? t('移出中…') : t('移出客户端') }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
       <div
-        v-else-if="!clusterNodesError"
+        v-else-if="!clusterNodesError && !orphanClusterClientNodes.length"
         class="py-6 text-center text-xs text-slate-500"
       >
         {{ t('暂无集群成员节点') }}
+      </div>
+
+      <!-- Offline / removed cluster member nodes still present in this server's client subscription -->
+      <div
+        v-if="orphanClusterClientNodes.length"
+        id="cluster-client-orphans"
+        class="rounded-2xl border border-slate-200/80 overflow-hidden"
+      >
+        <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-xs text-slate-700">{{ t('已加入客户端的其他集群节点') }}</span>
+          <span class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: orphanClusterClientNodes.length }) }}</span>
+        </div>
+        <div class="divide-y divide-slate-100">
+          <div
+            v-for="cn in orphanClusterClientNodes"
+            :key="cn.id"
+            class="px-4 py-3 transition hover:bg-emerald-50/35 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-sm text-slate-900 cg-wrap">{{ cn.name }}</span>
+                <span class="cg-node-proto is-live">{{ cn.kind_label || cn.kind }}</span>
+              </div>
+              <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+                <span v-if="cn.member_name">{{ cn.member_name }}</span>
+                <span v-if="cn.member_name && cn.port" class="text-slate-300" aria-hidden="true">·</span>
+                <span v-if="cn.port">{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ cn.port }}</bdi></span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+              <button
+                v-if="cn.single_config"
+                type="button"
+                @click="copyRaw(cn.single_config, `cluster-saved-${cn.id}`)"
+                class="cg-btn-sm cg-btn-secondary"
+              >
+                <CgIcon v-if="copiedKey === `cluster-saved-${cn.id}`" name="check" :size="13" />{{ copiedKey === `cluster-saved-${cn.id}` ? t('已复制') : t('复制配置') }}
+              </button>
+              <button
+                type="button"
+                :disabled="busyKey === `cl-del-${cn.id}`"
+                @click="removeClusterNodeFromClient(cn)"
+                class="cg-btn-sm cg-btn-danger"
+              >
+                <CgSpinner v-if="busyKey === `cl-del-${cn.id}`" :size="13" inherit />{{ busyKey === `cl-del-${cn.id}` ? t('移出中…') : t('移出客户端') }}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 

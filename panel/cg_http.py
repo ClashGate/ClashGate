@@ -436,10 +436,27 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         # Nodes deleted in the draft are still served until 「应用配置」: keep them in the list, marked.
         inbound_items += self._pending_delete_items(listening, pending_items, nodes, inbs)
 
+        cluster_client_nodes = load_client_routing().get("cluster_nodes") or []
+        merged_all_proxies = _merge_client_proxies(all_proxies, cluster_client_nodes)
         all_proxies_yaml = (
-            "proxies:\n" + "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in all_proxies)
-            if all_proxies else ""
+            "proxies:\n" + "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in merged_all_proxies)
+            if merged_all_proxies else ""
         )
+        cluster_client_items = [
+            {
+                "id": cn["id"],
+                "instance": cn["instance"],
+                "member_name": cn["member_name"],
+                "node_key": cn["node_key"],
+                "node_name": cn["node_name"],
+                "name": cn["name"],
+                "kind": cn["kind"],
+                "kind_label": cn["kind_label"],
+                "port": cn["port"],
+                "single_config": "- " + json.dumps({k: v for k, v in cn["client"].items() if k != "skip-cert-verify"}, ensure_ascii=False),
+            }
+            for cn in cluster_client_nodes
+        ]
 
         proxy_items = []
         for p in srv_proxies:
@@ -569,6 +586,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "traffic_detail": traffic["detail"],
             },
             "inbounds": inbound_items,
+            "cluster_client_nodes": cluster_client_items,
             "all_proxies_yaml": all_proxies_yaml,
             "proxies": proxy_items,
             "providers": provider_items,
@@ -930,6 +948,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_dismiss(s, form)
         if path == "/cluster/retry":
             return self.do_cluster_retry(s, form)
+        if path == "/cluster/client-nodes/add":
+            return self.do_cluster_client_node_add(s, form)
+        if path == "/cluster/client-nodes/remove":
+            return self.do_cluster_client_node_remove(s, form)
         if path == "/proxies/add":
             return self.do_add_proxies(s, form)
         if path == "/proxies/delete":

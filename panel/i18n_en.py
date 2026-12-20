@@ -422,6 +422,21 @@ TABLE = [
     ("IP 证书需要 socat，请先在服务器上安装 socat。", "IP certificates need socat. Install socat on the server first."),
     ("请确认公网 IP 为本机地址、云防火墙已放行 TCP 80（IP 证书不支持 Cloudflare DNS），稍后再试。", "Make sure the public IP belongs to this server and the cloud firewall allows TCP 80 (IP certificates do not support Cloudflare DNS), then try again later."),
     ("Mihomo 内核更新正在进行中，请稍候", "Mihomo core update is already in progress, please wait"),
+    ("缺少集群成员或节点参数", "Missing cluster member or node parameters"),
+    ("获取对方节点配置失败：{}", "Failed to fetch node config from the other panel: {}"),
+    ("对方面板上未找到该节点，请刷新后重试", "Node not found on the remote panel; refresh and try again"),
+    ("该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加", "This node is not applied on the remote panel yet. Click “Apply config” there first, then add it"),
+    ("对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置", "This member's version is too old. Upgrade it to v1.61 or later before adding nodes to your client config"),
+    ("已将「{}」添加到本机客户端配置，客户端更新订阅即可生效", "Added “{}” to this server's client config; update the subscription in your client to apply"),
+    ("缺少集群节点标识", "Missing cluster node ID"),
+    ("已从本机客户端配置移出「{}」", "Removed “{}” from this server's client config"),
+    ("已从本机客户端配置移出", "Removed from this server's client config"),
+    ("对方版本过低{}，请升级至 v1.60 及以上版本后重试", "This member's version is too old{}; upgrade it to v1.60 or later and try again"),
+    ("「{}」版本过低{}，请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", "“{}” is too old{}; run clashgate update on that server to upgrade to v1.60 or later first"),
+    ("触发「{}」更新失败：{}", "Failed to trigger update on “{}”: {}"),
+    ("已开始升级，完成后面板会自动重启（约 1 分钟）", "Upgrade started; the panel will restart automatically when done (~1 minute)"),
+    ("升级正在进行中，请稍候", "An upgrade is already in progress, please wait"),
+    ("未找到 clashgate 管理脚本", "clashgate management script not found"),
 ]
 
 _COMPILED = []

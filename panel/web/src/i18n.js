@@ -488,7 +488,6 @@ export const EN = {
  "高速 QUIC / UDP 协议，需证书": "High-speed QUIC / UDP protocol, requires cert",
  "，授权当前域名所在 Zone 的": "and grant this domain's zone",
  "，校验通过后立即生效。": "; applied immediately once validated.",
- "「添加节点」卡片改为随协议平滑伸缩，消除大片留白，首页左右两列高度解耦；精简全站提示文案；支持点击隐藏敏感链接，进一步合并前后端重复逻辑": "The Add Node card now smoothly adapts to each protocol without blank gaps, with independent home columns; tightened UI copy across pages, clickable hide for sensitive links, and unified duplicate helpers",
  "显示密码": "Show password",
  "隐藏密码": "Hide password",
  "登录中…": "Signing in…",
@@ -541,7 +540,15 @@ export const EN = {
  "重置 MCP Token": "Reset MCP token",
  "重置后旧 Token 立即失效，需要更新 AI 客户端配置。确定重置？": "The old token stops working immediately and AI clients must be updated. Reset?",
  "集群成员节点": "Cluster member nodes",
- "只读": "Read-only",
+ "已加入客户端 {n}": "In client: {n}",
+ "添加到客户端": "Add to client",
+ "移出客户端": "Remove from client",
+ "移出中…": "Removing…",
+ "已加入客户端的其他集群节点": "Other cluster nodes added to client",
+ "该节点尚未在对方生效，请先在对方面板点「应用配置」再复制": "This node is not applied on the remote panel yet. Click “Apply config” there first, then copy",
+ "该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加": "This node is not applied on the remote panel yet. Click “Apply config” there first, then add it",
+ "对方版本过低，请先将其升级至 v1.61 及以上后再复制节点配置": "This member's version is too old. Upgrade it to v1.61 or later before copying node configs",
+ "对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置": "This member's version is too old. Upgrade it to v1.61 or later before adding nodes to your client config",
  "刷新": "Refresh",
  "刷新中…": "Refreshing…",
  "加载集群节点失败": "Failed to load cluster nodes",
@@ -559,7 +566,8 @@ export const EN = {
  "更新": "Update",
  "更新中…": "Updating…",
  "更新成员面板": "Update member panel",
- "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute)."
+ "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute).",
+ "集群成员节点支持一键复制配置与添加到本机客户端订阅（支持自动同步最新凭证与随时移出）；修复升级 1.60 后集群缓存旧版本导致节点不可见，以及备份回滚、IPv6 证书、弹框层级与深色/玻璃/圣诞主题等多处问题": "Cluster member nodes now support one-click config copy and importing into this server's client subscription (with auto credential sync and removal); fixed stale cached peer versions hiding nodes after upgrading to 1.60, plus backup rollback, IPv6 certs, modal stacking, and dark/glass/Christmas theme fixes"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

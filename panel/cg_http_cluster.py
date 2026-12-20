@@ -182,7 +182,8 @@ class ClusterRoutesMixin:
                                  "members": cluster_members_view(load_cluster(), skip=link["instance"])})
 
     def _local_inbounds_summary(self) -> list:
-        """Lightweight read-only inbound metadata + cached traffic (no QR, routing, or live controller poll)."""
+        """Lightweight inbound list + cached traffic + live client config (for authenticated cluster peers)."""
+        env = read_env()
         st = mihomo_status()
         listening = set(st.get("listening") or ())
         nodes, inbs = read_nodes(), load_inbounds()
@@ -197,6 +198,7 @@ class ClusterRoutesMixin:
         for n in nodes:
             is_pending = n["name"] in pending_node_names
             nt = node_traffic.get(n["name"]) or empty_nt
+            proxy = {} if is_pending else {k: v for k, v in reality_client(n, env).items() if k != "skip-cert-verify"}
             out.append({
                 "key": f"node:{n['name']}",
                 "name": n["name"],
@@ -211,10 +213,14 @@ class ClusterRoutesMixin:
                 "traffic_total_bytes": int(nt["total_bytes"]),
                 "traffic_display": nt["display"],
                 "traffic_detail": nt["detail"],
+                "client": proxy,
+                "single_config": ("- " + json.dumps(proxy, ensure_ascii=False)) if proxy else "",
             })
         for i in inbs:
             is_pending = i["name"] in pending_node_names
             nt = node_traffic.get(i["name"]) or empty_nt
+            raw_cli = i.get("client") if isinstance(i.get("client"), dict) else {}
+            proxy = {} if (is_pending or not raw_cli) else {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
             out.append({
                 "key": f"inb:{i['id']}",
                 "name": i["name"],
@@ -229,6 +235,8 @@ class ClusterRoutesMixin:
                 "traffic_total_bytes": int(nt["total_bytes"]),
                 "traffic_display": nt["display"],
                 "traffic_detail": nt["detail"],
+                "client": proxy,
+                "single_config": ("- " + json.dumps(proxy, ensure_ascii=False)) if proxy else "",
             })
         for d in self._pending_delete_items(listening, pending_items, nodes, inbs):
             nt = node_traffic.get(d["name"]) or empty_nt
@@ -246,11 +254,13 @@ class ClusterRoutesMixin:
                 "traffic_total_bytes": int(nt["total_bytes"]),
                 "traffic_display": nt["display"],
                 "traffic_detail": nt["detail"],
+                "client": {},
+                "single_config": "",
             })
         return out
 
     def do_cluster_inbounds(self, form):
-        """Peer-authenticated read-only list of this server's inbound nodes (metadata & traffic only)."""
+        """Peer-authenticated list of this server's inbound nodes (metadata, traffic, and live client config)."""
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
@@ -268,8 +278,59 @@ class ClusterRoutesMixin:
             return True
         return "登录会话已过期" in e.remote_msg or "HTTP 404" in str(e) or "HTTP 401" in str(e)
 
+    @staticmethod
+    def _refresh_saved_cluster_client_nodes(fetched_members: list):
+        """Auto-refresh credentials of already-imported cluster client nodes when peers respond with updates."""
+        live_map = {}
+        for m in fetched_members:
+            if not m.get("ok"):
+                continue
+            inst = str(m.get("instance") or "")
+            mname = str(m.get("name") or "")
+            for it in m.get("nodes") or []:
+                cli = it.get("_client")
+                if not inst or not isinstance(cli, dict) or not cli.get("type") or not cli.get("server"):
+                    continue
+                if it.get("pending_reload") or it.get("pending_delete"):
+                    continue
+                live_map[(inst, str(it.get("key") or ""))] = (mname, it, cli)
+        if not live_map:
+            return
+        changed = False
+        with LOCK:
+            cr = load_client_routing()
+            saved = cr.get("cluster_nodes") or []
+            if not saved:
+                return
+            next_nodes = []
+            for entry in saved:
+                hit = live_map.get((entry["instance"], entry["node_key"]))
+                if not hit:
+                    next_nodes.append(entry)
+                    continue
+                mname, it, cli = hit
+                cname = _cluster_client_proxy_name(mname or entry["member_name"], it.get("name") or entry["node_name"])
+                clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
+                clean_cli["name"] = cname
+                updated = {
+                    **entry,
+                    "member_name": mname or entry["member_name"],
+                    "node_name": str(it.get("name") or entry["node_name"]),
+                    "name": cname,
+                    "kind": str(it.get("kind") or entry["kind"]),
+                    "kind_label": str(it.get("kind_label") or entry["kind_label"]),
+                    "port": int(it.get("port") or entry["port"] or 0),
+                    "client": clean_cli,
+                }
+                if updated != entry:
+                    changed = True
+                next_nodes.append(updated)
+            if changed:
+                save_client_routing(cluster_nodes=next_nodes)
+                sync_client_files(live=True)
+
     def fetch_cluster_member_nodes(self) -> list:
-        """Query all linked cluster members in parallel for read-only inbound node lists."""
+        """Query all linked cluster members in parallel for inbound node lists and live client configs."""
         links = list(load_cluster().get("links") or [])
         if not links:
             return []
@@ -304,13 +365,34 @@ class ClusterRoutesMixin:
                         _update_link(link["instance"], **upd)
                     except Exception:
                         pass
+                raw_nodes = resp.get("nodes") if isinstance(resp.get("nodes"), list) else []
+                norm_nodes = []
+                for it in raw_nodes:
+                    if not isinstance(it, dict):
+                        continue
+                    node = dict(it)
+                    raw_cli = node.pop("client", None)
+                    is_live = not (node.get("pending_reload") or node.get("pending_delete"))
+                    if is_live and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server"):
+                        cname = _cluster_client_proxy_name(resp_name, node.get("name"))
+                        clean_cli = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
+                        clean_cli["name"] = cname
+                        node["client_name"] = cname
+                        node["single_config"] = "- " + json.dumps(clean_cli, ensure_ascii=False)
+                        node["has_client_config"] = True
+                        node["_client"] = clean_cli
+                    else:
+                        node["client_name"] = _cluster_client_proxy_name(resp_name, node.get("name"))
+                        node["single_config"] = ""
+                        node["has_client_config"] = False
+                    norm_nodes.append(node)
                 return {
                     **base,
                     "ok": True,
                     "reason": "",
                     "version": resp_ver,
                     "name": resp_name,
-                    "nodes": resp.get("nodes") if isinstance(resp.get("nodes"), list) else [],
+                    "nodes": norm_nodes,
                     "error": "",
                 }
             except ClusterRemoteError as e:
@@ -330,7 +412,95 @@ class ClusterRoutesMixin:
                 return {**base, "ok": False, "reason": "error", "nodes": [], "error": str(e)[:200]}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
-            return list(pool.map(_one, links))
+            members = list(pool.map(_one, links))
+        try:
+            self._refresh_saved_cluster_client_nodes(members)
+        except Exception as e:
+            sys.stderr.write(f"cluster client nodes refresh warning: {e}\n")
+        for m in members:
+            for it in m.get("nodes") or []:
+                it.pop("_client", None)
+        return members
+
+    def do_cluster_client_node_add(self, s, form):
+        """Fetch live client config from a cluster member and add it to this server's client subscription."""
+        inst = str(form.get("instance") or "").strip()
+        nkey = str(form.get("node_key") or "").strip()
+        if not inst or not nkey:
+            return self.respond_mutation(s, "缺少集群成员或节点参数", False)
+        link = _link_by(load_cluster(), instance=inst)
+        if not link:
+            return self.respond_mutation(s, "集群成员不存在", False)
+        try:
+            resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=8)
+        except ClusterRemoteError as e:
+            if self._is_legacy_cluster_error(e):
+                return self.respond_mutation(s, "对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置", False)
+            return self.respond_mutation(s, f"获取对方节点配置失败：{e}", False)
+        except ClusterError as e:
+            return self.respond_mutation(s, f"获取对方节点配置失败：{e}", False)
+        member_name = str(resp.get("name") or link.get("name") or "").strip()
+        raw_nodes = resp.get("nodes") if isinstance(resp.get("nodes"), list) else []
+        target = next((it for it in raw_nodes if isinstance(it, dict) and str(it.get("key") or "") == nkey), None)
+        if not target:
+            return self.respond_mutation(s, "对方面板上未找到该节点，请刷新后重试", False)
+        if target.get("pending_reload") or target.get("pending_delete"):
+            return self.respond_mutation(s, "该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加", False)
+        raw_cli = target.get("client")
+        if not isinstance(raw_cli, dict) or not raw_cli.get("type") or not raw_cli.get("server"):
+            return self.respond_mutation(s, "对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置", False)
+        node_name = str(target.get("name") or raw_cli.get("name") or "").strip()
+        proxy_name = _cluster_client_proxy_name(member_name, node_name)
+        clean_cli = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
+        clean_cli["name"] = proxy_name
+        cid = f"{inst}:{nkey}"
+        entry = {
+            "id": cid,
+            "instance": inst,
+            "member_name": member_name,
+            "node_key": nkey,
+            "node_name": node_name,
+            "name": proxy_name,
+            "kind": str(target.get("kind") or clean_cli.get("type") or ""),
+            "kind_label": str(target.get("kind_label") or KIND_ZH.get(str(target.get("kind") or ""), "")),
+            "port": int(target.get("port") or clean_cli.get("port") or 0),
+            "client": clean_cli,
+            "added_at": int(time.time()),
+        }
+        with LOCK:
+            cr = load_client_routing()
+            cur = [x for x in (cr.get("cluster_nodes") or []) if x.get("id") != cid]
+            cur.append(entry)
+            save_client_routing(cluster_nodes=cur)
+            sync_client_files(live=True)
+        return self.respond_mutation(s, f"已将「{proxy_name}」添加到本机客户端配置，客户端更新订阅即可生效", True)
+
+    def do_cluster_client_node_remove(self, s, form):
+        """Remove a previously added cluster member node from this server's client subscription."""
+        cid = str(form.get("id") or "").strip()
+        if not cid:
+            inst = str(form.get("instance") or "").strip()
+            nkey = str(form.get("node_key") or "").strip()
+            if inst and nkey:
+                cid = f"{inst}:{nkey}"
+        if not cid:
+            return self.respond_mutation(s, "缺少集群节点标识", False)
+        removed_name = ""
+        with LOCK:
+            cr = load_client_routing()
+            cur = cr.get("cluster_nodes") or []
+            keep = []
+            for x in cur:
+                if x.get("id") == cid:
+                    removed_name = str(x.get("name") or x.get("node_name") or "")
+                else:
+                    keep.append(x)
+            if len(keep) != len(cur):
+                save_client_routing(cluster_nodes=keep)
+                sync_client_files(live=True)
+        if removed_name:
+            return self.respond_mutation(s, f"已从本机客户端配置移出「{removed_name}」", True)
+        return self.respond_mutation(s, "已从本机客户端配置移出", True)
 
     def do_cluster_nodes_ui(self, s):
         members = self.fetch_cluster_member_nodes()

@@ -3644,11 +3644,13 @@ class GeoDataTest(unittest.TestCase):
         for extra in ("import_routing_group", "rename_routing_group", "reorder_routing_groups",
                       "add_routing_rule_provider", "delete_routing_rule_provider",
                       "get_client_routing", "set_client_rules", "set_client_template",
-                      "list_cluster_nodes", "add_cluster_member", "remove_cluster_member", "sync_cluster",
+                      "list_cluster_nodes", "add_cluster_node_to_client", "remove_cluster_node_from_client",
+                      "add_cluster_member", "remove_cluster_member", "sync_cluster",
                       "switch_cert_mode", "update_cf_token", "update_core", "upgrade_panel"):
             self.assertIn(extra, tool_names)
 
-        # 5. Peer cluster inbounds endpoint uses lightweight _local_inbounds_summary (no secrets, no build_client_state)
+        # 5. Peer cluster inbounds endpoint uses lightweight _local_inbounds_summary (no build_client_state;
+        # returns live client config without skip-cert-verify, and hides pending nodes' client config)
         h_ci = object.__new__(P.Panel)
         h_ci._cluster_link_auth = lambda form: ({"instance": "a" * 32, "name": "peer"}, None)
         h_ci.build_client_state = mock.Mock(side_effect=AssertionError("must not call heavy build_client_state"))
@@ -3657,6 +3659,8 @@ class GeoDataTest(unittest.TestCase):
             "port": 28443, "listening": True, "pending_reload": False, "pending_delete": False,
             "traffic_up_bytes": 10, "traffic_down_bytes": 20, "traffic_total_bytes": 30,
             "traffic_display": "30 B", "traffic_detail": "↑ 10 B · ↓ 20 B",
+            "client": {"name": "n1", "type": "vless", "server": "1.2.3.4", "port": 28443},
+            "single_config": '- {"name": "n1", "type": "vless", "server": "1.2.3.4", "port": 28443}',
         }]
         sent = []
         h_ci._cjson = lambda code, obj: sent.append((code, obj))
@@ -3664,9 +3668,33 @@ class GeoDataTest(unittest.TestCase):
         self.assertEqual(sent[0][0], 200)
         self.assertTrue(sent[0][1]["ok"])
         node0 = sent[0][1]["nodes"][0]
-        self.assertNotIn("single_config", node0)
-        self.assertNotIn("readable_config", node0)
+        self.assertIn("single_config", node0)
+        self.assertNotIn("skip-cert-verify", node0["client"])
         self.assertEqual(node0["traffic_display"], "30 B")
+
+        # Verify real _local_inbounds_summary strips skip-cert-verify and withholds pending nodes' config
+        h_real = object.__new__(P.Panel)
+        sample_inbs = [
+            {"id": "live1", "name": "live-ss", "kind": "shadowsocks", "port": 31011,
+             "client": {"name": "live-ss", "type": "ss", "server": "1.2.3.4", "port": 31011, "password": "pw", "skip-cert-verify": True}},
+            {"id": "pend1", "name": "pend-ss", "kind": "shadowsocks", "port": 31012,
+             "client": {"name": "pend-ss", "type": "ss", "server": "1.2.3.4", "port": 31012, "password": "pw"}},
+        ]
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "read_env": lambda: {"SERVER_IP": "1.2.3.4", "DOMAIN": "ex.sslip.io"},
+            "mihomo_status": lambda: {"listening": [31011]},
+            "read_nodes": lambda: [],
+            "load_inbounds": lambda: sample_inbs,
+            "load_pending_reload": lambda: {"items": [{"op": "add", "name": "pend-ss"}]},
+            "get_cached_traffic_by_node": lambda: {},
+        }):
+            summ = h_real._local_inbounds_summary()
+        by_name = {x["name"]: x for x in summ}
+        self.assertEqual(by_name["live-ss"]["client"].get("password"), "pw")
+        self.assertNotIn("skip-cert-verify", by_name["live-ss"]["client"])
+        self.assertTrue(by_name["live-ss"]["single_config"].startswith("- "))
+        self.assertEqual(by_name["pend-ss"]["client"], {})
+        self.assertEqual(by_name["pend-ss"]["single_config"], "")
 
         nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         cluster_js = read(os.path.join(REPO, "panel/web/src/composables/useCluster.js"))
@@ -3812,6 +3840,129 @@ class GeoDataTest(unittest.TestCase):
             self.assertIn("Shadowsocks-31552", add_res[-1][1])
         finally:
             P.atomic_write(P.INBOUNDS, json.dumps(old_inbs), 0o600)
+
+    def test_cluster_client_nodes_copy_and_import(self):
+        """1.61: copy cluster member node configs and add/remove them in this server's client subscription."""
+        from unittest import mock
+
+        # 1. Proxy naming & deduplication + skip-cert-verify stripping
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "VlessReality"), "Tokyo-VlessReality")
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "Tokyo-VlessReality"), "Tokyo-VlessReality")
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "Tokyo"), "Tokyo")
+        merged = P._merge_client_proxies(
+            [{"name": "Tokyo-ss1", "type": "ss", "server": "1.1.1.1", "port": 1000, "skip-cert-verify": True}],
+            [
+                {"id": "a:inb:1", "instance": "a" * 32, "member_name": "Tokyo", "node_key": "inb:1",
+                 "node_name": "ss1", "name": "Tokyo-ss1", "port": 31001,
+                 "client": {"name": "ss1", "type": "ss", "server": "2.2.2.2", "port": 31001, "password": "p1", "skip-cert-verify": True}},
+                {"id": "b:inb:2", "instance": "b" * 32, "member_name": "Tokyo", "node_key": "inb:2",
+                 "node_name": "ss1", "name": "Tokyo-ss1", "port": 31001,
+                 "client": {"name": "ss1", "type": "ss", "server": "3.3.3.3", "port": 31001, "password": "p2"}},
+            ],
+        )
+        self.assertEqual([p["name"] for p in merged], ["Tokyo-ss1", "Tokyo-ss1-31001", "Tokyo-ss1-2"])
+        for p in merged:
+            self.assertNotIn("skip-cert-verify", p)
+
+        # 2. Add, render subscription, auto-refresh rotated credentials, reject v1.60/pending, and remove
+        saved_cr = read(P.CLIENT_ROUTING_JSON) if os.path.exists(P.CLIENT_ROUTING_JSON) else None
+        if os.path.exists(P.CLIENT_ROUTING_JSON):
+            os.remove(P.CLIENT_ROUTING_JSON)
+        try:
+            inst_a = "a" * 32
+            inst_old = "b" * 32
+            links = [
+                {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                {"instance": inst_old, "id": "m2", "name": "Legacy60", "url": "https://old.example:8443", "version": "1.60"},
+            ]
+            peer_state = {"pw": "secret-v1"}
+
+            def fake_call(link, path, extra=None, timeout=8):
+                if link["instance"] == inst_old:
+                    return {"ok": True, "name": "Legacy60", "version": "1.60",
+                            "nodes": [{"key": "node:n1", "name": "n1", "kind": "vless-reality", "port": 28443}]}
+                return {
+                    "ok": True, "name": "Tokyo", "version": "1.61",
+                    "nodes": [
+                        {
+                            "key": "inb:ss1", "name": "ss1", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                            "port": 31001, "listening": True, "pending_reload": False, "pending_delete": False,
+                            "client": {"name": "ss1", "type": "ss", "server": "tokyo.example", "port": 31001,
+                                       "cipher": "aes-256-gcm", "password": peer_state["pw"], "skip-cert-verify": True},
+                        },
+                        {
+                            "key": "inb:pend", "name": "pend", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                            "port": 31002, "listening": False, "pending_reload": True, "pending_delete": False,
+                            "client": {},
+                        },
+                    ],
+                }
+
+            h = object.__new__(P.Panel)
+            muts = []
+            h.respond_mutation = lambda s, msg, ok=True, detail="": muts.append((ok, msg))
+            sync_calls = []
+
+            with mock.patch.dict(P.cg_http_cluster.__dict__, {
+                "load_cluster": lambda: {"links": links},
+                "cluster_call": fake_call,
+                "sync_client_files": lambda live=True: sync_calls.append(live),
+            }):
+                # Reject v1.60 peer lacking client config
+                h.do_cluster_client_node_add({}, {"instance": inst_old, "node_key": "node:n1"})
+                self.assertFalse(muts[-1][0])
+                self.assertIn("v1.61", muts[-1][1])
+
+                # Reject pending node
+                h.do_cluster_client_node_add({}, {"instance": inst_a, "node_key": "inb:pend"})
+                self.assertFalse(muts[-1][0])
+                self.assertIn("应用配置", muts[-1][1])
+
+                # Happy path add
+                h.do_cluster_client_node_add({}, {"instance": inst_a, "node_key": "inb:ss1"})
+                self.assertTrue(muts[-1][0], muts[-1])
+                self.assertIn("Tokyo-ss1", muts[-1][1])
+                self.assertEqual(len(sync_calls), 1)
+
+                sub1 = P.render_subscription(P.read_env(), live=False)
+                self.assertIn('"name": "Tokyo-ss1"', sub1)
+                self.assertIn('"password": "secret-v1"', sub1)
+                self.assertIn('      - "Tokyo-ss1"\n', sub1)
+                self.assertNotIn("skip-cert-verify", sub1)
+
+                # Rotate credential on remote peer -> fetch_cluster_member_nodes auto-refreshes saved node
+                peer_state["pw"] = "secret-v2"
+                members = h.fetch_cluster_member_nodes()
+                self.assertTrue(members[0]["ok"])
+                self.assertTrue(members[0]["nodes"][0]["has_client_config"])
+                self.assertIn("secret-v2", members[0]["nodes"][0]["single_config"])
+                self.assertNotIn("_client", members[0]["nodes"][0])
+                self.assertFalse(members[1]["nodes"][0]["has_client_config"])
+                sub2 = P.render_subscription(P.read_env(), live=False)
+                self.assertIn('"password": "secret-v2"', sub2)
+                self.assertNotIn('"password": "secret-v1"', sub2)
+
+                # Remove from client subscription
+                h.do_cluster_client_node_remove({}, {"id": f"{inst_a}:inb:ss1"})
+                self.assertTrue(muts[-1][0], muts[-1])
+                self.assertIn("Tokyo-ss1", muts[-1][1])
+                sub3 = P.render_subscription(P.read_env(), live=False)
+                self.assertNotIn("Tokyo-ss1", sub3)
+        finally:
+            if saved_cr is None:
+                if os.path.exists(P.CLIENT_ROUTING_JSON):
+                    os.remove(P.CLIENT_ROUTING_JSON)
+            else:
+                P.atomic_write(P.CLIENT_ROUTING_JSON, saved_cr, 0o600)
+
+        # 3. UI & shell invariants
+        nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        self.assertIn('id="cluster-client-orphans"', nodes_vue)
+        self.assertIn("addClusterNodeToClient", nodes_vue)
+        self.assertIn("removeClusterNodeFromClient", nodes_vue)
+        core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
+        self.assertIn("client_routing.json", core_sh)
+        self.assertIn(".cluster_nodes", core_sh)
 
 
 if __name__ == "__main__":

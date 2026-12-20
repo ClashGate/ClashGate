@@ -522,6 +522,13 @@ render_client() {
       names+="      - $cname"$'\n'
     done < <(jq -r '.[] | (.name // .client.name) as $n | "\(.client | del(.["skip-cert-verify"]) | .name = $n | tojson)\t\($n | tojson)"' "$CS_ETC/inbounds.json" 2>/dev/null || true)
   fi
+  if [[ -f $CS_ETC/client_routing.json ]]; then
+    while IFS=$'\t' read -r line cname; do
+      [[ -n $line ]] || continue
+      proxies+="  - $line"$'\n'
+      names+="      - $cname"$'\n'
+    done < <(jq -r '(.cluster_nodes // [])[] | (.name // .client.name) as $n | select(.client != null) | "\(.client | del(.["skip-cert-verify"]) | .name = $n | tojson)\t\($n | tojson)"' "$CS_ETC/client_routing.json" 2>/dev/null || true)
+  fi
   install -d -m 700 "$CLIENT_DIR"
   p_arg="${proxies%$'\n'}"; [[ -n $p_arg ]] || p_arg="  []"
   n_arg="${names%$'\n'}";   [[ -n $n_arg ]] || n_arg='      - "DIRECT"'

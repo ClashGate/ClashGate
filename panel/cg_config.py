@@ -1382,7 +1382,8 @@ def sync_client_files(live: bool = False):
     try:
         env = read_env()
         nodes, inbs = live_nodes_and_inbounds() if live else (read_nodes(), load_inbounds())
-        proxies = [reality_client(n, env) for n in nodes] + [i["client"] for i in inbs]
+        local_proxies = [reality_client(n, env) for n in nodes] + [i["client"] for i in inbs]
+        proxies = _merge_client_proxies(local_proxies, load_client_routing().get("cluster_nodes"))
         os.makedirs(CLIENT_DIR, mode=0o700, exist_ok=True)
         atomic_write(CLIENT_DIR + "/mihomo-client.yaml", render_subscription(env, live=live), 0o600)
         p_body = "".join("  - " + json.dumps(p, ensure_ascii=False) + "\n" for p in proxies) if proxies else "  []\n"
@@ -1885,8 +1886,86 @@ def sanitize_doh_url_line(line: str) -> str:
     return re.sub(r'(https?://[^\s"\'#]+/dns-query)#[^\s"\']*', r'\1', line)
 
 
+def _cluster_client_proxy_name(member_name: str, node_name: str) -> str:
+    """Build a collision-resistant client proxy name for a cluster member's inbound node."""
+    mn = str(member_name or "").strip()
+    nn = str(node_name or "").strip()
+    if mn and nn:
+        if nn.lower() == mn.lower() or nn.lower().startswith(mn.lower() + "-"):
+            return nn
+        return f"{mn}-{nn}"
+    return nn or mn or "ClusterNode"
+
+
+def _sanitize_cluster_client_nodes(items) -> list:
+    out = []
+    seen_ids = set()
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        inst = str(it.get("instance") or "").strip()
+        nkey = str(it.get("node_key") or "").strip()
+        cid = str(it.get("id") or (f"{inst}:{nkey}" if inst and nkey else "")).strip()
+        cli = it.get("client")
+        if not cid or cid in seen_ids or not isinstance(cli, dict) or not cli.get("type") or not cli.get("server"):
+            continue
+        mname = str(it.get("member_name") or "").strip()
+        nname = str(it.get("node_name") or cli.get("name") or "").strip()
+        cname = str(it.get("name") or _cluster_client_proxy_name(mname, nname)).strip()
+        clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
+        clean_cli["name"] = cname
+        try:
+            port = int(it.get("port") or clean_cli.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        kind = str(it.get("kind") or clean_cli.get("type") or "").strip()
+        seen_ids.add(cid)
+        out.append({
+            "id": cid,
+            "instance": inst,
+            "member_name": mname,
+            "node_key": nkey,
+            "node_name": nname,
+            "name": cname,
+            "kind": kind,
+            "kind_label": str(it.get("kind_label") or KIND_ZH.get(kind, kind)),
+            "port": port,
+            "client": clean_cli,
+            "added_at": int(it.get("added_at") or 0),
+        })
+    return out
+
+
+def _merge_client_proxies(local_proxies: list, cluster_nodes=None) -> list:
+    """Combine local client proxies with added cluster member proxies, ensuring unique names and no skip-cert-verify."""
+    out = []
+    used = set()
+    for p in local_proxies or []:
+        if not isinstance(p, dict):
+            continue
+        clean = {k: v for k, v in p.items() if k != "skip-cert-verify"}
+        nm = str(clean.get("name") or "")
+        if nm:
+            used.add(nm)
+        out.append(clean)
+    for cn in _sanitize_cluster_client_nodes(cluster_nodes):
+        clean = dict(cn["client"])
+        base = str(cn.get("name") or clean.get("name") or "ClusterNode").strip()
+        cand = base
+        if cand in used and cn.get("port"):
+            cand = f"{base}-{cn['port']}"
+        idx = 2
+        while cand in used:
+            cand = f"{base}-{idx}"
+            idx += 1
+        clean["name"] = cand
+        used.add(cand)
+        out.append(clean)
+    return out
+
+
 def load_client_routing() -> dict:
-    out = {"extra_rules": [], "custom_yaml": ""}
+    out = {"extra_rules": [], "custom_yaml": "", "cluster_nodes": []}
     try:
         with open(CLIENT_ROUTING_JSON) as f:
             raw = json.load(f)
@@ -1897,12 +1976,13 @@ def load_client_routing() -> dict:
             cy = raw.get("custom_yaml")
             if isinstance(cy, str):
                 out["custom_yaml"] = cy
+            out["cluster_nodes"] = _sanitize_cluster_client_nodes(raw.get("cluster_nodes"))
     except Exception:
         pass
     return out
 
 
-def save_client_routing(extra_rules=None, custom_yaml=None) -> dict:
+def save_client_routing(extra_rules=None, custom_yaml=None, cluster_nodes=None) -> dict:
     cur = load_client_routing()
     if extra_rules is not None:
         cleaned = []
@@ -1918,6 +1998,8 @@ def save_client_routing(extra_rules=None, custom_yaml=None) -> dict:
         cur["extra_rules"] = cleaned
     if custom_yaml is not None:
         cur["custom_yaml"] = str(custom_yaml)
+    if cluster_nodes is not None:
+        cur["cluster_nodes"] = _sanitize_cluster_client_nodes(cluster_nodes)
     atomic_write(CLIENT_ROUTING_JSON, json.dumps(cur, indent=2, ensure_ascii=False) + "\n", 0o600)
     return cur
 
@@ -1955,15 +2037,15 @@ def _format_client_rule(rule: str) -> str:
 
 
 def render_subscription(env: dict, live: bool = True) -> str:
-    """Full mihomo client config: install Reality nodes + panel/custom inbounds, via client.yaml.tpl.
+    """Full mihomo client config: install Reality nodes + panel/custom inbounds + added cluster nodes.
 
     live=True (subscription link) uses the running state, not unsaved drafts."""
     nodes, inbs = live_nodes_and_inbounds() if live else (read_nodes(), load_inbounds())
-    raw_proxies = [reality_client(n, env) for n in nodes] + [i["client"] for i in inbs]
-    proxies = [{k: v for k, v in p.items() if k != "skip-cert-verify"} for p in raw_proxies]
+    cr = load_client_routing()
+    local_proxies = [reality_client(n, env) for n in nodes] + [i["client"] for i in inbs]
+    proxies = _merge_client_proxies(local_proxies, cr.get("cluster_nodes"))
     p_lines = "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in proxies) if proxies else "  []"
     n_lines = "\n".join("      - " + json.dumps(p["name"], ensure_ascii=False) for p in proxies) if proxies else '      - "DIRECT"'
-    cr = load_client_routing()
     extra_rules = cr.get("extra_rules") or []
     custom_yaml = cr.get("custom_yaml") or ""
     if custom_yaml.strip():
