@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -1601,8 +1601,9 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("t('连接失败')", row)
         self.assertIn("t('互联不完整')", row)
         head = cl[cl.index("t('集群成员')"):cl.index('v-for="m in state.cluster.members"')]
-        for k in ("memberCounts.ok", "memberCounts.bad", 'v-if="memberCounts.waiting"'):
+        for k in ("memberCounts.ok", 'v-if="memberCounts.bad"', 'v-if="memberCounts.waiting"'):
             self.assertIn(k, head)
+        self.assertIn("upgradeClusterMember(m)", row)
         self.assertIn("const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)", cl)
         for f in ("pages/OutboundsPage.vue", "pages/ClusterPage.vue"):
             self.assertNotIn("rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums",
@@ -3670,6 +3671,39 @@ class GeoDataTest(unittest.TestCase):
         nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         self.assertIn('id="cluster-nodes-section"', nodes_vue)
         self.assertIn("/api/cluster/nodes", nodes_vue)
+        self.assertIn("old_version", nodes_vue)
+
+        # 6. Cluster members below v1.60 (or returning legacy 401 session expired) report old_version
+        h_cn = object.__new__(P.Panel)
+        links = [
+            {"instance": "a" * 32, "id": "1", "name": "old", "url": "https://a.example", "version": "1.54"},
+            {"instance": "b" * 32, "id": "2", "name": "unver", "url": "https://b.example", "version": ""},
+        ]
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "load_cluster": lambda: {"links": links},
+            "cluster_call": mock.Mock(side_effect=P.ClusterRemoteError("err", "", "登录会话已过期，请刷新页面重新登录")),
+        }):
+            out_m = h_cn.fetch_cluster_member_nodes()
+        self.assertEqual([m["reason"] for m in out_m], ["old_version", "old_version"])
+        self.assertIn("v1.60", out_m[0]["error"])
+        self.assertNotIn("登录会话已过期", out_m[1]["error"])
+
+        # 7. Cluster member upgrade rejects < 1.60 and calls /api/cluster/upgrade on >= 1.60
+        muts = []
+        h_cn.respond_mutation = lambda s, msg, ok, detail="": muts.append((ok, msg))
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "load_cluster": lambda: {"links": [
+                {"instance": "a" * 32, "id": "old1", "name": "old-node", "url": "https://a.example", "version": "1.54"},
+                {"instance": "b" * 32, "id": "new1", "name": "new-node", "url": "https://b.example", "version": "1.60"},
+            ]},
+            "cluster_call": mock.Mock(return_value={"ok": True, "msg": "已开始升级"}),
+        }) as _:
+            h_cn.do_cluster_upgrade_member({}, {"id": "old1"})
+            h_cn.do_cluster_upgrade_member({}, {"id": "new1"})
+        self.assertFalse(muts[0][0])
+        self.assertIn("v1.60", muts[0][1])
+        self.assertTrue(muts[1][0])
+        self.assertIn("已开始升级", muts[1][1])
 
 
 if __name__ == "__main__":

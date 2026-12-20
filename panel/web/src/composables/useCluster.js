@@ -191,6 +191,16 @@ export function useCluster(p) {
     })
   }
 
+  function upgradeClusterMember(m) {
+    openConfirmDialog({
+      title: t('更新成员面板'),
+      message: t('确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。', { name: m.name }),
+      confirmText: t('确认更新'),
+      tone: 'amber',
+      onConfirm: () => postAction('/cluster/upgrade', { id: m.id }, `cl-up-${m.id}`),
+    })
+  }
+
   const listSep = computed(() => ({ zh: '、', fa: '، ' })[lang.value] || ', ')
 
   // 检查. Also with no members: another panel may have added this one since the page was loaded.
@@ -259,6 +269,7 @@ export function useCluster(p) {
     clusterPwErr,
     submitAddCluster,
     removeClusterMember,
+    upgradeClusterMember,
     listSep,
     syncCluster,
     leaveCluster,

@@ -279,14 +279,14 @@ watch(clusterMemberCount, (n, prev) => {
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <span class="cg-live" :class="m.ok ? 'is-ok' : 'is-warn'"></span>
               <span class="font-bold text-sm text-slate-900 cg-wrap">{{ m.name || m.url }}</span>
-              <bdi v-if="m.version" dir="ltr" class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-white text-slate-600 border border-slate-200 tabular-nums">v{{ m.version }}</bdi>
             </div>
             <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).length }) }}</span>
+            <span v-else-if="m.reason === 'old_version'" class="text-xs text-amber-700">{{ t('版本过低') }}</span>
             <span v-else class="text-xs text-amber-700">{{ t('暂无法获取节点') }}</span>
           </div>
 
           <div v-if="!m.ok" class="px-4 py-3 text-xs text-slate-500">
-            {{ m.error || t('对方暂不可达，或面板版本较旧暂不支持节点列表接口。') }}
+            {{ m.reason === 'old_version' ? t('对方版本过低，请升级至 v1.60 及以上版本后重试。') : (m.error || t('对方暂不可达，或面板版本较旧暂不支持节点列表接口。')) }}
           </div>
           <div v-else-if="!(m.nodes || []).length" class="px-4 py-3 text-xs text-slate-500">
             {{ t('该成员暂无入站节点') }}

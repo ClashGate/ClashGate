@@ -1,6 +1,7 @@
 """Cluster HTTP routes mixin for Panel."""
 import concurrent.futures
 import json
+import os
 import sys
 import threading
 import time
@@ -203,29 +204,50 @@ class ClusterRoutesMixin:
         links = list(load_cluster().get("links") or [])
         if not links:
             return []
+        min_ver = parse_version_tuple("1.60")
 
         def _one(link):
+            ver = str(link.get("version") or "").strip()
             base = {
                 "instance": link.get("instance", ""),
                 "id": link.get("id", ""),
                 "name": link.get("name", ""),
                 "url": link.get("url", ""),
-                "version": link.get("version", ""),
+                "version": ver,
             }
+            if ver and parse_version_tuple(ver) < min_ver:
+                return {
+                    **base,
+                    "ok": False,
+                    "reason": "old_version",
+                    "nodes": [],
+                    "error": f"对方版本过低（v{ver}），请升级至 v1.60 及以上版本后重试",
+                }
             try:
                 resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=4)
                 return {
                     **base,
                     "ok": True,
+                    "reason": "",
                     "version": str(resp.get("version") or base["version"]),
                     "name": str(resp.get("name") or base["name"]),
                     "nodes": resp.get("nodes") if isinstance(resp.get("nodes"), list) else [],
                     "error": "",
                 }
+            except ClusterRemoteError as e:
+                if not e.code and ("登录会话已过期" in e.remote_msg or "HTTP 404" in str(e)):
+                    return {
+                        **base,
+                        "ok": False,
+                        "reason": "old_version",
+                        "nodes": [],
+                        "error": "对方版本过低，请升级至 v1.60 及以上版本后重试",
+                    }
+                return {**base, "ok": False, "reason": "error", "nodes": [], "error": str(e)}
             except ClusterError as e:
-                return {**base, "ok": False, "nodes": [], "error": str(e)}
+                return {**base, "ok": False, "reason": "error", "nodes": [], "error": str(e)}
             except Exception as e:
-                return {**base, "ok": False, "nodes": [], "error": str(e)[:200]}
+                return {**base, "ok": False, "reason": "error", "nodes": [], "error": str(e)[:200]}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
             return list(pool.map(_one, links))
@@ -234,6 +256,46 @@ class ClusterRoutesMixin:
         members = self.fetch_cluster_member_nodes()
         return self.send(200, json.dumps({"ok": True, "members": members}, ensure_ascii=False),
                          "application/json; charset=utf-8")
+
+    def do_cluster_upgrade(self, form):
+        """Peer-authenticated remote upgrade trigger (detached, same as /action/upgrade-self)."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        cmd_bin = CLASHGATE_BIN if os.path.isfile(CLASHGATE_BIN) else "/usr/local/bin/clashgate"
+        if not os.path.isfile(cmd_bin):
+            return self._cjson(500, {"ok": False, "code": "error", "msg": "未找到 clashgate 管理脚本"})
+        with LOCK:
+            cur = load_upgrade_status()
+            if cur.get("state") == "running" and time.time() - float(cur.get("started_at") or 0) < 600:
+                return self._cjson(200, {"ok": True, "running": True, "msg": "升级正在进行中，请稍候"})
+            job_err = start_upgrade_job(cmd_bin)
+        if job_err:
+            return self._cjson(500, {"ok": False, "code": "error", "msg": f"升级失败：{job_err}"})
+        return self._cjson(200, {"ok": True, "running": True, "msg": "已开始升级，完成后面板会自动重启（约 1 分钟）"})
+
+    def do_cluster_upgrade_member(self, s, form):
+        st = load_cluster()
+        x = _link_by(st, lid=str(form.get("id") or ""))
+        if not x:
+            return self.respond_mutation(s, "集群成员不存在", False)
+        name = x.get("name", "")
+        ver = str(x.get("version") or "").strip()
+        if ver and parse_version_tuple(ver) < parse_version_tuple("1.60"):
+            return self.respond_mutation(
+                s, f"「{name}」版本过低（v{ver}），请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", False
+            )
+        try:
+            resp = cluster_call(x, "/api/cluster/upgrade", {}, timeout=20)
+        except ClusterRemoteError as e:
+            if not e.code and ("登录会话已过期" in e.remote_msg or "HTTP 404" in str(e)):
+                return self.respond_mutation(
+                    s, f"「{name}」版本过低，请先在对方服务器上执行 clashgate update 升至 v1.60 及以上", False
+                )
+            return self.respond_mutation(s, f"触发「{name}」更新失败：{e}", False)
+        except ClusterError as e:
+            return self.respond_mutation(s, f"触发「{name}」更新失败：{e}", False)
+        return self.respond_mutation(s, f"「{name}」：{resp.get('msg') or '已开始升级'}", True)
 
     def do_cluster_expect(self, form):
         """A member vouches for another panel: accept one pairing from it with this ticket."""

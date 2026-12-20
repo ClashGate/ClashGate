@@ -863,6 +863,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_node(form)
         if path == "/api/cluster/inbounds":
             return self.do_cluster_inbounds(form)
+        if path == "/api/cluster/upgrade":
+            return self.do_cluster_upgrade(form)
         tok, s = self.session()
         if not s:
             if self.is_ajax():
@@ -912,6 +914,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_add(s, form)
         if path == "/cluster/remove":
             return self.do_cluster_remove(s, form)
+        if path == "/cluster/upgrade":
+            return self.do_cluster_upgrade_member(s, form)
         if path == "/cluster/sync":
             return self.do_cluster_sync(s, form)
         if path == "/cluster/leave":

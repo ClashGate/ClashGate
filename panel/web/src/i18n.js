@@ -422,7 +422,7 @@ export const EN = {
  "更新时连接会短暂中断。": "Connections drop briefly during the update.",
  "正在申请证书…": "Requesting certificate…",
  "确定更换订阅链接？需点击顶部「应用配置」后新订阅链接才会生效（应用后旧链接失效）。在服务器上执行 clashgate reset-sub 则会立即更换。": "Change the subscription link? The new link takes effect after you click “Apply config” at the top (the old link stops working then). Running clashgate reset-sub on the server changes it immediately instead.",
- "确认更新": "Update now",
+ "确认更新": "Update",
  "立即申请": "Request now",
  "立即申请 / 续期": "Request / renew now",
  "端口模式需要准备什么": "What port mode needs",
@@ -448,7 +448,6 @@ export const EN = {
  "节点还没有生效，请先点顶部「应用配置」再复制": "This node is not applied yet. Click “Apply config” at the top first, then copy",
  "关闭后会切换回默认模式并立即生效，默认模式恢复成开启自定义服务端之前的样子，自定义模式里的改动不会带过去；自定义配置单独保存，重新开启后可以重新载入。": "Turning it off switches back to the default mode right away, as it was before custom server was turned on; changes made in custom mode are not carried over. The custom config is kept separately and can be loaded again when you turn this back on.",
  "关闭并切回默认模式": "Turn off and switch to default mode",
- "「玻璃」皮肤升级为液态玻璃质感（高通透折射高光、胶囊控件与弹性交互）；圣诞节前后三天（12 月 22–28 日）默认切换圣诞主题彩蛋": "Upgraded the Glass skin to a Liquid Glass look (optical translucency, specular rims, capsule controls, and springy feedback); defaults to the Christmas theme as an Easter egg around Christmas (Dec 22–28)",
  "Cloudflare 解析请设为灰云（DNS only）。": "Set Cloudflare DNS to grey cloud (DNS only).",
  "HTTP/2 与 HTTP/3 隐蔽隧道，需证书": "Stealth HTTP/2 & HTTP/3 tunnel, requires cert",
  "XHTTP 传输，内置后量子加密，支持 CDN": "XHTTP transport with post-quantum encryption, CDN-ready",
@@ -514,7 +513,6 @@ export const EN = {
  "节点": "Nodes",
  "管理节点": "Manage nodes",
  "备份与恢复": "Backup & restore",
- "导出节点、分流、集群、面板设置与证书为 .tar.gz；恢复前自动校验配置，失败自动回滚。": "Export nodes, routing, cluster, panel settings and certificates as .tar.gz; restore validates the config and rolls back automatically on failure.",
  "导出中…": "Exporting…",
  "导出备份": "Export backup",
  "恢复中…": "Restoring…",
@@ -534,7 +532,6 @@ export const EN = {
  "复制命令": "Copy command",
  "修复 1.58 懒加载分包缺少 type=\"module\" 导致的白屏问题，并拆分共享分包避免切换页面时重复挂载入口": "Fixed the 1.58 blank-page issue caused by lazy-loaded chunks missing type=\"module\", and split shared code into its own chunk to avoid double-mounting on tab switches",
  "MCP 接口": "MCP API",
- "通过 Streamable HTTP（POST /mcp）让 AI 客户端管理 ClashGate。拥有完整读写与配置权限，请妥善保管 Token。": "Let AI clients manage ClashGate over Streamable HTTP (POST /mcp). Grants full read/write and config access; keep the token private.",
  "接口地址：": "Endpoint:",
  "复制配置 JSON": "Copy JSON config",
  "复制 Token": "Copy token",
@@ -553,7 +550,16 @@ export const EN = {
  "{n} 个节点": "{n} node(s)",
  "暂无法获取节点": "Unavailable",
  "对方暂不可达，或面板版本较旧暂不支持节点列表接口。": "Member is unreachable, or its panel version is too old to support the node list API.",
- "该成员暂无入站节点": "No inbound nodes on this member"
+ "该成员暂无入站节点": "No inbound nodes on this member",
+ "让 AI 客户端通过 /mcp 管理 ClashGate。": "Manage ClashGate with AI clients over /mcp.",
+ "导出或恢复节点、分流与证书配置。": "Export or restore nodes, routing and certs.",
+ "版本过低": "Outdated version",
+ "对方版本过低，请升级至 v1.60 及以上版本后重试。": "This member's version is too low. Upgrade it to v1.60 or later and try again.",
+ "新增内置 MCP 接口（50 个工具，含服务端/客户端分流）、一键备份恢复、添加节点弹框与单节点流量统计；节点页只读展示集群成员节点（低于 1.60 提示版本过低）；集群成员支持一键远程更新，设置页卡片高度统一": "Added built-in MCP API (50 tools incl. server/client routing), backup/restore, add-node modal and per-node traffic; Nodes page shows read-only cluster member nodes (below 1.60 warns outdated); one-click cluster member update and uniform Settings card heights",
+ "更新": "Update",
+ "更新中…": "Updating…",
+ "更新成员面板": "Update member panel",
+ "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute)."
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

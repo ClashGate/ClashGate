@@ -19,6 +19,7 @@ const {
   clusterPwErr,
   submitAddCluster,
   removeClusterMember,
+  upgradeClusterMember,
   listSep,
   syncCluster,
   leaveCluster,
@@ -146,7 +147,7 @@ const memberCounts = computed(() => {
                           <span class="cg-node-count is-live" :class="{ 'is-zero': !memberCounts.ok }">
                             <span class="cg-node-dot"></span>{{ t('正常') }} <bdi dir="ltr">{{ memberCounts.ok }}</bdi>
                           </span>
-                          <span class="cg-node-count is-warn" :class="{ 'is-zero': !memberCounts.bad }">
+                          <span v-if="memberCounts.bad" class="cg-node-count is-warn">
                             <span class="cg-node-dot"></span>{{ t('异常') }} <bdi dir="ltr">{{ memberCounts.bad }}</bdi>
                           </span>
                           <span v-if="memberCounts.waiting" class="cg-node-count is-wait">
@@ -196,6 +197,12 @@ const memberCounts = computed(() => {
                           @click="retryClusterMember(m)"
                           class="cg-btn-sm cg-btn-secondary"
                         ><CgSpinner v-if="clusterBusy === `cl-rt-${m.id}`" :size="13" />{{ clusterBusy === `cl-rt-${m.id}` ? t('重试中…') : t('重试') }}</button>
+                        <button
+                          type="button"
+                          :disabled="!!busyKey || !!clusterBusy"
+                          @click="upgradeClusterMember(m)"
+                          class="cg-btn-sm cg-btn-secondary"
+                        ><CgSpinner v-if="busyKey === `cl-up-${m.id}`" :size="13" />{{ busyKey === `cl-up-${m.id}` ? t('更新中…') : t('更新') }}</button>
                         <button
                           type="button"
                           :disabled="!!busyKey || !!clusterBusy"
