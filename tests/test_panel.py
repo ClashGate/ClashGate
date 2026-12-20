@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -399,7 +399,8 @@ console.log(JSON.stringify(out))
         self.assertNotRegex(vue, r"(?:v-if|:class|:title)=\"[^\"]*(?:panelUpdate|coreUpdate)\.has_update")
         self.assertIn("'is-update': panelHasUpdate", vue)
         self.assertIn("'is-update': coreHasUpdate", vue)
-        body = vue[vue.index("async function reloadPanelAfterUpgrade"):vue.index("const createRoutingForm")]
+        start = vue.index("async function reloadPanelAfterUpgrade")
+        body = vue[start:vue.index("\n  return {", start)]   # the function lives in useUpdates.js
         self.assertIn("if (!reloading) upgradeInProgress.value = false", body)
         for m in re.finditer(r"window\.location\.reload\(\)", body):
             self.assertIn("reloading = true", body[max(0, m.start() - 400):m.start()], "reload without keeping the upgrading state")
@@ -657,7 +658,8 @@ class ClusterTest(unittest.TestCase):
     def test_old_member_names_are_renamed_once(self):
         """1.49: a cluster.json written before keeps names_v 1; the first start renames the member
         outbounds once, with the user's groups and rules (same outbound, same meaning)."""
-        st, a, _ = self._state()
+        st, _, _ = self._state()
+        a = st["links"][0]
         raw = {"instance": st["instance"], "links": st["links"], "pending": [], "removed": {}}
         with open(P.CLUSTER_JSON, "w") as f:
             json.dump(raw, f)
@@ -778,7 +780,7 @@ class ClusterTest(unittest.TestCase):
         finally:
             P._CLUSTER_CANCEL.clear()
         self.assertEqual(seen, [])   # a user job wants the lock: the round stops at once
-        h = read(os.path.join(REPO, "panel/cg_http.py"))
+        h = read(os.path.join(REPO, "panel/cg_http_cluster.py"))   # the cluster handlers moved here
         self.assertIn('if not locked and _WATCH["on"]:', h)
 
     def test_left_members_do_not_come_back_from_a_saved_custom_config(self):
@@ -786,7 +788,8 @@ class ClusterTest(unittest.TestCase):
         cluster inbound; after leaving the cluster, loading it again put the old members back into proxies:. It is
         now saved without cluster entries, and applying a config with stale ones drops them."""
         st, a, b = self._two_members()
-        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x", "encryption": "e"}
+        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x",
+                         "encryption": "mlkem768x25519plus.native.0rtt.y"}
         P.save_cluster(st)
         own = {"name": "my-out", "type": "socks5", "server": "9.9.9.9", "port": 1080}
         conf = ("listeners:\n" + P.dump_yaml_proxies(
@@ -813,7 +816,8 @@ class ClusterTest(unittest.TestCase):
         "|Cluster" member outbounds): the user cannot edit them, saving puts the current ones back, and
         a node of the user's on the hidden cluster port is refused with a clear message."""
         st, a, b = self._two_members()
-        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x", "encryption": "e"}
+        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x",
+                         "encryption": "mlkem768x25519plus.native.0rtt.y"}
         P.save_cluster(st)
         own = {"name": "my-out", "type": "socks5", "server": "9.9.9.9", "port": 1080}
         conf = ("listeners:\n" + P.dump_yaml_proxies(
@@ -1462,7 +1466,8 @@ class ClusterTest(unittest.TestCase):
         """1.44: the add overlay has a progress bar and lists the steps done so far (CgSpinner)."""
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        ov = app[app.index('id="cluster-task-overlay"'):]
+        ov_idx = app.index('id="cluster-task-overlay"')
+        ov = app[app.rindex("<div", 0, ov_idx):]
         ov = ov[:ov.index("</Transition>")]
         for needle in ('class="cg-progress', "clusterTask.steps.slice(-3)", "<CgSpinner", 'class="cg-step is-now"'):
             self.assertIn(needle, ov)
@@ -1511,6 +1516,122 @@ class ClusterTest(unittest.TestCase):
         fn = page[page.index("function copyNodeConfig"):page.index("function copyAllNodeConfigs")]
         self.assertLess(fn.index("item.pending_reload"), fn.index("copyRaw("))
         self.assertIn("请先点顶部「应用配置」再复制", fn)
+
+    def test_user_messages_are_translated(self):
+        """1.65: messages the panel shows (respond_mutation, raised errors, task stages and notes, "msg" /
+        "reason" values) must translate for en / ru / fa. check_i18n only checks the tables against each
+        other, so 1.60-1.64 shipped about 60 backup / deploy / config-sync messages in Chinese only.
+        MCP replies go to AI clients and are not localized."""
+        import ast
+        import i18n_en as tr_mod   # panel/ is on sys.path (see the top of this file)
+        cjk = re.compile(r"[\u4e00-\u9fff]")
+        calls = {"respond_mutation", "ValueError", "RuntimeError", "ClusterError", "ClusterRemoteError",
+                 "cluster_stage", "_set_stage", "append", "simple"}
+
+        def text(n):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                return n.value, n.value
+            if isinstance(n, ast.JoinedStr):
+                return ("".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values),
+                        "".join(v.value if isinstance(v, ast.Constant) else "abc12" for v in n.values))
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                a, b = text(n.left), text(n.right)
+                return ((a[0] if a else "{}") + (b[0] if b else "{}"),
+                        (a[1] if a else "abc12") + (b[1] if b else "abc12"))
+            return None
+
+        bad = []
+        pdir = os.path.join(REPO, "panel")
+        for fn in sorted(os.listdir(pdir)):
+            if not fn.endswith(".py") or fn in ("i18n_en.py", "cg_mcp.py"):
+                continue
+            found = []
+            for n in ast.walk(ast.parse(read(os.path.join(pdir, fn)))):
+                if isinstance(n, ast.Call):
+                    f = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
+                    if f in calls:
+                        found += [(n.lineno, a) for a in n.args]
+                elif isinstance(n, ast.Dict):
+                    found += [(n.lineno, v) for k, v in zip(n.keys, n.values)
+                              if isinstance(k, ast.Constant) and k.value in ("msg", "error", "reason", "detail", "message")]
+            for line, a in found:
+                t = text(a)
+                if not t or not cjk.search(t[0]) or t[0].startswith("{}"):
+                    continue
+                if cjk.search(tr_mod.tr(t[1], "en")):
+                    bad.append(f"{fn}:{line} {t[0]}")
+        self.assertEqual(sorted(set(bad)), [])
+
+    def test_backup_never_carries_the_cluster_identity(self):
+        """1.65: a backup restored on another server must not give it this server's cluster identity and
+        links. cluster.json and the cluster fragments are not exported and are skipped in older archives;
+        the target keeps its node name."""
+        import io
+        import tarfile
+        keep = {}
+        for p in (P.CLUSTER_JSON, P.PANEL_SETTINGS, P.ENV_FILE, P.NODES_TSV):
+            keep[p] = read(p) if os.path.exists(p) else None
+        try:
+            mine = '{"instance": "' + "a" * 32 + '", "links": []}\n'
+            P.atomic_write(P.CLUSTER_JSON, mine, 0o600)
+            P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n', 0o600)
+            P.atomic_write(P.NODES_TSV, "n1\t20001\tuuid\tpriv\tpub\tsid\texample.com\tdec\tenc\n", 0o640)
+            P.save_panel_settings({"node_name": "Tokyo-1"})
+            data, _ = P.export_backup_tar()
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+                names = set(tf.getnames())
+            for rel in ("cluster.json", "listeners.cluster.yaml", "proxies.cluster.yaml"):
+                self.assertNotIn(rel, names)
+            buf = io.BytesIO()   # another server's archive, made before 1.65
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                for rel, body in (("clashgate.env", b'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n'),
+                                  ("cluster.json", b'{"instance": "' + b"b" * 32 + b'", "links": []}\n'),
+                                  ("proxies.cluster.yaml", b"- name: Other|Cluster\n"),
+                                  ("panel_settings.json", b'{"node_name": "Seoul-1", "auto_update": true}\n')):
+                    ti = tarfile.TarInfo(rel)
+                    ti.size = len(body)
+                    tf.addfile(ti, io.BytesIO(body))
+            with mock.patch.dict(P.restore_backup_tar.__globals__,
+                                 {"validate_config": lambda *a, **kw: (0, ""), "assemble_config": lambda: "listeners: []\n",
+                                  "sync_client_files": lambda: None, "reload_core": lambda restart=True: (0, "")}):
+                res = P.restore_backup_tar(buf.getvalue())
+            self.assertEqual(res["restored"], 2)
+            self.assertEqual(read(P.CLUSTER_JSON), mine)
+            self.assertEqual(P.load_panel_settings()["node_name"], "Tokyo-1")
+            self.assertTrue(P.load_panel_settings()["auto_update"])
+        finally:
+            for p, body in keep.items():
+                if body is None:
+                    if os.path.exists(p):
+                        os.remove(p)
+                else:
+                    P.atomic_write(p, body, 0o600)
+
+    def test_ssh_deploy_checks_host_keys(self):
+        """1.65: SSH deploy no longer skips host key checks: the first connection records the key in
+        /etc/clashgate/ssh_known_hosts (accept-new) and a different key later stops with the fix to run."""
+        seen = {"rc": 0, "out": b"ok"}
+
+        class FakeProc:
+            def __init__(self, cmd, **kw):
+                seen["cmd"] = cmd
+                self.returncode = seen["rc"]
+
+            def communicate(self, data=None, timeout=None):
+                return seen["out"], None
+        g = P.ssh_run.__globals__
+        with mock.patch.object(g["shutil"], "which", return_value="/usr/bin/ssh"), \
+                mock.patch.object(g["subprocess"], "Popen", FakeProc):
+            self.assertEqual(P.ssh_run("203.0.113.9", 2222, "root", "password", "pw", "true")[0], 0)
+            cmd = seen["cmd"]
+            self.assertIn("StrictHostKeyChecking=accept-new", cmd)
+            self.assertIn("UserKnownHostsFile=" + os.path.join(P.CS_ROOT, "ssh_known_hosts"), cmd)
+            self.assertNotIn("UserKnownHostsFile=/dev/null", cmd)
+            self.assertNotIn("StrictHostKeyChecking=no", cmd)
+            seen.update(rc=255, out=b"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.\n")
+            with self.assertRaises(P.ClusterError) as cm:
+                P.ssh_run("203.0.113.9", 2222, "root", "password", "pw", "true")
+        self.assertIn("ssh-keygen -R '[203.0.113.9]:2222'", str(cm.exception))
 
     def test_panel_modules_use_only_bound_names(self):
         """1.56: every name a panel module's function uses is defined there, imported there, a builtin, or
@@ -1980,7 +2101,11 @@ class ClusterTest(unittest.TestCase):
         rc, out = P.validate_config()
         self.assertEqual(rc, 0, out)
         P.save_cluster({**st, "links": []})
-        self.assertFalse(P.refresh_cluster_fragments())   # no links: nothing to do
+        # 1.49: no links, but the live config still has the member entries: they are dropped once
+        with mock.patch.dict(g, {"_wait_cluster_ports": lambda want, timeout=8.0: True}):
+            self.assertTrue(P.refresh_cluster_fragments())
+        self.assertFalse(P.has_cluster_entries(read(P.CONF)))
+        self.assertFalse(P.refresh_cluster_fragments())   # nothing left to do
 
     def test_custom_mode_old_cluster_inbound_gets_direct(self):
         """A 1.37 custom config (cluster inbound without proxy: DIRECT) is fixed on the first start,
@@ -2056,7 +2181,8 @@ class ClusterTest(unittest.TestCase):
     def test_cluster_page_overlay_while_an_operation_runs(self):
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        ov = app[app.index('id="cluster-task-overlay"'):]
+        ov_idx = app.index('id="cluster-task-overlay"')
+        ov = app[app.rindex("<div", 0, ov_idx):]
         ov = ov[:ov.index("</Transition>")]
         for needle in ('v-if="clusterTask.show"', "v-cg-dialog", 'role="alertdialog"', 'aria-busy="true"',
                        "clusterTask.stage", "clusterTask.elapsed", "<CgSpinner"):
@@ -2064,12 +2190,14 @@ class ClusterTest(unittest.TestCase):
         self.assertNotIn("✕", ov)   # nothing to close: it ends with the operation
         self.assertIn("t('正在添加到集群')", ov)
         cl = read(os.path.join(src, "composables/useCluster.js"))
-        for url, kind in (("/cluster/add", "add"), ("/cluster/sync", "sync"), ("/cluster/remove", "remove"), ("/cluster/leave", "leave")):
-            self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[^)]*'" + kind + "'", url)
-        self.assertNotIn("postAction('/cluster/", cl)
-        # 1.41: only the first add blocks the page; check / retry / remove / leave run behind their own button
-        self.assertEqual(cl.count("{ overlay: true }"), 1)
-        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[^)]*\{ overlay: true \}")
+        for url, kind in (("/cluster/add", "add"), ("/cluster/deploy", "deploy"), ("/cluster/sync", "sync"), ("/cluster/remove", "remove"), ("/cluster/leave", "leave")):
+            self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[\s\S]{0,1500}?'" + kind + "'", url)
+        for url in ("/cluster/add", "/cluster/deploy", "/cluster/sync", "/cluster/remove", "/cluster/leave"):
+            self.assertNotIn(f"postAction('{url}'", cl)
+        # Only add and deploy block the page; check / retry / remove / leave run behind their own button
+        self.assertEqual(cl.count("{ overlay: true }"), 2)
+        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[\s\S]{0,400}?\{ overlay: true \}")
+        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/deploy'[\s\S]{0,1500}?\{ overlay: true \}")
         page = read(os.path.join(src, "pages/ClusterPage.vue"))
         for key in ("'cluster-sync'", "'cluster-leave'", "`cl-rt-${m.id}`", "`cl-rm-${m.id}`"):
             self.assertRegex(page, r'<CgSpinner v-if="clusterBusy === ' + re.escape(key) + r'" :size="13"', key)
@@ -2451,7 +2579,7 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("OnCalendar=*-*-* 00,06,12,18:00:00", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
         self.assertIn("ExecStart=/etc/clashgate/scripts/certctl.sh auto", read(os.path.join(REPO, "scripts/init/clashgate-cert.service")))
         self.assertIn("wait_days=$((fails < 3 ? fails : 3))", sh)
-        self.assertIn("6 * 3600 - 1800", sh)
+        self.assertIn("5 * 3600", sh)   # below the 6 h timer minus its 30 min RandomizedDelaySec
         self.assertIn("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then", sh)
         self.assertLess(sh.index("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then"), sh.index("trap 'record_result $?' EXIT"))
         self.assertIn("builtin echo $((fails + 1))", sh)
@@ -2925,7 +3053,7 @@ class V121Test(unittest.TestCase):
                 f.write(env_before.replace('SERVER_IP="1.2.3.4"', 'SERVER_IP="2001:db8::10"'))
             v6 = P.assemble_config()
             self.assertIn('listen: "::"', v6)
-            self.assertIn('"listen": "::"', v6)
+            self.assertNotIn('"listen":', v6)
             self.assertIn('external-controller-tls: "[::]:', v6)
             self.assertNotIn("listen: 0.0.0.0", v6)
             self.assertIn(P.DNS_IPV6_ONLY, v6)
@@ -3284,8 +3412,9 @@ ss() { builtin printf '%s\n' \
         certs = read(os.path.join(src, "composables/useCerts.js"))
         body = certs[certs.index("const certAlert = computed"):]
         body = body[:body.index("\n  })\n")]
-        for cond in ("state.mode === 'no-cert'", "certs_present === false", "certIsTemp.value", "d < 0", "d < 14"):
+        for cond in ("state.mode === 'no-cert'", "certs_present === false", "certIsTemp.value", "d < 0", "d < certWarnDays.value"):
             self.assertIn(cond, body)
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs)
 
     def test_uninstall_leaves_cluster_first(self):
         un = read(os.path.join(REPO, "scripts/cmd/clashgate.sh"))
@@ -3405,13 +3534,36 @@ class GeoDataTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             P.parse_mihomo_proxies("- name: a\n  type: anytls\n    bad: 1\n")
         app = read(os.path.join(REPO, "panel/web/src/App.vue"))
-        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="stat-card-pending-reload"', app)
-        self.assertIn(":class=\"{ 'is-3': !(state.pending_reload_count > 0) }\"", app)
+        self.assertNotIn('id="stat-card-pending-reload"', app)
+        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="pending-reload-diff-panel"', app)
         # Frontend converter must not `.trim()` away leading YAML indentation before posting.
         conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
         self.assertNotIn("(converterInput.value || '').trim()", conv)
 
     def test_backup_export_restore_roundtrip_and_guards(self):
+        import io
+        import tarfile
+        from unittest import mock
+
+        saved = {}
+        for dp, _, fns in os.walk(P.CS_ROOT):
+            for fn in fns:
+                with open(os.path.join(dp, fn), "rb") as f:
+                    saved[os.path.join(dp, fn)] = f.read()
+        try:
+            self._backup_roundtrip()
+        finally:
+            for dp, dirs, fns in os.walk(P.CS_ROOT, topdown=False):
+                for fn in fns:
+                    p = os.path.join(dp, fn)
+                    if p not in saved:
+                        os.remove(p)
+            for p, data in saved.items():
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(data)
+
+    def _backup_roundtrip(self):
         import io
         import tarfile
         from unittest import mock
@@ -4179,6 +4331,168 @@ class GeoDataTest(unittest.TestCase):
         settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
         self.assertIn('id="settings-telemetry-toggle"', settings_vue)
         self.assertNotIn("telemetrydeck", P.Panel.send.__globals__["CSP"])
+
+    def test_v163_cluster_sso_deploy_password_sync_and_host_info(self):
+        """1.64: passwordless cluster SSO with leave revocation, remote deploy helpers, cluster config sync, and host info."""
+        peer_a = "a" * 32
+        saved_cluster = read(P.CLUSTER_JSON) if os.path.exists(P.CLUSTER_JSON) else None
+        saved_sessions = dict(P.Panel.sessions)
+        saved_cfg = dict(P.Panel.cfg)
+        saved_cfg_path = P.Panel.cfg_path
+        frags = (P.FRAG_CLUSTER_LISTENERS, P.FRAG_CLUSTER_PROXIES, P.CONF)
+        saved_frags = {p: read(p) if os.path.exists(p) else None for p in frags}
+        try:
+            # 1. Cluster SSO token lifecycle + leave revocation
+            link = {
+                "id": "link1", "instance": peer_a, "name": "Tokyo", "url": "https://tokyo.example.com:8443",
+                "key": "k" * 32, "created": int(time.time()),
+                "in": {"port": 25001, "uuid": "11111111-1111-4111-8111-111111111111",
+                       "decryption": "mlkem768x25519plus.native.600s.x"},
+                "out": {"host": "tokyo.example.com", "port": 25002,
+                        "uuid": "22222222-2222-4222-8222-222222222222",
+                        "encryption": "mlkem768x25519plus.native.0rtt.y"},
+            }
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            self.assertTrue(P.cluster_has_instance(peer_a))
+
+            tok = P.cluster_issue_sso_token(peer_a)
+            self.assertEqual(P.cluster_consume_sso_token(tok), peer_a)
+            self.assertEqual(P.cluster_consume_sso_token(tok), "")  # single-use only
+
+            # Exchange token via GET /cluster-login -> creates cluster_peer-tagged session
+            tok2 = P.cluster_issue_sso_token(peer_a)
+            P.Panel.sessions.clear()
+            P.remember_session("pw-sess", {"csrf": "c0", "exp": time.time() + 3600})
+            h = object.__new__(P.Panel)
+            h.path = f"/cluster-login?token={tok2}"
+            h.headers = {}
+            h.client_address = ("127.0.0.1", 12345)
+            h.cfg = {"tls_cert": "/tmp/cert"}
+            redirects = []
+            h.redirect = lambda to, cookie=None: redirects.append((to, cookie))
+            h.do_cluster_login()
+            self.assertEqual(redirects[-1][0], "/")
+            self.assertIn("cs_session=", redirects[-1][1])
+            sso_cookie_tok = redirects[-1][1].split("cs_session=", 1)[1].split(";", 1)[0]
+            self.assertEqual(P.Panel.sessions[sso_cookie_tok].get("cluster_peer"), peer_a)
+
+            # Session works while peer_a is in cluster.json
+            h.headers = {"Cookie": f"cs_session={sso_cookie_tok}"}
+            self.assertEqual(h.session()[0], sso_cookie_tok)
+
+            # Peer leaves cluster (even externally on disk): cluster SSO session is immediately invalidated, password session stays
+            P.save_cluster({"instance": "b" * 32, "links": [], "pending": [], "removed": {}})
+            self.assertFalse(P.cluster_has_instance(peer_a))
+            self.assertEqual(h.session(), (None, None))
+            self.assertNotIn(sso_cookie_tok, P.Panel.sessions)
+            self.assertIn("pw-sess", P.Panel.sessions)
+
+            # Token issued before leave cannot be consumed after leave
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            tok3 = P.cluster_issue_sso_token(peer_a)
+            P.save_cluster({"instance": "b" * 32, "links": [], "pending": [], "removed": {}})
+            self.assertEqual(P.cluster_consume_sso_token(tok3), "")
+
+            # 2. Cluster config sync endpoint verifies peer's own password and auto-resolves port conflicts
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}, "inbound": {"port": 28888, "decryption": "mlkem768x25519plus.native.600s.a", "encryption": "mlkem768x25519plus.native.0rtt.b"}})
+            old_hash = P.hash_password("old-secret-123")
+            new_hash = P.hash_password("new-secret-456")
+            P.Panel.cfg = {"username": "admin", "password_hash": old_hash}
+            P.Panel.cfg_path = ""
+            h2 = object.__new__(P.Panel)
+            h2.headers = {}
+            h2.client_address = ("127.0.0.1", 12345)
+            h2.cfg = P.Panel.cfg
+            h2.cfg_path = ""
+            sent = []
+            h2._cjson = lambda code, obj: sent.append((code, obj))
+            sync_bundle = {
+                "mode": "default",
+                "username": "admin",
+                "password_hash": new_hash,
+                "panel_settings": {"auto_update": True, "telemetry_enabled": True},
+                "nodes": [{"name": "VR-1", "port": 28888, "uuid": "11111111-1111-1111-1111-111111111111", "priv": "p", "pub": "q", "sid": "01", "sni": "example.com", "dec": "", "enc": ""}],
+                "inbounds": [],
+                "proxies": [],
+                "providers": {},
+                "client_routing": {},
+            }
+            h2.do_cluster_apply_config({"instance": peer_a, "key": "k" * 32, "password": "wrong", "bundle": json.dumps(sync_bundle)})
+            self.assertEqual(sent[-1][0], 403)
+            self.assertEqual(sent[-1][1].get("code"), "bad_password")
+            with mock.patch.dict(P.apply_cluster_sync_bundle.__globals__, {
+                "validate_config": lambda *a, **kw: (0, ""),
+                "reload_core": lambda *a, **kw: (0, ""),
+                "sync_ufw": lambda *a, **kw: None,
+                "port_is_available": lambda port, protos=("tcp",): port != 28888,
+            }):
+                h2.do_cluster_apply_config({"instance": peer_a, "key": "k" * 32, "password": "old-secret-123", "bundle": json.dumps(sync_bundle)})
+            self.assertEqual(sent[-1][0], 200)
+            self.assertTrue(sent[-1][1].get("ok"))
+            pcs = sent[-1][1].get("port_changes") or []
+            self.assertEqual(len(pcs), 1)
+            self.assertEqual(pcs[0]["old_port"], 28888)
+            self.assertNotEqual(pcs[0]["new_port"], 28888)
+            self.assertTrue(P.verify_password("new-secret-456", h2.cfg["password_hash"]))
+
+            # 3. Deploy cert-mode recommendation rules
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "port", "DOMAIN": "1.2.3.4"}), "ip")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "dns", "DOMAIN": "a.example.com"}), "dns")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "manual", "DOMAIN": "a.example.com"}), "ip")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "port", "DOMAIN": "a.example.com"}), "port")
+
+            # 4. Cloudflare auto-DNS helper (mocked API: create + 403 auth failure)
+            calls = []
+            def fake_cf(method, path, token, payload=None, timeout=15.0):
+                calls.append((method, path, payload))
+                if path.startswith("/zones?"):
+                    return 200, {"success": True, "result": [{"id": "zone123"}]}
+                if method == "GET" and "/dns_records?" in path:
+                    return 200, {"success": True, "result": []}
+                if method == "POST" and "/dns_records" in path:
+                    return 200, {"success": True, "result": {"id": "rec1"}}
+                return 403, {"success": False}
+            with mock.patch.dict(P.cf_ensure_dns_record.__globals__, {"_cf_api_request": fake_cf}):
+                ok, act, _ = P.cf_ensure_dns_record("tok", "jp.example.com", "203.0.113.5")
+                self.assertTrue(ok)
+                self.assertEqual(act, "created")
+                self.assertEqual(calls[-1][2]["type"], "A")
+                self.assertIs(calls[-1][2]["proxied"], False)
+
+            # 5. Host info & UI presence
+            info = P.get_host_info({"SERVER_IP": "203.0.113.5", "DOMAIN": "jp.example.com"})
+            self.assertEqual(info["server_ip"], "203.0.113.5")
+            self.assertIn("os_name", info)
+            self.assertIn("cpu_cores", info)
+            home_vue = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+            self.assertIn('id="host-info-card"', home_vue)
+            cluster_vue = read(os.path.join(REPO, "panel/web/src/pages/ClusterPage.vue"))
+            self.assertIn("openClusterMember(m)", cluster_vue)
+            self.assertIn("submitDeployCluster", cluster_vue)
+            self.assertIn('id="cluster-sync-config-card"', cluster_vue)
+            self.assertIn('id="cluster-config-sync-modal"', cluster_vue)
+            self.assertLess(cluster_vue.index('data-cg-card="cluster-add"'), cluster_vue.index('data-cg-card="cluster-members"'))
+            self.assertLess(cluster_vue.index('data-cg-card="cluster-members"'), cluster_vue.index('data-cg-card="node-name"'))
+            self.assertLess(cluster_vue.index('data-cg-card="node-name"'), cluster_vue.index('data-cg-card="cluster-config-sync"'))
+            app_vue = read(os.path.join(REPO, "panel/web/src/App.vue"))
+            self.assertNotIn('id="cluster-pw-sync-modal"', app_vue)
+        finally:
+            P.Panel.sessions.clear()
+            P.Panel.sessions.update(saved_sessions)
+            P.Panel.cfg = saved_cfg
+            P.Panel.cfg_path = saved_cfg_path
+            if saved_cluster is None:
+                if os.path.exists(P.CLUSTER_JSON):
+                    os.remove(P.CLUSTER_JSON)
+            else:
+                P.atomic_write(P.CLUSTER_JSON, saved_cluster, 0o600)
+            for p, data in saved_frags.items():
+                if data is None:
+                    if os.path.exists(p):
+                        os.remove(p)
+                else:
+                    P.atomic_write(p, data, 0o640)
+            P._reset_cluster_cache()
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ CLUSTER_MIN_VERSION
 CLUSTER_OUTBOUND_SUFFIX
 CLUSTER_PROTOCOL
 CLUSTER_SHARED_LISTENER
+CLUSTER_SSO_TTL
 CLUSTER_STAGE_TTL
 CLUSTER_TICKET_TTL
 CLUSTER_TOMBSTONE_TTL
@@ -113,10 +114,13 @@ UPGRADE_STATUS_JSON
 VERSION
 XHTTP_MODES
 apply_cluster_live
+apply_cluster_sync_bundle
 apply_custom_config
 apply_update_channel_env
 assemble_config
 atomic_write
+build_cluster_sync_bundle
+build_deploy_config_bundle
 build_inbound
 build_proxy_provider
 can_reset_inbound_password
@@ -126,6 +130,7 @@ cert_failure_state
 cert_task_lock
 certctl_env
 certs_present
+cf_ensure_dns_record
 cf_token_check
 check_core_update
 check_manual_cert
@@ -136,9 +141,13 @@ cluster_apply_staged
 cluster_batch
 cluster_batch_text
 cluster_call
+cluster_consume_sso_token
+cluster_deploy_remote
+cluster_has_instance
 cluster_hello
 cluster_http
 cluster_instance_id
+cluster_issue_sso_token
 cluster_issue_ticket
 cluster_leave_all
 cluster_listener_from_link
@@ -156,6 +165,7 @@ cluster_push_name_async
 cluster_ref_problems
 cluster_report_text
 cluster_reserved_ports
+cluster_revoke_sso_tokens
 cluster_stage
 cluster_sync
 cluster_ufw_specs
@@ -190,6 +200,7 @@ format_traffic_gb
 friendly_error
 get_cached_traffic_by_node
 get_controller_port
+get_host_info
 get_local_mihomo_version
 get_mihomo_secret
 get_mihomo_version_num
@@ -283,6 +294,7 @@ resolve_update_channel
 resolve_update_target
 restart_mihomo_for_cert
 restore_backup_tar
+revoke_cluster_sessions
 revoke_other_sessions
 rewrite_cert_paths_in_yaml
 rotate_inbound_credentials
@@ -305,6 +317,7 @@ server_cert_paths
 snell_client_from_listener
 split_flow
 split_kv
+ssh_run
 start_background_core_update
 start_cluster_migration
 start_cluster_watch

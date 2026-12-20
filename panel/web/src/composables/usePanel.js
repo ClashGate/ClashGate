@@ -127,6 +127,7 @@ export function usePanel() {
     pending_reload_items: Array.isArray(boot.pending_reload_items) ? boot.pending_reload_items : [],
     status: { ...(boot.status || {}) },
     inbounds: Array.isArray(boot.inbounds) ? boot.inbounds : [],
+    host_info: boot.host_info && typeof boot.host_info === 'object' ? { ...boot.host_info } : {},
     cluster_client_nodes: Array.isArray(boot.cluster_client_nodes) ? boot.cluster_client_nodes : [],
     all_proxies_yaml: boot.all_proxies_yaml || '',
     proxies: Array.isArray(boot.proxies) ? boot.proxies : [],
@@ -174,12 +175,13 @@ export function usePanel() {
       node_name_max: Number(src.node_name_max || 20),
       locked: !!src.locked,
       self_url: String(src.self_url || ''),
+      deploy_recommended_cert: ['ip', 'dns', 'port'].includes(src.deploy_recommended_cert) ? src.deploy_recommended_cert : 'ip',
+      has_cf_token: !!src.has_cf_token,
       members: Array.isArray(src.members) ? src.members : [],
       pending: Array.isArray(src.pending) ? src.pending : [],
     }
   }
 
-  const showPendingDiff = ref(false)
   const showVersionPanel = ref(false)
   const showTrafficDetail = ref(false)
   const showSubQrModal = ref(false)
@@ -255,6 +257,7 @@ export function usePanel() {
     else if (routing.renameDialog.show) routing.closeRenameDialog()
     else if (settings.showPasswordModal.value) settings.closePasswordModal()
     else if (settings.showMcpModal.value) settings.closeMcpModal()
+    else if (cluster.configSync.show) cluster.closeConfigSyncModal()
     else if (inbounds.showAddInboundModal.value) inbounds.closeAddInboundModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }
@@ -571,10 +574,6 @@ export function usePanel() {
     return state.inbounds.filter((i) => !i.pending_reload || i.pending_delete).length
   })
 
-  function togglePendingDiff() {
-    if (state.pending_reload_count > 0) showPendingDiff.value = !showPendingDiff.value
-  }
-
   let statePollTimer = null
   let statePollInFlight = false
   let stateGen = 0
@@ -672,7 +671,6 @@ export function usePanel() {
     }
     if (newState.pending_reload_count !== undefined) {
       state.pending_reload_count = Number(newState.pending_reload_count || 0)
-      if (state.pending_reload_count === 0) showPendingDiff.value = false
     }
     if (Array.isArray(newState.pending_reload_items)) {
       state.pending_reload_items = newState.pending_reload_items
@@ -683,6 +681,7 @@ export function usePanel() {
       noteTrafficSample()
     }
     if (Array.isArray(newState.inbounds)) state.inbounds = newState.inbounds
+    if (newState.host_info && typeof newState.host_info === 'object') state.host_info = { ...newState.host_info }
     if (Array.isArray(newState.cluster_client_nodes)) state.cluster_client_nodes = newState.cluster_client_nodes
     if (newState.all_proxies_yaml !== undefined) state.all_proxies_yaml = newState.all_proxies_yaml
     if (Array.isArray(newState.proxies)) state.proxies = newState.proxies
@@ -953,7 +952,6 @@ export function usePanel() {
     isXmas,
     state,
     normalizeCluster,
-    showPendingDiff,
     showVersionPanel,
     showTrafficDetail,
     showSubQrModal,
@@ -1011,7 +1009,6 @@ export function usePanel() {
     nodesOnlineText,
     uptimeText,
     liveNodeCount,
-    togglePendingDiff,
     toggleToastDetail,
     closeToast,
     statePollTimer,

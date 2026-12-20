@@ -67,9 +67,14 @@ def is_cluster_outbound(name) -> bool:
 CLUSTER_FLOW = "xtls-rprx-vision"
 CLUSTER_TICKET_TTL = 300
 CLUSTER_TOMBSTONE_TTL = 30 * 86400
+CLUSTER_SSO_TTL = 60
 _CLUSTER_OP_LOCK = threading.Lock()   # one user-started cluster job at a time (never held with LOCK while waiting on a remote)
 _CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry); in memory only
 _CLUSTER_TICKETS_LOCK = threading.Lock()
+_CLUSTER_SSO_TOKENS = {}              # sha256(token) -> (peer_instance, expiry); single-use in memory only
+_CLUSTER_SSO_LOCK = threading.Lock()
+_CLUSTER_MEMBERS_CACHE = {"path": "", "sig": None, "instances": frozenset()}
+_CLUSTER_MEMBERS_CACHE_LOCK = threading.Lock()
 _CLUSTER_PORT_HOLD = set()            # kept for callers; the shared inbound's port is saved at once (1.42)
 _INSTANCE_CACHE = {"path": "", "id": ""}
 _INSTANCE_CACHE_LOCK = threading.Lock()
@@ -130,6 +135,85 @@ def _reset_cluster_cache():
     with _INSTANCE_CACHE_LOCK:
         _INSTANCE_CACHE["path"] = ""
         _INSTANCE_CACHE["id"] = ""
+    with _CLUSTER_MEMBERS_CACHE_LOCK:
+        _CLUSTER_MEMBERS_CACHE["path"] = ""
+        _CLUSTER_MEMBERS_CACHE["sig"] = None
+        _CLUSTER_MEMBERS_CACHE["instances"] = frozenset()
+
+
+def cluster_has_instance(instance: str) -> bool:
+    """Fast mtime-cached check whether `instance` is currently a linked cluster member on disk."""
+    inst = str(instance or "")
+    if not _INST_RE.fullmatch(inst):
+        return False
+    try:
+        st = os.stat(CLUSTER_JSON)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        with _CLUSTER_MEMBERS_CACHE_LOCK:
+            _CLUSTER_MEMBERS_CACHE.update(path=CLUSTER_JSON, sig=None, instances=frozenset())
+        return False
+    with _CLUSTER_MEMBERS_CACHE_LOCK:
+        if _CLUSTER_MEMBERS_CACHE["path"] == CLUSTER_JSON and _CLUSTER_MEMBERS_CACHE["sig"] == sig:
+            return inst in _CLUSTER_MEMBERS_CACHE["instances"]
+    try:
+        with open(CLUSTER_JSON) as f:
+            raw = json.load(f)
+        links = raw.get("links") if isinstance(raw, dict) else []
+        insts = frozenset(
+            str(l.get("instance")) for l in (links or [])
+            if isinstance(l, dict) and l.get("instance")
+        )
+    except Exception:
+        insts = frozenset()
+    with _CLUSTER_MEMBERS_CACHE_LOCK:
+        _CLUSTER_MEMBERS_CACHE.update(path=CLUSTER_JSON, sig=sig, instances=insts)
+    return inst in insts
+
+
+def cluster_issue_sso_token(peer_instance: str) -> str:
+    """Issue a short-lived single-use login token for an authenticated cluster peer."""
+    if not _INST_RE.fullmatch(str(peer_instance or "")):
+        raise ClusterError("集群请求参数无效")
+    now = time.time()
+    tok = secrets.token_urlsafe(32)
+    th = hashlib.sha256(tok.encode()).hexdigest()
+    with _CLUSTER_SSO_LOCK:
+        for k in [k for k, v in _CLUSTER_SSO_TOKENS.items() if v[1] <= now]:
+            _CLUSTER_SSO_TOKENS.pop(k, None)
+        if len(_CLUSTER_SSO_TOKENS) >= 64:
+            raise ClusterError("尝试次数过多，请稍后再试")
+        _CLUSTER_SSO_TOKENS[th] = (peer_instance, now + CLUSTER_SSO_TTL)
+    return tok
+
+
+def cluster_consume_sso_token(token: str) -> str:
+    """Consume a single-use SSO token and return the peer instance id, or '' if invalid/left cluster."""
+    tok = str(token or "").strip()
+    if not tok or len(tok) > 128:
+        return ""
+    th = hashlib.sha256(tok.encode()).hexdigest()
+    now = time.time()
+    with _CLUSTER_SSO_LOCK:
+        for k in [k for k, v in _CLUSTER_SSO_TOKENS.items() if v[1] <= now]:
+            _CLUSTER_SSO_TOKENS.pop(k, None)
+        entry = _CLUSTER_SSO_TOKENS.pop(th, None)
+    if not entry:
+        return ""
+    peer, exp = entry
+    if exp <= now or not cluster_has_instance(peer):
+        return ""
+    return peer
+
+
+def cluster_revoke_sso_tokens(instances: set = None):
+    """Discard pending unused SSO tokens for removed/departed cluster peers."""
+    with _CLUSTER_SSO_LOCK:
+        for k in [
+            k for k, v in _CLUSTER_SSO_TOKENS.items()
+            if instances is None or v[0] in instances
+        ]:
+            _CLUSTER_SSO_TOKENS.pop(k, None)
 
 
 def cluster_instance_id() -> str:
@@ -247,6 +331,10 @@ def save_cluster(st: dict):
         else:
             _INSTANCE_CACHE["path"] = ""
             _INSTANCE_CACHE["id"] = ""
+    with _CLUSTER_MEMBERS_CACHE_LOCK:
+        _CLUSTER_MEMBERS_CACHE["path"] = ""
+        _CLUSTER_MEMBERS_CACHE["sig"] = None
+        _CLUSTER_MEMBERS_CACHE["instances"] = frozenset()
 
 
 def _read_frag(path: str, files: dict = None) -> str:
@@ -1061,7 +1149,7 @@ def _parse_node(obj: dict, prefix: str = "") -> dict:
 
 # The running cluster operation started from this panel's page (one at a time, _CLUSTER_OP_LOCK).
 # `stage` is a short Chinese line the page shows while it waits (translated when sent).
-_CLUSTER_TASK = {"id": 0, "running": False, "kind": "", "ok": None, "msg": "", "stage": "", "started_at": 0.0, "finished_at": 0.0}
+_CLUSTER_TASK = {"id": 0, "running": False, "kind": "", "ok": None, "msg": "", "detail": "", "stage": "", "started_at": 0.0, "finished_at": 0.0}
 _CLUSTER_TASK_LOCK = threading.Lock()
 
 
@@ -1199,12 +1287,22 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
                 for i in instances:
                     st["removed"][i] = int(time.time())
                 save_cluster(st)
+        cluster_revoke_sso_tokens(instances)
+        try:
+            revoke_cluster_sessions(instances)
+        except Exception as e:
+            sys.stderr.write(f"cluster session revoke warning: {e}\n")
         try:
             _prune_cluster_client_nodes(instances=instances)
         except Exception as e:
             sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
         return []
     gone = _cluster_commit(drop)
+    cluster_revoke_sso_tokens(instances)
+    try:
+        revoke_cluster_sessions(instances)
+    except Exception as e:
+        sys.stderr.write(f"cluster session revoke warning: {e}\n")
     try:
         _prune_cluster_client_nodes(instances=instances)
     except Exception as e:

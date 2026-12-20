@@ -198,12 +198,15 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
     def tr(msg):
         return _tr_msg(msg, lang) if msg and lang in ("en", "ru", "fa") else msg
     settings = load_panel_settings()
+    env = read_env()
     return {
         "node_name": settings.get("node_name") or default_node_name(),
         "node_name_set": bool(settings.get("node_name")),
         "node_name_max": NODE_NAME_MAX,
         "locked": bool(locked),
         "self_url": local_cluster_url(),
+        "deploy_recommended_cert": _recommended_deploy_cert_mode(env),
+        "has_cf_token": bool((env.get("CF_TOKEN") or "").strip()),
         "members": [{"id": l["id"], "name": l.get("name", ""), "url": l.get("url", ""), "version": l.get("version", ""),
                      "ok": l.get("ok", True), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
                      "created": l.get("created", 0), "seen": l.get("seen", 0)} for l in st["links"]],
@@ -239,8 +242,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 self.trusted[bucket] = now
 
     def log_message(self, fmt, *args):
-        # Never log the subscription token (the access log goes to the journal).
+        # Never log subscription or cluster SSO tokens (the access log goes to the journal).
         line = re.sub(r"/sub/[^/\s\"]+", "/sub/<token>", fmt % args)
+        line = re.sub(r"([?&]token=)[^&\s\"]+", r"\1<token>", line)
         sys.stderr.write("%s %s\n" % (self.client_ip(), line))
 
     # -- utils
@@ -573,6 +577,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "traffic_detail": traffic["detail"],
             },
             "inbounds": inbound_items,
+            "host_info": get_host_info(env),
             "cluster_client_nodes": cluster_client_items,
             "all_proxies_yaml": all_proxies_yaml,
             "proxies": proxy_items,
@@ -678,6 +683,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                             need_refresh = True
                         found = dict(s)
                 if found:
+                    if found.get("cluster_peer") and not cluster_has_instance(found["cluster_peer"]):
+                        forget_session(v)
+                        self._refresh_cookie = self._session_cookie("", 0)
+                        return None, None
                     if need_refresh:
                         remember_session(v, found)
                         self._refresh_cookie = self._session_cookie(v)
@@ -734,6 +743,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             if self.session()[1]:
                 return self.redirect("/")
             return self.send(200, self.login_page())
+        if path == "/cluster-login":
+            return self.do_cluster_login()
         if path.startswith("/sub/"):
             return self.do_sub(path)
         if path == "/api/cluster/hello":
@@ -845,7 +856,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         path = urlparse(self.path).path
         if path == "/mcp":
             return self.do_mcp()
-        max_bytes = 16 * 1024 * 1024 if path == "/api/backup/restore" else 8 * 1024 * 1024
+        max_bytes = 16 * 1024 * 1024 if path in ("/api/backup/restore", "/api/cluster/sync-config", "/cluster/sync-config") else 8 * 1024 * 1024
         try:
             form = self.form(max_bytes=max_bytes)
         except ValueError as e:
@@ -876,6 +887,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_inbounds(form)
         if path == "/api/cluster/upgrade":
             return self.do_cluster_upgrade(form)
+        if path == "/api/cluster/sso":
+            return self.do_cluster_sso(form)
+        if path == "/api/cluster/sync-config":
+            return self.do_cluster_apply_config(form)
         tok, s = self.session()
         if not s:
             if self.is_ajax():
@@ -927,6 +942,12 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_remove(s, form)
         if path == "/cluster/upgrade":
             return self.do_cluster_upgrade_member(s, form)
+        if path == "/cluster/open":
+            return self.do_cluster_open_member(s, form)
+        if path == "/cluster/deploy":
+            return self.do_cluster_deploy(s, form)
+        if path == "/cluster/sync-config":
+            return self.do_cluster_sync_config(s, form)
         if path == "/cluster/sync":
             return self.do_cluster_sync(s, form)
         if path == "/cluster/leave":
@@ -1071,6 +1092,25 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         with _SESSION_LOCK:
             self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW] + [now]
         self.send(401, self.login_page("用户名或密码错误。"))
+
+    def do_cluster_login(self):
+        """Exchange a single-use cluster SSO token for a cluster-bound browser session."""
+        token = (parse_qs(urlparse(self.path).query).get("token") or [""])[0].strip()
+        peer = cluster_consume_sso_token(token)
+        if not peer:
+            return self.redirect("/login")
+        cur_tok, cur_sess = self.session()
+        # Preserve an already-signed-in password session so leaving the cluster won't sign out the owner.
+        if cur_sess and not cur_sess.get("cluster_peer"):
+            return self.redirect("/")
+        if cur_tok:
+            forget_session(cur_tok)
+        now = time.time()
+        self._trust(self.login_bucket(), now)
+        tok = secrets.token_urlsafe(32)
+        sess = {"csrf": secrets.token_urlsafe(24), "exp": now + SESSION_TTL, "cluster_peer": peer}
+        remember_session(tok, sess)
+        return self.redirect("/", self._session_cookie(tok))
 
     def do_discard_pending(self, s):
         with LOCK:

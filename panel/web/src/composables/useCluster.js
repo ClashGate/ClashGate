@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed, watch } from 'vue'
 import { t, lang } from '../i18n.js'
-import { getJson, postForm } from './api.js'
+import { getJson, postForm, formatFetchError } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
@@ -28,7 +28,7 @@ export function useCluster(p) {
   // expectId: the task this page started (null when the start request failed and the id is unknown).
   // quiet (the automatic check when the cluster page opens): no toasts, the list shows the result.
   async function pollClusterTask(expectId = null, quiet = false, seq = runSeq) {
-    const toast = (msg, ok) => { if (!quiet) showToast(msg, ok) }
+    const toast = (msg, ok, detail = '') => { if (!quiet) showToast(msg, ok, detail) }
     const deadline = Date.now() + 15 * 60 * 1000
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000))
@@ -58,7 +58,7 @@ export function useCluster(p) {
         toast(t('网络连接中断或服务正在重启，请稍后刷新页面查看状态'), false)
         return null
       }
-      if (d.done) toast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok)
+      if (d.done) toast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail || '')
       return d
     }
     toast(t('集群操作还没有结束，请稍后刷新页面查看'), false)
@@ -108,9 +108,9 @@ export function useCluster(p) {
     try {
       const d = await fetchClusterTask()
       if (!d || !d.running || clusterBusy.value || busyKey.value) return
-      const overlay = d.kind === 'add'
+      const overlay = d.kind === 'add' || d.kind === 'deploy'
       const seq = ++runSeq
-      clusterBusy.value = ({ add: 'cluster-add', sync: 'cluster-sync', retry: 'cluster-sync', leave: 'cluster-leave' })[d.kind] || 'cluster-task'
+      clusterBusy.value = ({ add: 'cluster-add', deploy: 'cluster-deploy', sync: 'cluster-sync', retry: 'cluster-sync', leave: 'cluster-leave' })[d.kind] || 'cluster-task'
       if (overlay) {
         busyKey.value = clusterBusy.value
         Object.assign(clusterTask, { show: true, kind: d.kind, stage: d.stage || '', elapsed: Number(d.elapsed || 0), steps: [] })
@@ -149,8 +149,104 @@ export function useCluster(p) {
     await postAction('/action/settings', { node_name: nodeNameInput.value.trim() }, 'save-node-name')
   }
 
+  const clusterAddMode = ref('deploy')
   const clusterForm = reactive({ url: '', password: '' })
   const clusterTouched = reactive({ url: false, password: false })
+
+  const deployCertTouched = ref(false)
+  const deployForm = reactive({
+    host: '',
+    ssh_port: '22',
+    ssh_user: 'root',
+    auth_type: 'password',
+    ssh_password: '',
+    ssh_key: '',
+    cert_mode: state.cluster.deploy_recommended_cert || 'ip',
+    domain: '',
+    cf_token: '',
+    use_local_cf_token: !!state.cluster.has_cf_token,
+    auto_dns: true,
+    copy_config: true,
+    node_name: '',
+  })
+  watch(() => state.cluster.deploy_recommended_cert, (rec) => {
+    if (!deployCertTouched.value && rec) deployForm.cert_mode = rec
+  })
+  watch(() => state.cluster.has_cf_token, (has) => {
+    if (!deployForm.cf_token) deployForm.use_local_cf_token = !!has
+  })
+  function selectDeployCertMode(mode) {
+    deployCertTouched.value = true
+    deployForm.cert_mode = mode
+  }
+
+  async function submitDeployCluster() {
+    if (busyKey.value || clusterBusy.value) return
+    const host = deployForm.host.trim()
+    const user = deployForm.ssh_user.trim() || 'root'
+    const portNum = Number(deployForm.ssh_port || 22)
+    if (!host) {
+      showToast(t('请填写目标服务器 IP 或主机名'), false)
+      return
+    }
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      showToast(t('SSH 端口范围须为 1-65535'), false)
+      return
+    }
+    if (deployForm.auth_type === 'password' && !deployForm.ssh_password) {
+      showToast(t('请填写 SSH 密码'), false)
+      return
+    }
+    if (deployForm.auth_type === 'key' && !deployForm.ssh_key.trim()) {
+      showToast(t('请粘贴 SSH 私钥'), false)
+      return
+    }
+    if ((deployForm.cert_mode === 'dns' || deployForm.cert_mode === 'port') && !deployForm.domain.trim()) {
+      showToast(t('请填写域名'), false)
+      return
+    }
+    if (deployForm.cert_mode === 'dns' && !deployForm.cf_token.trim() && !(deployForm.use_local_cf_token && state.cluster.has_cf_token)) {
+      showToast(t('请填写 Cloudflare API Token'), false)
+      return
+    }
+    if (deployForm.node_name.trim()) {
+      const nErr = nodeNameError(deployForm.node_name)
+      if (nErr) {
+        showToast(nErr, false)
+        return
+      }
+    }
+    const res = await runClusterTask(
+      '/cluster/deploy',
+      {
+        host,
+        ssh_port: String(portNum),
+        ssh_user: user,
+        auth_type: deployForm.auth_type,
+        ssh_password: deployForm.auth_type === 'password' ? deployForm.ssh_password : '',
+        ssh_key: deployForm.auth_type === 'key' ? deployForm.ssh_key : '',
+        cert_mode: deployForm.cert_mode,
+        domain: deployForm.domain.trim(),
+        cf_token: deployForm.cert_mode === 'dns' && !(deployForm.use_local_cf_token && state.cluster.has_cf_token) ? deployForm.cf_token.trim() : '',
+        use_local_cf_token: deployForm.cert_mode === 'dns' && deployForm.use_local_cf_token && state.cluster.has_cf_token ? '1' : '0',
+        auto_dns: deployForm.cert_mode === 'dns' && deployForm.auto_dns ? '1' : '0',
+        copy_config: deployForm.copy_config ? '1' : '0',
+        node_name: deployForm.node_name.trim(),
+      },
+      'cluster-deploy',
+      'deploy',
+      { overlay: true }
+    )
+    if (res && res.ok) {
+      deployForm.host = ''
+      deployForm.ssh_password = ''
+      deployForm.ssh_key = ''
+      deployForm.domain = ''
+      deployForm.node_name = ''
+    } else {
+      deployForm.ssh_password = ''
+    }
+  }
 
   const clusterUrlErr = computed(() => clusterUrlError(clusterForm.url))
   const clusterPwErr = computed(() => (clusterForm.password ? '' : t('请填写对方面板密码')))
@@ -189,6 +285,38 @@ export function useCluster(p) {
       tone: 'rose',
       onConfirm: () => runClusterTask('/cluster/remove', { id: m.id }, `cl-rm-${m.id}`, 'remove'),
     })
+  }
+
+  async function openClusterMember(m) {
+    if (busyKey.value || clusterBusy.value) return
+    const key = `cl-open-${m.id}`
+    const win = window.open('', '_blank')
+    if (win) {
+      try { win.opener = null } catch {}
+    }
+    busyKey.value = key
+    try {
+      const { data, unauthorized } = await postForm('/cluster/open', { id: m.id }, { csrf: state.csrf })
+      if (unauthorized) {
+        if (win && !win.closed) win.close()
+        return
+      }
+      if (data && data.ok && data.url) {
+        if (win && !win.closed) {
+          win.location.replace(data.url)
+        } else {
+          window.open(data.url, '_blank', 'noopener')
+        }
+        return
+      }
+      if (win && !win.closed) win.close()
+      showToast((data && data.msg) || t('打开面板失败'), false, data && data.detail)
+    } catch (e) {
+      if (win && !win.closed) win.close()
+      showToast(formatFetchError(e), false)
+    } finally {
+      if (busyKey.value === key) busyKey.value = ''
+    }
   }
 
   function upgradeClusterMember(m) {
@@ -254,6 +382,155 @@ export function useCluster(p) {
       tone: 'rose',
       onConfirm: () => runClusterTask('/cluster/leave', {}, 'cluster-leave', 'leave', { preempt: true }),
     })
+  }
+
+  // One-click cluster config sync (overwrites selected members except certs & cluster links).
+  const configSync = reactive({
+    show: false,
+    step: 'form', // 'form' | 'confirm' | 'result'
+    busy: false,
+    batchPassword: '',
+    items: [], // [{ id, name, url, selected, password, status, msg, port_changes, warnings, busy }]
+  })
+
+  function openConfigSyncModal() {
+    const members = (state.cluster && Array.isArray(state.cluster.members)) ? state.cluster.members : []
+    if (!members.length || busyKey.value || clusterBusy.value) return
+    configSync.step = 'form'
+    configSync.busy = false
+    configSync.batchPassword = ''
+    configSync.items = members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      url: m.url,
+      selected: true,
+      password: '',
+      status: '',
+      msg: '',
+      port_changes: [],
+      warnings: [],
+      busy: false,
+    }))
+    configSync.show = true
+  }
+
+  function closeConfigSyncModal() {
+    if (configSync.busy || configSync.items.some((x) => x.busy)) return
+    configSync.show = false
+    configSync.step = 'form'
+    configSync.batchPassword = ''
+    configSync.items = []
+  }
+
+  function applyBatchSyncPassword() {
+    const pw = configSync.batchPassword
+    if (!pw) return
+    for (const it of configSync.items) {
+      if (it.selected) it.password = pw
+    }
+  }
+
+  function proceedConfigSyncConfirm() {
+    const chosen = configSync.items.filter((x) => x.selected)
+    if (!chosen.length) {
+      showToast(t('请至少选择一个集群成员'), false)
+      return
+    }
+    for (const it of chosen) {
+      if (!it.password) {
+        showToast(t('请输入「{name}」当前的面板密码', { name: it.name }), false)
+        return
+      }
+    }
+    configSync.step = 'confirm'
+  }
+
+  async function executeConfigSync() {
+    if (configSync.busy) return
+    const chosen = configSync.items.filter((x) => x.selected)
+    if (!chosen.length) return
+    configSync.busy = true
+    try {
+      const targets = chosen.map((x) => ({ id: x.id, password: x.password }))
+      const { data, unauthorized } = await postForm(
+        '/cluster/sync-config',
+        { targets: JSON.stringify(targets) },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        configSync.busy = false
+        closeConfigSyncModal()
+        return
+      }
+      if (!data || !data.ok || !Array.isArray(data.results)) {
+        showToast((data && data.msg) || t('同步配置失败'), false)
+        configSync.step = 'form'
+        return
+      }
+      const byId = new Map(data.results.map((r) => [r.id, r]))
+      configSync.items = chosen.map((it) => {
+        const r = byId.get(it.id) || { status: 'error', msg: t('同步配置失败'), port_changes: [], warnings: [] }
+        return {
+          ...it,
+          password: '',
+          status: r.status || 'error',
+          msg: r.msg || '',
+          port_changes: Array.isArray(r.port_changes) ? r.port_changes : [],
+          warnings: Array.isArray(r.warnings) ? r.warnings : [],
+          busy: false,
+        }
+      })
+      configSync.batchPassword = ''
+      configSync.step = 'result'
+      const okCount = configSync.items.filter((x) => x.status === 'ok').length
+      if (okCount > 0 && typeof refreshServerStateSilent === 'function') {
+        refreshServerStateSilent()
+      }
+    } catch (e) {
+      showToast(formatFetchError(e), false)
+      configSync.step = 'form'
+    } finally {
+      configSync.busy = false
+    }
+  }
+
+  async function retryConfigSyncMember(item) {
+    if (!item || item.busy || item.status === 'ok') return
+    if (!item.password) {
+      showToast(t('请输入「{name}」当前的面板密码', { name: item.name }), false)
+      return
+    }
+    item.busy = true
+    try {
+      const { data, unauthorized } = await postForm(
+        '/cluster/sync-config',
+        { targets: JSON.stringify([{ id: item.id, password: item.password }]) },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        item.busy = false
+        closeConfigSyncModal()
+        return
+      }
+      const r = (data && data.ok && Array.isArray(data.results) && data.results[0]) || null
+      if (r && r.status === 'ok') {
+        item.status = 'ok'
+        item.msg = ''
+        item.password = ''
+        item.port_changes = Array.isArray(r.port_changes) ? r.port_changes : []
+        item.warnings = Array.isArray(r.warnings) ? r.warnings : []
+        if (typeof refreshServerStateSilent === 'function') refreshServerStateSilent()
+      } else {
+        item.password = ''
+        item.status = (r && r.status) || 'error'
+        item.msg = (r && r.msg) || (data && data.msg) || t('同步配置失败')
+        showToast(item.msg, false)
+      }
+    } catch (e) {
+      showToast(formatFetchError(e), false)
+    } finally {
+      item.busy = false
+    }
   }
 
   // Read-only overview of inbound nodes on connected cluster members (cached across tab switches).
@@ -352,12 +629,17 @@ export function useCluster(p) {
     nodeNameOverLimit,
     nodeNameHint,
     saveNodeName,
+    clusterAddMode,
     clusterForm,
     clusterTouched,
     clusterUrlErr,
     clusterPwErr,
     submitAddCluster,
+    deployForm,
+    selectDeployCertMode,
+    submitDeployCluster,
     removeClusterMember,
+    openClusterMember,
     upgradeClusterMember,
     listSep,
     syncCluster,
@@ -378,5 +660,12 @@ export function useCluster(p) {
     isClusterNodeAdded,
     addClusterNodeToClient,
     removeClusterNodeFromClient,
+    configSync,
+    openConfigSyncModal,
+    closeConfigSyncModal,
+    applyBatchSyncPassword,
+    proceedConfigSyncConfirm,
+    executeConfigSync,
+    retryConfigSyncMember,
   }
 }

@@ -49,7 +49,7 @@ const {
             >
               <span class="min-w-0 block">
                 <span class="block text-base font-bold text-slate-900 tracking-tight">{{ t('修改面板密码') }}</span>
-                <span class="block text-xs text-slate-500 mt-1 leading-relaxed">{{ t('更新当前登录密码。') }}</span>
+                <span class="block text-xs text-slate-500 mt-1 leading-relaxed">{{ t('更新当前登录密码') }}</span>
               </span>
               <span class="cg-tool shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white border-slate-200 text-slate-800 inline-flex items-center gap-1">
                 <span>{{ t('修改') }}</span>
@@ -63,7 +63,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('更新通道') }}</h2>
                 <p class="text-xs mt-1 leading-relaxed" :class="state.update_channel === 'test' ? 'text-amber-700' : 'text-slate-500'">
-                  {{ state.update_channel === 'test' ? t('当前为测试通道') : t('当前为正式通道') }} · {{ t('测试版可能不稳定，请谨慎使用。') }}
+                  {{ state.update_channel === 'test' ? t('当前为测试通道') : t('当前为正式通道') }} · {{ t('测试版可能不稳定，请谨慎使用') }}
                 </p>
               </div>
               <div v-cg-radio-group class="cg-segmented flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('更新通道')">
@@ -94,7 +94,7 @@ const {
               <div>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('自动更新') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed max-w-xl">
-                  {{ t('打开后每周自动更新面板。更新面板时会同时更新 Mihomo 内核。') }}
+                  {{ t('打开后每周自动更新面板，同时更新 Mihomo 内核') }}
                 </p>
               </div>
               <button
@@ -118,7 +118,7 @@ const {
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('内核版本') }}</h2>
                 <p class="text-xs mt-1 leading-relaxed" :class="coreHasUpdate ? 'text-emerald-700' : 'text-slate-500'">
                   {{ t('Mihomo 内核') }} <bdi dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
-                  · {{ coreHasUpdate ? updateHint(coreUpdate.latest) : t('更新时连接会短暂中断。') }}
+                  · {{ coreHasUpdate ? updateHint(coreUpdate.latest) : t('更新时连接会短暂中断') }}
                 </p>
               </div>
               <button
@@ -140,7 +140,7 @@ const {
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('皮肤') }}</h2>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('只改变面板外观，保存在当前浏览器。') }}</p>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">{{ t('只改变面板外观，保存在当前浏览器') }}</p>
               </div>
               <div v-cg-radio-group class="cg-segmented flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('皮肤')">
                 <button
@@ -184,7 +184,7 @@ const {
               <div>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('自定义服务端') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed max-w-xl">
-                  {{ t('高级功能，打开后可自由编辑 Mihomo 服务端配置。') }}
+                  {{ t('高级功能，打开后可自由编辑 Mihomo 服务端配置') }}
                 </p>
               </div>
               <button
@@ -208,7 +208,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('让 AI 客户端通过 /mcp 管理 ClashGate。') }}
+                  {{ t('让 AI 客户端通过 /mcp 管理 ClashGate') }}
                 </p>
               </div>
               <div class="flex items-center gap-2.5 shrink-0">
@@ -244,7 +244,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('导出或恢复节点、分流与集群配置（不含证书）。') }}
+                  {{ t('导出或恢复节点、分流与集群配置（不含证书）') }}
                 </p>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -283,7 +283,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('匿名统计') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('匿名上报最小统计数据。') }}
+                  {{ t('匿名上报最小统计数据') }}
                 </p>
               </div>
               <button

@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
@@ -24,6 +25,27 @@ const {
   resetZbSecret,
   selectTab,
 } = usePanel()
+
+const hostInfo = computed(() => state.host_info || {})
+
+function fmtSysUptime(sec) {
+  const s = Number(sec)
+  if (!Number.isFinite(s) || s < 0) return '—'
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return t('{d} 天 {h} 小时', { d, h })
+  if (h > 0) return t('{h} 小时 {m} 分钟', { h, m })
+  return t('{m} 分钟', { m: Math.max(1, m) })
+}
+
+const ipStackLabel = computed(() => {
+  const st = hostInfo.value.ip_stack
+  if (st === 'dual') return t('双栈 IPv4 / IPv6')
+  if (st === 'ipv6') return t('纯 IPv6')
+  if (st === 'ipv4') return t('IPv4')
+  return ''
+})
 </script>
 
 <template>
@@ -231,5 +253,35 @@ const {
         </button>
       </section>
     </div>
+
+    <!-- Host IP & System Info -->
+    <section id="host-info-card" class="cg-home-host cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="cg-rail-icon is-blue"><CgIcon name="server" :size="15" /></span>
+          <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务器信息') }}</h2>
+          <span
+            v-if="ipStackLabel"
+            class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/70"
+          >{{ ipStackLabel }}</span>
+        </div>
+        <span v-if="hostInfo.os_name || hostInfo.hostname" class="text-xs text-slate-500 truncate" dir="ltr">{{ hostInfo.os_name || hostInfo.hostname }}</span>
+      </div>
+
+      <div class="space-y-2">
+        <div v-if="hostInfo.ipv4" class="cg-host-row">
+          <span class="cg-host-k">IPv4</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 }}</span>
+        </div>
+        <div v-if="hostInfo.ipv6" class="cg-host-row">
+          <span class="cg-host-k">IPv6</span>
+          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 }}</span>
+        </div>
+        <div class="cg-host-row">
+          <span class="cg-host-k">{{ t('系统运行') }}</span>
+          <span class="cg-host-v tabular-nums">{{ fmtSysUptime(hostInfo.sys_uptime_s) }}</span>
+        </div>
+      </div>
+    </section>
   </div>
 </template>

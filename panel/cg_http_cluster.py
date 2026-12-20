@@ -1,5 +1,7 @@
 """Cluster HTTP routes mixin for Panel."""
+import base64
 import concurrent.futures
+import gzip
 import json
 import os
 import sys
@@ -514,6 +516,179 @@ class ClusterRoutesMixin:
             return self.respond_mutation(s, f"触发「{name}」更新失败：{e}", False)
         return self.respond_mutation(s, f"「{name}」：{resp.get('msg') or '已开始升级'}", True)
 
+    def do_cluster_sso(self, form):
+        """Peer-authenticated single-use SSO token issuer for quick-opening this panel."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        try:
+            token = cluster_issue_sso_token(link["instance"])
+        except ClusterError as e:
+            return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": str(e)})
+        return self._cjson(200, {"ok": True, "token": token, "ttl": CLUSTER_SSO_TTL})
+
+    def do_cluster_open_member(self, s, form):
+        """Request a single-use SSO login URL for a connected cluster member's panel."""
+        st = load_cluster()
+        x = _link_by(st, lid=str(form.get("id") or ""))
+        if not x:
+            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        name = x.get("name", "")
+        try:
+            resp = cluster_call(x, "/api/cluster/sso", {}, timeout=15)
+        except ClusterRemoteError as e:
+            if self._is_legacy_cluster_error(e):
+                msg = f"「{name}」版本过低，请先更新对方面板后再快捷打开"
+            elif e.code == "bad_token":
+                msg = f"「{name}」已退出集群，请直接访问其地址并输入密码登录"
+            else:
+                msg = f"打开「{name}」面板失败：{e}"
+            return self.send(400, json.dumps({"ok": False, "msg": msg}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        except ClusterError as e:
+            return self.send(400, json.dumps({"ok": False, "msg": f"打开「{name}」面板失败：{e}"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        token = str(resp.get("token") or "").strip()
+        if not token:
+            return self.send(400, json.dumps({"ok": False, "msg": f"打开「{name}」面板失败：对方面板返回无效凭证"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        open_url = x["url"].rstrip("/") + "/cluster-login?token=" + quote(token, safe="")
+        return self.send(200, json.dumps({"ok": True, "url": open_url}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
+
+    def do_cluster_apply_config(self, form):
+        """Peer-authenticated config overwrite: requires verifying this panel's own admin password."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        ip = self.login_bucket()
+        now = time.time()
+        with _SESSION_LOCK:
+            recent = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW]
+            if recent:
+                self.fails[ip] = recent
+            else:
+                self.fails.pop(ip, None)
+            if len(recent) >= LOGIN_MAX_FAILS_PER_IP:
+                return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试"})
+            disk_cfg = dict(self.cfg)
+        cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
+        if cfg_file and os.path.isfile(cfg_file):
+            try:
+                with open(cfg_file) as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    disk_cfg.update(loaded)
+                    with _SESSION_LOCK:
+                        self.cfg.update(loaded)
+            except Exception:
+                pass
+        pw = form.get("password", "")
+        if not pw or not verify_password(pw, disk_cfg.get("password_hash", "")):
+            with _SESSION_LOCK:
+                self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW] + [now]
+            return self._cjson(403, {"ok": False, "code": "bad_password", "msg": "面板密码校验失败"})
+        with _SESSION_LOCK:
+            self.fails.pop(ip, None)
+        try:
+            bundle = _decode_sync_bundle(form)
+        except ValueError as e:
+            return self._cjson(400, {"ok": False, "code": "bad_request", "msg": str(e)})
+        try:
+            res = apply_cluster_sync_bundle(bundle, panel_cfg=self.cfg, cfg_path=self.cfg_path)
+        except ValueError as e:
+            return self._cjson(500, {"ok": False, "code": "apply_failed", "msg": str(e)})
+        return self._cjson(200, res)
+
+    def _call_member_sync_config(self, link: dict, password: str, bundle_gz: str) -> dict:
+        name = link.get("name", "")
+        base = {"id": link.get("id", ""), "name": name, "url": link.get("url", "")}
+        try:
+            resp = cluster_call(
+                link,
+                "/api/cluster/sync-config",
+                {"password": password, "bundle_gz": bundle_gz},
+                timeout=60,
+            )
+            return {
+                **base,
+                "status": "ok",
+                "msg": "",
+                "port_changes": resp.get("port_changes") or [],
+                "warnings": resp.get("warnings") or [],
+            }
+        except ClusterRemoteError as e:
+            if e.code == "bad_password":
+                return {**base, "status": "bad_password", "msg": "面板密码校验失败", "port_changes": [], "warnings": []}
+            if e.code == "rate_limited":
+                return {**base, "status": "rate_limited", "msg": "对方尝试次数过多，请稍后再试", "port_changes": [], "warnings": []}
+            if self._is_legacy_cluster_error(e):
+                return {**base, "status": "legacy", "msg": "对方版本过低，请先更新对方面板后再同步配置", "port_changes": [], "warnings": []}
+            return {**base, "status": "error", "msg": str(e), "port_changes": [], "warnings": []}
+        except ClusterError as e:
+            return {**base, "status": "error", "msg": str(e), "port_changes": [], "warnings": []}
+
+    def do_cluster_sync_config(self, s, form):
+        """Push this panel's configuration to one or more verified cluster members."""
+        raw_targets = str(form.get("targets") or "").strip()
+        try:
+            parsed = json.loads(raw_targets) if raw_targets else []
+        except Exception:
+            return self.send(400, json.dumps({"ok": False, "msg": "请求参数无效"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        if not isinstance(parsed, list) or not parsed:
+            return self.send(400, json.dumps({"ok": False, "msg": "请至少选择一个集群成员"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        st = load_cluster()
+        jobs = []
+        seen_ids = set()
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            lid = str(item.get("id") or "").strip()
+            pw = str(item.get("password") or "")
+            if not lid or lid in seen_ids:
+                continue
+            link = _link_by(st, lid=lid)
+            if not link:
+                continue
+            if not pw:
+                return self.send(400, json.dumps({"ok": False, "msg": f"请输入「{link.get('name', '')}」的面板密码"}, ensure_ascii=False),
+                                 "application/json; charset=utf-8")
+            seen_ids.add(lid)
+            jobs.append((link, pw))
+        if not jobs:
+            return self.send(400, json.dumps({"ok": False, "msg": "所选集群成员不存在"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+
+        bundle = build_cluster_sync_bundle()
+        bundle_gz = base64.b64encode(gzip.compress(json.dumps(bundle, ensure_ascii=False).encode("utf-8"), 6)).decode("ascii")
+        cluster_instance_id()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(6, len(jobs))) as pool:
+            results = list(pool.map(lambda j: self._call_member_sync_config(j[0], j[1], bundle_gz), jobs))
+
+        if any(r.get("status") == "ok" for r in results):
+            try:
+                self.fetch_cluster_member_nodes(with_sync_meta=False)
+            except Exception:
+                pass
+
+        req_lang = self.lang()
+        if req_lang in ("en", "ru", "fa"):
+            for r in results:
+                if r.get("msg"):
+                    r["msg"] = _tr_msg(r["msg"], req_lang)
+                if r.get("warnings"):
+                    r["warnings"] = [_tr_msg(w, req_lang) for w in r["warnings"]]
+                for pc in (r.get("port_changes") or []):
+                    if isinstance(pc, dict) and pc.get("reason"):
+                        pc["reason"] = _tr_msg(pc["reason"], req_lang)
+
+        return self.send(200, json.dumps({"ok": True, "results": results}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
+
     def do_cluster_expect(self, form):
         """A member vouches for another panel: accept one pairing from it with this ticket."""
         link, err = self._cluster_link_auth(form)
@@ -636,14 +811,17 @@ class ClusterRoutesMixin:
     @staticmethod
     def _run_cluster_job(job) -> tuple:
         try:
-            return job()
+            res = job()
+            if len(res) == 3:
+                return res
+            return res[0], res[1], ""
         except ClusterCancelled:
-            return "检查已中断，正在退出集群", False
+            return "检查已中断，正在退出集群", False, ""
         except (ClusterError, ValueError) as e:
-            return str(e), False
+            return str(e), False, ""
         except Exception as e:   # never drop the connection on an unexpected error
             sys.stderr.write(f"cluster job failed: {e!r}\n")
-            return f"集群操作失败：{e}", False
+            return f"集群操作失败：{e}", False, ""
 
     _PREEMPTABLE = ("sync", "retry")   # check / retry give way to leave cluster (1.44)
 
@@ -683,21 +861,21 @@ class ClusterRoutesMixin:
                     _CLUSTER_OP_LOCK.release()
 
         if not ((form or {}).get("async") == "1" and self.is_ajax()):
-            msg, ok = run()
-            return self.respond_mutation(s, msg, ok)
+            msg, ok, detail = run()
+            return self.respond_mutation(s, msg, ok, detail)
         with _CLUSTER_TASK_LOCK:
-            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, ok=None, msg="", stage="",
+            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, ok=None, msg="", detail="", stage="",
                                  started_at=time.time(), finished_at=0.0)
             task_id = _CLUSTER_TASK["id"]
 
         def worker():
-            msg, ok = "集群操作失败", False
+            msg, ok, detail = "集群操作失败", False, ""
             try:
-                msg, ok = run()
+                msg, ok, detail = run()
             finally:
                 with _CLUSTER_TASK_LOCK:
                     if _CLUSTER_TASK["id"] == task_id:   # an interrupted check does not overwrite the leave
-                        _CLUSTER_TASK.update(running=False, ok=ok, msg=msg, stage="", finished_at=time.time())
+                        _CLUSTER_TASK.update(running=False, ok=ok, msg=msg, detail=detail, stage="", finished_at=time.time())
 
         threading.Thread(target=worker, name=f"cluster-{kind or 'task'}", daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "running": True, "id": task_id}), "application/json; charset=utf-8")
@@ -710,8 +888,32 @@ class ClusterRoutesMixin:
                        "elapsed": int(time.time() - t["started_at"])}
         else:
             payload = {"ok": t["ok"] is not False, "running": False, "done": t["ok"] is not None, "id": t["id"], "kind": t["kind"],
-                       "msg": t["msg"], "state": self.build_client_state(s)}
+                       "msg": t["msg"], "detail": t.get("detail") or "", "state": self.build_client_state(s)}
         return self.send(200, json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def do_cluster_deploy(self, s, form):
+        """Deploy ClashGate onto a fresh VPS over SSH and join it into the cluster."""
+        opts = {
+            "host": form.get("host", ""),
+            "ssh_port": form.get("ssh_port", "22"),
+            "ssh_user": form.get("ssh_user", "root"),
+            "auth_type": form.get("auth_type", "password"),
+            "ssh_password": form.get("ssh_password", ""),
+            "ssh_key": form.get("ssh_key", ""),
+            "cert_mode": form.get("cert_mode", "ip"),
+            "domain": form.get("domain", ""),
+            "cf_token": form.get("cf_token", ""),
+            "use_local_cf_token": form.get("use_local_cf_token") == "1",
+            "auto_dns": form.get("auto_dns", "1") != "0",
+            "copy_config": form.get("copy_config", "1") != "0",
+            "node_name": form.get("node_name", ""),
+        }
+        req_lang = self.lang()
+        cli_lang = req_lang if req_lang in ("zh", "en", "ru") else "zh"
+
+        def job():
+            return cluster_deploy_remote(opts, lang=cli_lang)
+        return self._cluster_job(s, job, form, "deploy")
 
     def do_cluster_add(self, s, form):
         def job():

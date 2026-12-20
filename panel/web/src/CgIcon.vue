@@ -23,6 +23,10 @@ import {
   ExternalLink,
   Info,
   Layers,
+  Activity,
+  Cpu,
+  Globe,
+  Clock,
 } from '@lucide/vue'
 
 const icons = {
@@ -49,6 +53,10 @@ const icons = {
   external: ExternalLink,
   info: Info,
   layers: Layers,
+  activity: Activity,
+  cpu: Cpu,
+  globe: Globe,
+  clock: Clock,
 }
 
 defineProps({

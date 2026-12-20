@@ -65,9 +65,7 @@ export function useSettings(p) {
       },
       '/action/change-password'
     )
-    if (res && res.ok) {
-      closePasswordModal()
-    }
+    if (res && res.ok) closePasswordModal()
   }
 
   async function toggleCustomServer() {

@@ -24,7 +24,6 @@ const {
   pageMode,
   isXmas,
   state,
-  showPendingDiff,
   showSubQrModal,
   showPasswordModal,
   passwordForm,
@@ -62,7 +61,6 @@ const {
   coreTone,
   nodesOnlineText,
   uptimeText,
-  togglePendingDiff,
   checkUpdateAndPrompt,
   applyConfig,
   clusterTask,
@@ -304,7 +302,7 @@ const navItems = computed(() => [
           >
             <div class="cg-progress -mx-6 -mt-6 mb-5 rounded-none rounded-t-2xl" aria-hidden="true"></div>
             <div class="flex items-center gap-3">
-              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ t('正在添加到集群') }}</h3>
+              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ clusterTask.kind === 'deploy' ? t('正在部署并加入集群') : t('正在添加到集群') }}</h3>
               <span class="shrink-0 text-xs text-slate-500 tabular-nums">{{ t('{s} 秒', { s: clusterTask.elapsed }) }}</span>
             </div>
             <!-- Steps so far: done ones with a check, the current one with the spinner (last few only). -->
@@ -629,11 +627,14 @@ const navItems = computed(() => [
     <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6 flex-1">
       <!-- Status strip: homepage only -->
       <div v-show="activeTab === 'inbounds'" class="space-y-3">
-        <div class="cg-rail" :class="{ 'is-3': !(state.pending_reload_count > 0) }">
+        <div class="cg-rail">
           <!-- Runtime status: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('运行状态') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon" :class="`is-${coreTone}`"><CgIcon name="activity" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('运行状态') }}</span>
+              </span>
               <span
                 class="cg-stat-mode"
                 :title="state.custom_config_mode ? t('自定义服务端') : t('默认服务端模板')"
@@ -650,37 +651,13 @@ const navItems = computed(() => [
             </div>
           </div>
 
-          <!-- Pending apply: hidden when empty; shown only when drafts are waiting to be applied -->
-          <article
-            v-if="state.pending_reload_count > 0"
-            id="stat-card-pending-reload"
-            role="button"
-            tabindex="0"
-            @click="togglePendingDiff"
-            @keydown.enter.prevent="togglePendingDiff"
-            @keydown.space.prevent="togglePendingDiff"
-            class="cg-rail-cell is-pending is-action"
-            :aria-expanded="showPendingDiff ? 'true' : 'false'"
-          >
-            <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('待应用') }}</span>
-              <span class="cg-rail-chev" :class="{ 'is-open': showPendingDiff }">
-                <CgIcon name="chevron" :size="14" />
-              </span>
-            </div>
-            <div class="cg-rail-main">
-              <span id="pending-reload-count" class="cg-rail-big tabular-nums">{{ state.pending_reload_count }}</span>
-              <span class="cg-rail-unit">{{ t('项修改') }}</span>
-            </div>
-            <div class="cg-rail-sub">
-              <span class="truncate">{{ showPendingDiff ? t('收起明细') : t('点开查看，点顶部「应用配置」生效') }}</span>
-            </div>
-          </article>
-
           <!-- Traffic: total since install, the split, and the speed between two refreshes -->
           <div id="stat-card-traffic" class="cg-rail-cell">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('流量') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon is-blue"><CgIcon name="convert" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('流量') }}</span>
+              </span>
               <bdi v-if="trafficRate" class="cg-rail-rate" dir="ltr" :title="t('最近 15 秒的平均速度')">
                 ↓ {{ trafficRate.down }}/s · ↑ {{ trafficRate.up }}/s
               </bdi>
@@ -689,41 +666,45 @@ const navItems = computed(() => [
               <bdi class="cg-rail-big tabular-nums" dir="ltr">{{ trafficDisplay }}</bdi>
             </div>
             <div class="cg-rail-sub tabular-nums">
-              <bdi dir="ltr"><span class="cg-rail-sub-key">↓</span> {{ trafficDown }}</bdi>
-              <span class="cg-rail-sep" aria-hidden="true"></span>
-              <bdi dir="ltr"><span class="cg-rail-sub-key">↑</span> {{ trafficUp }}</bdi>
+              <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-down">↓</span> {{ trafficDown }}</bdi>
+              <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-up">↑</span> {{ trafficUp }}</bdi>
             </div>
           </div>
 
           <!-- Version: core + panel, each with its own update shortcut -->
           <div id="stat-card-version" class="cg-rail-cell">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('版本') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon is-slate"><CgIcon name="layers" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('版本') }}</span>
+              </span>
               <span v-if="state.update_channel === 'test'" class="cg-chan">{{ t('测试通道') }}</span>
             </div>
-            <div class="cg-ver-row">
-              <span class="cg-ver-k">{{ t('内核') }}</span>
-              <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
-              <button
-                v-if="coreHasUpdate"
-                type="button"
-                class="cg-ver-up"
-                :disabled="!!busyKey"
-                :title="updateHint(coreUpdate.latest)"
-                @click="confirmUpdateCore"
-              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(coreUpdate.latest) || t('可更新') }}</bdi></button>
-            </div>
-            <div class="cg-ver-row">
-              <span class="cg-ver-k">{{ t('面板') }}</span>
-              <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
-              <button
-                v-if="panelHasUpdate"
-                type="button"
-                class="cg-ver-up"
-                :disabled="!!busyKey || upgradeInProgress"
-                :title="updateHint(panelUpdate.latest)"
-                @click="checkUpdateAndPrompt"
-              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
+            <div class="cg-ver-stack">
+              <div class="cg-ver-row">
+                <span class="cg-ver-k">{{ t('内核') }}</span>
+                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
+                <button
+                  v-if="coreHasUpdate"
+                  type="button"
+                  class="cg-ver-up"
+                  :disabled="!!busyKey"
+                  :title="updateHint(coreUpdate.latest)"
+                  @click="confirmUpdateCore"
+                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(coreUpdate.latest) || t('可更新') }}</bdi></button>
+              </div>
+              <div class="cg-ver-row">
+                <span class="cg-ver-k">{{ t('面板') }}</span>
+                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
+                <button
+                  v-if="panelHasUpdate"
+                  type="button"
+                  class="cg-ver-up"
+                  :disabled="!!busyKey || upgradeInProgress"
+                  :title="updateHint(panelUpdate.latest)"
+                  @click="checkUpdateAndPrompt"
+                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
+              </div>
             </div>
           </div>
         </div>
@@ -745,7 +726,7 @@ const navItems = computed(() => [
 
         <Transition name="cg-collapse">
           <div
-            v-if="showPendingDiff && state.pending_reload_count > 0"
+            v-if="state.pending_reload_count > 0"
             id="pending-reload-diff-panel"
             class="rounded-2xl border px-4 py-3.5 text-xs space-y-2.5 bg-amber-50/90 border-amber-200/90 text-amber-950"
           >
@@ -754,15 +735,25 @@ const navItems = computed(() => [
                 <span class="w-2 h-2 rounded-full bg-amber-500"></span>
                 <span>{{ t('待生效变更明细') }}（{{ state.pending_reload_count }}）</span>
               </div>
-              <button
-                id="discard-pending-btn"
-                type="button"
-                :disabled="busyKey === '/action/discard-pending' || busyKey === '/action/reload'"
-                @click="confirmDiscardPending"
-                class="px-3 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-rose-50 text-rose-600 border border-rose-200/90 disabled:opacity-50 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
-              >
-                <CgSpinner v-if="busyKey === '/action/discard-pending'" :size="13" inherit />{{ busyKey === '/action/discard-pending' ? t('丢弃中…') : t('丢弃草稿') }}
-              </button>
+              <div class="flex items-center gap-2">
+                <button
+                  id="discard-pending-btn"
+                  type="button"
+                  :disabled="busyKey === '/action/discard-pending' || busyKey === '/action/reload'"
+                  @click="confirmDiscardPending"
+                  class="px-3 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-rose-50 text-rose-600 border border-rose-200/90 disabled:opacity-50 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <CgSpinner v-if="busyKey === '/action/discard-pending'" :size="13" inherit />{{ busyKey === '/action/discard-pending' ? t('丢弃中…') : t('丢弃草稿') }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="busyKey === '/action/reload' || busyKey === '/action/discard-pending'"
+                  @click="applyConfig"
+                  class="cg-btn-primary px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50 cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <CgSpinner v-if="busyKey === '/action/reload'" :size="13" light />{{ busyKey === '/action/reload' ? t('应用中…') : t('应用配置') }}
+                </button>
+              </div>
             </div>
             <div v-if="state.pending_reload_items && state.pending_reload_items.length > 0" class="space-y-1">
               <div

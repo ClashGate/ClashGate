@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ClashGate v1.62 - admin console (Vue 3 + Tailwind CSS).
+"""ClashGate v1.65 - admin console (Vue 3 + Tailwind CSS).
 
 Stdlib only (Python 3). Serves HTTPS itself with the same certificate
 Mihomo uses (/etc/clashgate/certs); no reverse proxy.
@@ -170,6 +170,12 @@ from cg_cluster import (  # noqa: E402
     CLUSTER_FLOW,
     CLUSTER_TICKET_TTL,
     CLUSTER_TOMBSTONE_TTL,
+    CLUSTER_SSO_TTL,
+    _CLUSTER_SSO_TOKENS,
+    cluster_has_instance,
+    cluster_issue_sso_token,
+    cluster_consume_sso_token,
+    cluster_revoke_sso_tokens,
     _CLUSTER_OP_LOCK,
     _CLUSTER_TICKETS,
     _CLUSTER_TICKETS_LOCK,
@@ -279,9 +285,9 @@ from cg_qr import (  # noqa: E402
     qr_png_data_url,
 )
 
-# Versions compare as integer tuples (parse_version_tuple): 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09. Never publish "1.1"/"1.2" (they
-# would sort below 1.09 on every installed panel); the next releases are 1.63, 1.64, ...
-VERSION = "1.62"
+# Versions compare as integer tuples (parse_version_tuple): 1.65 > 1.64 > 1.63 > 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09. Never publish "1.1"/"1.2" (they
+# would sort below 1.09 on every installed panel); the next releases are 1.66, 1.67, ...
+VERSION = "1.65"
 
 # CLASHGATE_ROOT lets the panel run against a fake tree for local testing.
 ROOT = os.environ.get("CLASHGATE_ROOT", "")
@@ -480,6 +486,7 @@ from cg_config import (  # noqa: E402
     remember_session,
     revoke_other_sessions,
     forget_session,
+    revoke_cluster_sessions,
     NODE_NAME_MAX,
     NODE_NAME_PEER_MAX,
     _NODE_NAME_BAD,
@@ -542,6 +549,7 @@ from cg_config import (  # noqa: E402
     render_subscription,
     _reset_status_cache,
     mihomo_status,
+    get_host_info,
 )
 import cg_inbounds  # noqa: E402
 from cg_inbounds import (  # noqa: E402
@@ -606,6 +614,18 @@ from cg_mcp import (  # noqa: E402
     MCP_TOOLS,
     mcp_handle_rpc,
 )
+import cg_deploy  # noqa: E402
+from cg_deploy import (  # noqa: E402
+    cf_ensure_dns_record,
+    ssh_run,
+    build_deploy_config_bundle,
+    cluster_deploy_remote,
+    _recommended_deploy_cert_mode,
+    build_cluster_sync_bundle,
+    apply_cluster_sync_bundle,
+    _decode_sync_bundle,
+    _sanitize_routing_yaml_for_target,
+)
 import cg_http_cluster  # noqa: E402
 import cg_http_certs  # noqa: E402
 import cg_http  # noqa: E402
@@ -622,6 +642,7 @@ from cg_http import (  # noqa: E402
     main,
 )
 cg_cluster.bind()
+cg_deploy.bind()
 cg_mcp.bind()
 cg_http_cluster.bind()
 cg_http_certs.bind()

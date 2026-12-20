@@ -428,11 +428,17 @@ def main():
     check("<noscript>" in page and "管理面板需要浏览器开启 JavaScript" in page and "<form" not in page.split("<noscript>")[1].split("</noscript>")[0],
           "noscript fallback is a short notice")
     st, hd, body2 = a.raw("/", headers={"Accept-Encoding": "identity"})
-    check(st == 200 and not hd.get("Content-Encoding") and body2.decode() == page, "plain dashboard without Accept-Encoding: gzip")
+    # the boot data carries live values (traffic counters), so compare the page around it, not byte for byte
+    strip_boot = lambda t: re.sub(r"id=cs-boot>.*?</script>", "id=cs-boot></script>", t, flags=re.S)
+    check(st == 200 and not hd.get("Content-Encoding") and not body2.startswith(b"\x1f\x8b")
+          and strip_boot(body2.decode()) == strip_boot(page), "plain dashboard without Accept-Encoding: gzip")
     st, hd, body = a.raw("/", headers={"Accept-Encoding": "gzip;q=0"})
     check(not hd.get("Content-Encoding"), "gzip;q=0 is honoured")
-    st, hd, body = a.raw("/assets/app.js", headers={"Accept-Encoding": "gzip"})
-    st2, hd2, body2 = a.raw("/assets/app.js", headers={"Accept-Encoding": "gzip"})
+    # 1.59: /assets/app.js is a tiny entry stub; check the large shared chunk it loads instead
+    _, _, stub = a.raw("/assets/app.js", headers={"Accept-Encoding": "identity"})
+    chunk = "/assets/" + re.search(r"shared-[A-Za-z0-9_-]+\.js", stub.decode()).group(0)
+    st, hd, body = a.raw(chunk, headers={"Accept-Encoding": "gzip"})
+    st2, hd2, body2 = a.raw(chunk, headers={"Accept-Encoding": "gzip"})
     check(st == 200 and hd.get("Content-Encoding") == "gzip" and body == body2 and len(gzip.decompress(body)) > len(body),
           "static assets are gzipped (cached bytes)")
     for path in ("/action/restart", "/action/cert-dns", "/routing/update"):
