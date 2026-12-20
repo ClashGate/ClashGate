@@ -45,7 +45,7 @@ if [[ $CS_LANG != zh ]]; then
   _cs_load_en
 fi
 
-# L 中文 English: short inline labels. Russian comes from i18n.ru.tsv (keyed by the Chinese text), else English.
+# L <zh> <en>: short inline labels. Russian comes from i18n.ru.tsv (keyed by the zh text), else English.
 L() {
   case $CS_LANG in
     en) builtin printf '%s' "$2" ;;

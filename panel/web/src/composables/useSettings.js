@@ -144,7 +144,7 @@ export function useSettings(p) {
 
   async function applyUpdateChannel(next) {
     const prev = state.update_channel
-    // Always POST so legacy Beat installs migrate env to ClashGate/ClashGate@branch even if UI already shows 测试.
+    // Always POST so legacy Beat installs migrate env to ClashGate/ClashGate@branch even if UI already shows test.
     const res = await postAction(
       '/action/settings',
       { update_channel: next },

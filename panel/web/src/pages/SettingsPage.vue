@@ -202,7 +202,7 @@ const {
             </div>
           </section>
 
-          <!-- MCP 接口 -->
+          <!-- MCP interface -->
           <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
               <div class="min-w-0">
@@ -238,7 +238,7 @@ const {
             </div>
           </section>
 
-          <!-- 备份与恢复 -->
+          <!-- Backup & restore -->
           <section id="settings-backup-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
               <div class="min-w-0">
@@ -277,7 +277,7 @@ const {
             </div>
           </section>
 
-          <!-- 匿名统计 -->
+          <!-- Anonymous telemetry -->
           <section id="settings-telemetry-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
@@ -302,7 +302,7 @@ const {
             </div>
           </section>
 
-          <!-- 1.44: 关于 (version, recent changes, credits) -->
+          <!-- 1.44: About (version, recent changes, credits) -->
           <section id="settings-about-card" class="cg-surface rounded-2xl flex min-h-[96px]">
             <button
               type="button"
@@ -321,7 +321,7 @@ const {
           </section>
         </div>
 
-        <!-- MCP 连接配置弹框 -->
+        <!-- MCP connection config modal -->
         <Teleport to="body">
           <Transition name="cg-modal">
             <div

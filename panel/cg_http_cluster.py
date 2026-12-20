@@ -23,7 +23,7 @@ bind()
 
 
 class ClusterRoutesMixin:
-    # -- cluster (集群): API called by other panels (no session; password, one-time ticket or link key)
+    # -- cluster: API called by other panels (no session; password, one-time ticket or link key)
     def _cjson(self, code: int, obj: dict):
         return self.send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
@@ -645,13 +645,13 @@ class ClusterRoutesMixin:
             sys.stderr.write(f"cluster job failed: {e!r}\n")
             return f"集群操作失败：{e}", False
 
-    _PREEMPTABLE = ("sync", "retry")   # 检查 / 重试 give way to 退出集群 (1.44)
+    _PREEMPTABLE = ("sync", "retry")   # check / retry give way to leave cluster (1.44)
 
     def _cluster_job(self, s, job, form=None, kind=""):
         """Run a cluster operation. With async=1 (the page) it runs in a background thread and the page
         polls /api/cluster-task-status for the current step: adding a panel waits for both cores to
         reload and can take a minute, longer than a request should hang.
-        1.44: 退出集群 does not wait for a running 检查 / 重试: it tells that one to stop (_CLUSTER_CANCEL,
+        1.44: leave cluster does not wait for a running check / retry: it tells that one to stop (_CLUSTER_CANCEL,
         honoured at its next step) and leaves at once; the check releases the lock when it stops."""
         locked = _CLUSTER_OP_LOCK.acquire(blocking=False)
         if not locked and _WATCH["on"]:
@@ -742,7 +742,7 @@ class ClusterRoutesMixin:
         return self._cluster_job(s, job, form, "sync")
 
     def do_cluster_retry(self, s, form):
-        """「重试」 on a member that failed: ask it again now; when it answers, 检查 fills in what is missing."""
+        """Retry on a member that failed: ask it again now; when it answers, sync fills in what is missing."""
         def job():
             st = load_cluster()
             x = _link_by(st, lid=str(form.get("id") or ""))
@@ -760,7 +760,7 @@ class ClusterRoutesMixin:
             except ClusterError as e:
                 _update_link(x["instance"], ok=False, error=str(e))
                 return f"「{name}」仍然连接失败：{e}", False
-            # it answered (or says it removed us): a full 检查 updates everything with one reload per panel
+            # it answered (or says it removed us): a full check updates everything with one reload per panel
             with cluster_batch() as b:
                 rep = cluster_sync()
             if not _link_by(load_cluster(), instance=x["instance"]):
@@ -799,7 +799,7 @@ class ClusterRoutesMixin:
         return self._cluster_job(s, job, form, "remove")
 
     def do_cluster_dismiss(self, s, form):
-        """Hide a 等待互联 entry. Nothing changes on any panel; the next 检查 tries that panel again."""
+        """Hide a pending-link entry. Nothing changes on any panel; the next check tries that panel again."""
         pid = str(form.get("id") or "")
         with LOCK:
             st = load_cluster()

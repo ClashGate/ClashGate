@@ -621,7 +621,7 @@ export function langLabel(v) {
   return { zh: '中文', en: 'English', ru: 'Русский', fa: 'فارسی' }[v] || v
 }
 
-// t('中文源文案', { name }) -> current language. Placeholders use {name}. Unknown keys fall back to the source text.
+// t('source key', { name }) -> current language. Placeholders use {name}. Unknown keys fall back to the source text.
 export function t(key, params) {
   let s = key
   const dict = DICTS[lang.value]

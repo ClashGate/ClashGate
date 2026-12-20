@@ -1,5 +1,5 @@
 <script setup>
-// 1.44: 关于 — version, the latest important changes (short), and the projects ClashGate is built on.
+// 1.44: About — version, the latest important changes (short), and the projects ClashGate is built on.
 import { t } from '../i18n.js'
 import { usePanel } from '../composables/usePanel.js'
 import CgIcon from '../CgIcon.vue'

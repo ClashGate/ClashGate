@@ -735,7 +735,7 @@ html[lang="fa"] textarea.font-mono {
 }
 
 /* Inbound list and cluster members (1.56): the header counts the nodes per state; on each row the state is only the
-   protocol tag's border, flowing in the state's colour: running green and slow, waiting for 应用配置
+   protocol tag's border, flowing in the state's colour: running green and slow, waiting for Apply Config
    amber, not running rose and fast, so a problem stands out without a status pill per row. */
 .cg-node-sum {
   display: inline-flex;
@@ -927,7 +927,7 @@ html[lang="fa"] textarea.font-mono {
   to { opacity: 1; transform: none; }
 }
 
-/* 关于 page (1.44). */
+/* About page (1.44). */
 .cg-about-hero {
   position: relative;
   overflow: hidden;
@@ -1138,7 +1138,7 @@ html[lang="fa"] textarea.font-mono {
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-/* 1.46: a smaller one for actions inside a dense list row (e.g. a rule provider's 删除). */
+/* 1.46: a smaller one for actions inside a dense list row (e.g. a rule provider's Delete). */
 .cg-btn-sm.cg-btn-xs {
   height: 26px;
   padding: 0 9px;

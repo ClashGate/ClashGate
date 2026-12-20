@@ -39,7 +39,7 @@ const loadCustomFile = (event) => loadFileInto(event, customConfigText)
                 </p>
               </div>
 
-              <!-- 恢复标准模板 -->
+              <!-- Restore default template -->
               <button
                 type="button"
                 :disabled="busyKey === 'reset-template'"
@@ -50,7 +50,7 @@ const loadCustomFile = (event) => loadFileInto(event, customConfigText)
               </button>
             </div>
 
-            <!-- 证书路径提示 -->
+            <!-- Certificate path hint -->
             <div class="rounded-2xl bg-amber-50/90 border border-amber-200/90 px-4 py-3 text-xs text-amber-950 leading-relaxed space-y-1">
               <div>
                 {{ t('Mihomo 运行目录为') }} <code dir="ltr" class="font-mono font-semibold">/etc/clashgate</code>{{ t('，证书位于') }} <code dir="ltr" class="font-mono font-semibold">certs/fullchain.pem</code> {{ t('与') }} <code dir="ltr" class="font-mono font-semibold">certs/privkey.pem</code>{{ t('（绝对路径') }} <code dir="ltr" class="font-mono font-semibold">/etc/clashgate/certs/</code>）。

@@ -8,7 +8,7 @@ tcp-concurrent: true
 log-level: warning
 find-process-mode: "off"
 
-# GEOIP / GEOSITE / IP-ASN 规则的数据文件（geoip.metadb、GeoSite.dat、ASN.mmdb）在安装和更新时预先下载到内核目录
+# Geo data files for GEOIP / GEOSITE / IP-ASN rules (geoip.metadb, GeoSite.dat, ASN.mmdb) are pre-downloaded on install/update.
 geodata-mode: false
 geo-auto-update: true
 geo-update-interval: 48
@@ -44,27 +44,27 @@ sniffer:
       ports: [443, 8443]
     QUIC:
       ports: [443, 8443]
-      # QUIC 载荷嗅探不可靠，改写目标容易把 UDP/443 送到错误地址
+      # QUIC payload sniffing is unreliable; overriding destination can misroute UDP/443 traffic.
       override-destination: false
 
 dns:
   enable: true
-  # 域名只解析 IPv4。很多 VPS 没有可用的 IPv6 出口，返回 AAAA 会让连接先去撞不通的地址。
-  # 全局 ipv6 仍打开：客户端直接访问 IPv6 地址时，机器有 IPv6 就能出去；GEOIP 也继续匹配 IPv6。
+  # Resolve IPv4 only for domains: many VPSes lack working IPv6 egress, so AAAA answers cause connection stalls.
+  # Global ipv6 stays enabled so direct IPv6 traffic and IPv6 GEOIP matching still work.
   ipv6: false
-  # 服务端用 redir-host。fake-ip 是客户端 / TUN 的做法，这里会把真实目标换成假 IP。
+  # Server uses redir-host (fake-ip is for client/TUN setups and would rewrite real destinations).
   enhanced-mode: redir-host
-  # DNS 直连。respect-rules 会让解析跟着策略组走，中国组默认 REJECT 时解析会被丢掉。
+  # Keep DNS direct: respect-rules would follow routing groups and drop lookups when CN is set to REJECT.
   respect-rules: false
   cache-algorithm: arc
-  # 不写 listen：内核不对外开 DNS 端口，只给自己解析。
+  # Omit listen: the core only resolves DNS for itself without exposing a DNS port.
   default-nameserver:
     - 1.1.1.1
     - 8.8.8.8
   nameserver:
     - https://1.1.1.1/dns-query
     - https://dns.google/dns-query
-  # 节点域名用 IP DNS，不依赖 DoH，避免解析节点时还要先解析 DoH 域名。
+  # Use plain IP DNS for proxy server hostnames to avoid circular DoH resolution.
   proxy-server-nameserver:
     - 1.1.1.1
     - 8.8.8.8

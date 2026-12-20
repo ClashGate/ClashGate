@@ -5,7 +5,7 @@
 defineProps({
   size: { type: Number, default: 16 },
   light: { type: Boolean, default: false },     // on a primary (blue) button
-  inherit: { type: Boolean, default: false },   // the button's own text colour (e.g. a red 移除)
+  inherit: { type: Boolean, default: false },   // the button's own text colour (e.g. a red Remove)
 })
 </script>
 

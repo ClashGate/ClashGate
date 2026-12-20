@@ -29,11 +29,11 @@ def bind():
         g[key] = val
 
 
-# ---------------------------------------------------------------- cluster (集群, 1.14)
+# ---------------------------------------------------------------- cluster (1.14)
 # Panels that know each other form one cluster. Every pair of panels in the cluster has one *link*.
 # Since 1.42 each panel runs ONE cluster inbound (`cg-cluster-in`, one port, VLESS with post-quantum
 # VLESS Encryption mlkem768x25519plus) for all members; every member is one user (its own UUID) in it.
-# Each side has an outbound to the other side's cluster inbound, named after the other side's 本机名称
+# Each side has an outbound to the other side's cluster inbound, named after the other side's local node name
 # plus CLUSTER_OUTBOUND_SUFFIX (1.49).
 # Adding a member adds a user, removing one deletes that user: the port and the keys never change.
 # Links made before 1.42 had a dedicated inbound each (link["in"] has a port); they keep it until
@@ -107,7 +107,7 @@ def load_cluster() -> dict:
 
 
 def _prune_pending(st: dict):
-    """A 等待互联 entry is a panel our members know but we could not link with yet. It goes away with
+    """A pending-link entry is a panel our members know but we could not link with yet. It goes away with
     the members that told us about it (`via`): once they are all removed it is no cluster of ours."""
     links = {l.get("instance") for l in st["links"]}
     keep = []
@@ -122,7 +122,7 @@ def _prune_pending(st: dict):
 
 
 def cluster_pending_id(p: dict) -> str:
-    """Id of a 等待互联 entry for the page (not the panel's instance id itself)."""
+    """Id of a pending-link entry for the page (not the panel's instance id itself)."""
     return hashlib.sha256(("pending:" + str(p.get("instance") or "")).encode()).hexdigest()[:12]
 
 
@@ -783,7 +783,7 @@ def _cluster_new_inbound() -> dict:
     return {"port": inb["port"], "uuid": str(uuidlib.uuid4()), "decryption": inb["decryption"], "_enc": inb["encryption"]}
 
 
-# Two phases: exchange first, then make it live. An add / 检查 used to reload a core after every single
+# Two phases: exchange first, then make it live. An add / check used to reload a core after every single
 # link (this panel once per member, each other panel as soon as it accepted a link), so later requests
 # reached panels that were busy reloading. Now, inside cluster_batch():
 #   1. links are only saved: this panel and every panel it links with (join / connect with defer=1)
@@ -920,7 +920,7 @@ class cluster_batch:
         if not self.outer:
             return False
         if exc_type is not None and issubclass(exc_type, ClusterCancelled):
-            # 退出集群 took over: it drops every link and applies once; staged changes go with it
+            # Leave cluster took over: it drops every link and applies once; staged changes go with it
             _CLUSTER_BATCH.defer = 0
             _CLUSTER_BATCH.new, _CLUSTER_BATCH.touch = {}, set()
             return False
@@ -1065,13 +1065,13 @@ _CLUSTER_TASK = {"id": 0, "running": False, "kind": "", "ok": None, "msg": "", "
 _CLUSTER_TASK_LOCK = threading.Lock()
 
 
-# 1.44: 退出集群 may cut a running 检查 / 重试 short. The leave sets _CLUSTER_CANCEL; the check's thread
+# 1.44: Leave cluster may cut a running check / retry short. The leave sets _CLUSTER_CANCEL; the check's thread
 # (marked cancellable) stops at its next step or change (ClusterCancelled) without applying anything.
 _CLUSTER_CANCEL = threading.Event()
 
 
 class ClusterCancelled(Exception):
-    """The running check gave way to 退出集群."""
+    """The running check gave way to leave cluster."""
 
 
 def _cancel_check():
@@ -1215,7 +1215,7 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
 def cluster_leave_all(notify: bool = True, background: bool = False) -> tuple:
     """This panel leaves the cluster: first drop every link here (one reload), then tell each member
     (best effort). background=True (the page, 1.41): the members are told from a thread and the call
-    returns at once. A member that is not reached drops its link by itself at its next 检查 (this panel
+    returns at once. A member that is not reached drops its link by itself at its next check (this panel
     answers bad_token), or its owner removes it. Returns (number of links, names that could not be told;
     always empty in the background)."""
     links = load_cluster()["links"]
@@ -1339,7 +1339,7 @@ def cluster_sync() -> dict:
     1. ask each member for its member list (also tells it our current name and URL);
     2. link this panel with every panel it does not know yet (a member that knows it issues a ticket);
     3. link members with each other where a link is missing (we issue the ticket, they connect).
-    Members that are offline are left as they are and reported; a later 检查 retries."""
+    Members that are offline are left as they are and reported; a later check retries."""
     rep = {"linked": [], "meshed": 0, "failed": [], "dropped": [], "offline": []}
     me = cluster_instance_id()
     views = {}
@@ -1589,7 +1589,7 @@ def cluster_watch_once() -> dict:
 def start_cluster_watch(delay: float = 300, every: float = CLUSTER_WATCH_EVERY):
     """1.49: on panel start, run cluster_watch_once about once an hour (every + a random part of
     CLUSTER_WATCH_SPREAD, so the members of a big cluster spread out) whenever no other cluster job runs
-    (a 检查 / add / leave in progress is never disturbed: that round is skipped). Each round is one small
+    (a check / add / leave in progress is never disturbed: that round is skipped). Each round is one small
     HTTPS request per member; the core is reloaded only when something was dropped or renamed."""
     def loop():
         time.sleep(delay + secrets.randbelow(CLUSTER_WATCH_SPREAD + 1))
@@ -1614,7 +1614,7 @@ def start_cluster_watch(delay: float = 300, every: float = CLUSTER_WATCH_EVERY):
 
 
 def cluster_push_name_async():
-    """After the 本机名称 changes: tell every member now (they rename our outbound)."""
+    """After the local node name changes: tell every member now (they rename our outbound)."""
     def run_push():
         with _CLUSTER_OP_LOCK:
             for l in load_cluster()["links"]:

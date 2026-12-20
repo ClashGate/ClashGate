@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
-# clashgate 证书管理（自动证书模式，acme.sh）
-#   certctl.sh issue    申请证书并部署到 /etc/clashgate/certs（安装时调用）
-#   certctl.sh renew    续期（acme.sh --cron）；首次申请未成功时重新申请（面板调用）
-#   certctl.sh auto     同 renew，由每天一次的 systemd timer 调用；连续失败时逐渐放慢重试（最慢 3 天一次）
-#   certctl.sh deploy   acme.sh 签发 / 续期后的 reloadcmd：复制证书给 Mihomo 与面板，有变化时按需重启 Mihomo
+# ClashGate certificate management (auto-cert mode via acme.sh)
+#   certctl.sh issue    issue certificate and deploy to /etc/clashgate/certs (called on install)
+#   certctl.sh renew    renew via acme.sh --cron; re-issues if initial issue never succeeded (panel)
+#   certctl.sh auto     same as renew, invoked by systemd timer; backs off on consecutive failures
+#   certctl.sh deploy   acme.sh reloadcmd hook: copies certs for Mihomo and panel, restarts Mihomo if changed
 #
-# 申请方式（CERT_MODE）：
-#   port  端口模式（默认）：申请/续期时临时使用 80 端口
-#   dns   DNS API 模式：使用 Cloudflare API Token（CF_Token），无需占用 80/443 端口，支持 *.泛域名
-#   manual 手动证书：用户自己把证书放进 /etc/clashgate/certs/；这里只校验，不申请、不续期
-# 证书来源（TLS）：
-#   production  Let's Encrypt 正式证书（默认）
-#   staging     Let's Encrypt 测试证书
-#   internal    本机自签证书（开发用，不走 ACME）
-# 部署结果：/etc/clashgate/certs/{fullchain,privkey}.pem（root:mihomo 0640），Mihomo 入站与面板共用。
-# 不生成任何临时自签证书（1.48 起）：申请失败就是失败，安装会停止，已安装的服务器保留原来的证书。
-# 1.48 之前的版本在申请失败时会写入临时自签证书（CN 为 TEMP_CN）；遇到它时这里按「尚未签发」处理并重新申请。
-# 退出码：0 = 证书已就绪，1 = 失败。
-# 申请 / 续期失败时把原因写进 /etc/clashgate/cert-failed（面板「HTTPS 证书」页显示），成功后删除；
-# 格式：失败时间（epoch）、证书方式、连续失败次数，之后是提示和 acme.sh 输出。
+# Modes (CERT_MODE):
+#   port    port mode (default): temporarily binds TCP port 80 during issue/renew (domain or public IP)
+#   dns     DNS API mode: uses Cloudflare API Token (CF_Token), no port 80 needed, supports *. wildcards
+#   manual  manual certificate: user places cert files in /etc/clashgate/certs/; validates only
+# Certificate source (TLS):
+#   production  Let's Encrypt production CA (default)
+#   staging     Let's Encrypt staging CA
+#   internal    local self-signed cert (development only; bypasses ACME)
+# Deployed files: /etc/clashgate/certs/{fullchain,privkey}.pem (root:mihomo 0640), shared by Mihomo and panel.
+# No temporary self-signed fallback (since 1.48): issuance failure stops install or keeps existing cert.
+# Pre-1.48 temporary certs (CN = TEMP_CN) are detected and treated as unissued so they get replaced.
+# Exit code: 0 = cert ready, 1 = failed.
+# On failure, writes diagnostics to /etc/clashgate/cert-failed (shown in panel HTTPS Certs page); removed on success.
+# Format: failure epoch, cert mode, consecutive failure count, followed by messages and acme.sh output.
 set -Eeuo pipefail
 
 CS_ROOT=${CLASHGATE_ROOT:-}/etc/clashgate
 ENV_FILE=$CS_ROOT/clashgate.env
-ACME_HOME=$CS_ROOT/acme.sh             # acme.sh 程序、账户与证书（--home）
-LIVE=$ACME_HOME/live                   # acme.sh 安装证书的位置（--fullchain-file / --key-file）
+ACME_HOME=$CS_ROOT/acme.sh             # acme.sh installation, account, and cert records (--home)
+LIVE=$ACME_HOME/live                   # acme.sh installed cert output (--fullchain-file / --key-file)
 SELF=$CS_ROOT/scripts/certctl.sh
 DEST=$CS_ROOT/certs
 MIHOMO_CONF=$CS_ROOT/config.yaml
@@ -37,7 +37,7 @@ TEMP_CN="clashgate temporary certificate"   # only to recognise one left by a ve
 CA_LE=https://acme-v02.api.letsencrypt.org/directory
 CA_LE_TEST=https://acme-staging-v02.api.letsencrypt.org/directory
 
-# 输出语言与 clashgate 命令行一致（CLASHGATE_LANG > 已保存的语言 > LANG）；面板调用时固定为中文，便于解析失败原因
+# Output language follows CLI settings (CLASHGATE_LANG > saved > LANG); panel pins zh for error parsing.
 CS_LANG_FILE=${CS_LANG_FILE:-$ENV_FILE}
 # shellcheck source=lib/i18n.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/i18n.sh"
@@ -131,7 +131,7 @@ fi
 
 trap 'err "第 $LINENO 行执行失败：$BASH_COMMAND"' ERR
 
-# 只有 Mihomo 配置里引用了证书才需要重启；面板按文件变化自动换证书，不需要重启。
+# Restart Mihomo only when its config references certs; the panel reloads certs automatically on change.
 restart_mihomo() {
   systemctl is-active --quiet mihomo || return 0
   grep -qE "($DEST/|certs/)" "$MIHOMO_CONF" 2>/dev/null || return 0
@@ -140,7 +140,7 @@ restart_mihomo() {
 
 pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
 
-valid_pair() { # valid_pair <crt> <key>：证书未过期、包含本域名或 IP、与私钥匹配
+valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and matching private key
   local crt=$1 key=$2 a b
   [[ -s $crt && -s $key ]] || { err "证书文件为空：$crt"; return 1; }
   openssl x509 -noout -checkend 0 -in "$crt" >/dev/null 2>&1 || { err "证书已过期或无法解析：$crt"; return 1; }
@@ -156,7 +156,7 @@ valid_pair() { # valid_pair <crt> <key>：证书未过期、包含本域名或 I
   [[ -n $a && $a == "$b" ]] || { err "证书与私钥不匹配：$crt"; return 1; }
 }
 
-deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化返回 2，无效返回 1（无效时保留原证书）
+deploy() { # deploy <crt> <key> -> returns 0 on change, 2 if unchanged, 1 if invalid (preserves current cert on error)
   local crt=$1 key=$2
   valid_pair "$crt" "$key" || return 1
   install -d -m 750 -o root -g mihomo "$DEST"
@@ -174,7 +174,7 @@ deploy() { # deploy <crt> <key> -> 有变化返回 0，未变化返回 2，无�
   return 0
 }
 
-deploy_live() { # acme.sh 输出 -> /etc/clashgate/certs；重复调用无副作用
+deploy_live() { # Copy acme.sh output -> /etc/clashgate/certs; idempotent
   [[ -f $LIVE/fullchain.pem && -f $LIVE/privkey.pem ]] || { err "$LIVE 中没有证书"; return 1; }
   local drc=0
   deploy "$LIVE/fullchain.pem" "$LIVE/privkey.pem" || drc=$?
@@ -183,7 +183,7 @@ deploy_live() { # acme.sh 输出 -> /etc/clashgate/certs；重复调用无副作
   return 1
 }
 
-selfsign() { # selfsign <dir> <CN> <days>：仅供 TLS=internal（开发调试用的本机 CA），正式安装不会用到
+selfsign() { # selfsign <dir> <CN> <days>: local CA for TLS=internal (dev/test only; never used in production)
   local d=$1 fname=${BASE_DOMAIN//:/_} san
   if ((IS_IP)); then
     san="IP:$BASE_DOMAIN"
@@ -201,13 +201,13 @@ selfsign() { # selfsign <dir> <CN> <days>：仅供 TLS=internal（开发调试�
 is_temp() { [[ -f $DEST/fullchain.pem ]] && openssl x509 -noout -subject -in "$DEST/fullchain.pem" 2>/dev/null | grep -q "$TEMP_CN"; }
 
 case $ACTION in
-  deploy)   # 由 acme.sh 在持有锁的 issue / renew 过程中调用，这里不能再加锁
+  deploy)   # Called by acme.sh inside a locked issue/renew run; do not re-acquire flock here
     rc=0; deploy_live || rc=$?; exit "$rc" ;;
   issue|renew|reissue) ;;
   *) err "用法：certctl.sh issue|renew|reissue|auto|deploy"; exit 1 ;;
 esac
 
-# 安装、定时续期和面板可能同时运行：串行化
+# Serialize concurrent runs from install, systemd timer, and panel requests
 exec 9>"$LOCK_FILE"
 flock -w 600 9 || { err "另一个证书任务仍在运行"; exit 1; }
 
@@ -220,7 +220,7 @@ if [[ $CERT_MODE == manual ]]; then
   exit 0
 fi
 
-if [[ $TLS == internal ]]; then   # 开发用：本机自签，不走 ACME
+if [[ $TLS == internal ]]; then   # Dev-only: local self-signed cert without ACME
   d=$ACME_HOME/internal
   fname=${BASE_DOMAIN//:/_}
   if [[ ! -f $d/$fname.crt ]] || ! openssl x509 -checkend $((30 * 86400)) -noout -in "$d/$fname.crt" >/dev/null 2>&1; then
@@ -278,7 +278,7 @@ record_result() {
 trap 'record_result $?' EXIT
 
 ACME=$ACME_HOME/acme.sh
-# 手动证书模式安装的机器没有 acme.sh：从面板切换到自动证书时按固定版本补装（同 lib/cert.sh install_acme）
+# Installs started in manual-cert mode lack acme.sh; install pinned version when switching to auto-cert.
 # shellcheck source=lib/acme.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/acme.sh"
 ensure_acme() {
@@ -292,7 +292,7 @@ ensure_acme() {
 if [[ $CERT_MODE == dns && -n ${CF_TOKEN:-} ]]; then
   export CF_Token=$CF_TOKEN
 fi
-acme() { # acme.sh 签发成功时会把整张证书 PEM 打到输出里：去掉，日志更易读（同时留一份给失败原因）
+acme() { # Strip raw PEM blocks from acme.sh output for readable logs while capturing diagnostics
   "$ACME" --home "$ACME_HOME" "$@" 2>&1 | sed -u '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/d' | while IFS= read -r line || [[ -n $line ]]; do
     [[ -n ${CF_TOKEN:-} ]] && line=${line//"$CF_TOKEN"/***}
     builtin printf '%s\n' "$line"
@@ -304,15 +304,15 @@ case $TLS in
   staging) server=letsencrypt_test api=$CA_LE_TEST ;;
   *)       server=letsencrypt      api=$CA_LE ;;
 esac
-if [[ -n "${CS_ACME_SERVER:-}" ]]; then server=$CS_ACME_SERVER api=$CS_ACME_SERVER; fi   # 开发用：本地 pebble 等
+if [[ -n "${CS_ACME_SERVER:-}" ]]; then server=$CS_ACME_SERVER api=$CS_ACME_SERVER; fi   # Dev-only: local Pebble/test ACME
 extra=()
 [[ -n "${CS_ACME_INSECURE:-}" ]] && extra+=(--insecure)
 
-# DNS API 模式：申请前确认 Token 能在 Cloudflare 里找到域名所在的区域（acme.sh 的 dns_cf 也是这样找的，
-# 找不到时它只报 invalid domain）。连不上 Cloudflare API 时不拦，交给 acme.sh。
+# DNS API mode: pre-check that the token sees the domain's zone in Cloudflare (acme.sh only reports
+# "invalid domain" otherwise). Network errors are ignored so acme.sh can still run.
 cf_zone_check() {
   local d=$BASE_DOMAIN resp code body
-  [[ -z ${CS_DNS_HOOK:-} && -z ${CS_ACME_SERVER:-} ]] || return 0   # 开发 / 测试用的 DNS 钩子
+  [[ -z ${CS_DNS_HOOK:-} && -z ${CS_ACME_SERVER:-} ]] || return 0   # Dev/test DNS hook
   while [[ $d == *.* ]]; do
     resp=$(curl -sS --max-time 15 -w '\n%{http_code}' -H "Authorization: Bearer $CF_TOKEN" \
       "https://api.cloudflare.com/client/v4/zones?name=$d&per_page=1" 2>/dev/null) || return 0
@@ -336,7 +336,7 @@ if [[ $ACTION == issue && $CERT_MODE == dns && -n ${CF_TOKEN:-} ]]; then
   cf_zone_check || exit 1
 fi
 
-# 换过域名或 IP 重装后，acme.sh 里可能还留着旧记录：删掉，免得 --cron 定时为它申请失败
+# Clean up stale domain/IP records in acme.sh after switching domains so --cron stops retrying them
 for d in "$ACME_HOME"/*/; do
   [[ -d $d ]] || continue
   n=$(basename "$d"); n=${n%_ecc}
@@ -359,11 +359,11 @@ saved_profile=$(saved Le_Certificate_Profile)
 issued=0
 [[ -n $(saved Le_CertCreateTime) && -f $ACME_HOME/${BASE_DOMAIN}_ecc/fullchain.cer ]] && issued=1
 
-# 已签发过且来自同一 CA / 同一申请方式 / 同一 profile：交给 acme.sh 判断是否到期（支持 ARI；IP 短期证书约 4 天自动续期）
+# Already issued with matching CA / method / profile: let acme.sh --cron decide renewal (ARI supported)
 if [[ $ACTION == renew ]] && ((issued)) && [[ $saved_api == "$api" && $saved_webroot == "$want_webroot" && $saved_profile == "$want_profile" ]] && ! is_temp; then
   rc=0
   acme --cron "${extra[@]}" || rc=$?
-  deploy_live || true   # 自愈：/etc/clashgate/certs 被误删 / 改动时重新部署（无变化时什么也不做）
+  deploy_live || true   # Self-heal if /etc/clashgate/certs was deleted or modified (no-op if unchanged)
   if ((rc != 0)); then
     err "续期失败；当前证书仍可用到 $(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" 2>/dev/null | cut -d= -f2)"
   fi
@@ -377,7 +377,7 @@ if [[ $CERT_MODE == dns ]]; then
   [[ -n ${CS_DNSSLEEP:-} ]] && mode_args+=(--dnssleep "$CS_DNSSLEEP")
   mode_zh="DNS API 模式"
 else
-  # 端口模式：standalone 需要临时占用 80 端口
+  # Port mode: standalone HTTP-01 challenge temporarily binds TCP port 80
   busy=$(ss -Hltnp 'sport = :80' 2>/dev/null || true)
   if [[ -n $busy ]]; then
     err "80 端口被占用，无法申请证书（端口模式需要临时使用 80 端口）："
@@ -427,7 +427,7 @@ rc=0
 acme --issue "${dom_args[@]}" "${mode_args[@]}" "${profile_args[@]}" --server "$server" -k ec-384 "${inst[@]}" "${force[@]}" "${extra[@]}" || rc=$?
 case $rc in
   0) ;;
-  2) acme --install-cert -d "$BASE_DOMAIN" --ecc "${inst[@]}" >/dev/null || true ;;   # 证书仍有效，跳过签发
+  2) acme --install-cert -d "$BASE_DOMAIN" --ecc "${inst[@]}" >/dev/null || true ;;   # Cert still valid; skipped
   *)
     err "证书申请失败，请查看上方 acme.sh 的具体错误"
     exit 1 ;;

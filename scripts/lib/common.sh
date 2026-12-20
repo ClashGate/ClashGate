@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# clashgate 公共函数：常量、日志、交互、环境持久化、下载与安装文件
+# ClashGate shared helpers: constants, logging, prompts, env persistence, downloads, and file install
 
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"   # CLASHGATE_LANG=zh|en|ru
@@ -10,7 +10,7 @@ CS_SOURCE_SHA=20261221-v1.62
 REPO_OWNER=${REPO_OWNER:-ClashGate}
 REPO_NAME=${REPO_NAME:-ClashGate}
 REPO_SLUG=${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}
-# Update channel: stable (正式) → ClashGate/ClashGate@main ; test (测试) → ClashGate/ClashGate@test
+# Update channel: stable -> ClashGate/ClashGate@main ; test -> ClashGate/ClashGate@test
 UPDATE_CHANNEL=${UPDATE_CHANNEL:-}
 # Only a REPO_TARBALL given by the caller counts as a pin (the default below must not).
 if [[ -n ${REPO_TARBALL:-} ]]; then REPO_TARBALL_PINNED=1; fi
@@ -45,8 +45,8 @@ CS_ETC=$CS_ROOT
 ENV_FILE=$CS_ETC/clashgate.env
 PANEL_CFG=$CS_ETC/panel.json
 PANEL_SESSIONS=$CS_ETC/sessions.json      # signed-in panel sessions (dropped when the password changes)
-ACME_HOME=$CS_ETC/acme.sh                    # acme.sh 安装目录（--home），账户与证书都在这里
-ACMESH_VERSION=3.1.8                         # 固定版本，避免上游参数变动
+ACME_HOME=$CS_ETC/acme.sh                    # acme.sh home directory (--home) for account and certs
+ACMESH_VERSION=3.1.8                         # Pinned version to avoid upstream flag changes
 REPO_API=https://api.github.com/repos/MetaCubeX/mihomo/releases/latest
 REALITY_SNI_POOL=(
   www.microsoft.com
@@ -63,15 +63,15 @@ DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 WILDCARD_DOMAIN_RE='^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 
 PKG_MGR=""
-MODE=no-cert MODE_SET=0 NODES=1 VPS_NAME="" SERVER_IP=""   # NODES：默认生成 1 个 Reality 节点，更多节点在面板添加
-CERT_MODE=port CERT_MODE_SET=0 CF_TOKEN="" USE_IP_CERT=0     # CERT_MODE：port（端口模式，域名或 IP）| dns（DNS API 模式）| manual（手动证书模式）
+MODE=no-cert MODE_SET=0 NODES=1 VPS_NAME="" SERVER_IP=""   # NODES: default 1 Reality node; add more in panel
+CERT_MODE=port CERT_MODE_SET=0 CF_TOKEN="" USE_IP_CERT=0     # CERT_MODE: port (domain or IP) | dns | manual
 if [[ ${REPO_NAME:-ClashGate} == ClashGateBeat ]]; then
   TLS=${TLS:-staging}
 else
   TLS=${TLS:-production}
 fi
-DOMAIN="" EMAIL="" PANEL_PORT=""                           # 默认 Let's Encrypt 证书（production）；面板端口随机选空闲高端口
-CONTROLLER_PORT="" MIHOMO_SECRET=""                        # Mihomo external-controller-tls + zashboard 随机空闲高端口与密钥
+DOMAIN="" EMAIL="" PANEL_PORT=""                           # Default Let's Encrypt production; random high panel port
+CONTROLLER_PORT="" MIHOMO_SECRET=""                        # Random high port & secret for external-controller-tls + Zashboard
 PANEL_PASS="" PANEL_HASH="" SUB_TOKEN="" WARNINGS=()
 STEP=0; TOTAL=8
 
@@ -88,14 +88,14 @@ need_root() { [[ $EUID -eq 0 ]] || die "请以 root 身份运行（可先执行 
 # ------------------------------------------------------------ one-click helpers
 has_tty() { [[ -t 1 ]] && { : </dev/tty; } 2>/dev/null; }
 
-ask() { # ask "提示" 默认值  -> 读取 /dev/tty（curl|bash 时 stdin 是脚本本身）
+ask() { # ask "<prompt>" <default> -> reads from /dev/tty (stdin is the script under curl|bash)
   local ans=""
   printf '%s' "$1" >/dev/tty
   read -r ans </dev/tty || true
   printf '%s' "${ans:-$2}"
 }
 
-pick_lang() { # 语言选择（三种语言同时显示，因为此时还不知道用户的语言）；输出 zh|en|ru，$1 为回车默认值
+pick_lang() { # Interactive language selector (shown in all 3 languages); prints zh|en|ru; $1 is default
   local n c
   case ${1:-zh} in en) n=2 ;; ru) n=3 ;; *) n=1 ;; esac
   builtin printf '\n\033[1mLanguage / 语言 / Язык\033[0m\n  1) 中文\n  2) English\n  3) Русский\n' >/dev/tty
@@ -112,7 +112,7 @@ pick_lang() { # 语言选择（三种语言同时显示，因为此时还不知�
 
 lang_name() { case $1 in en) builtin printf 'English' ;; ru) builtin printf 'Русский' ;; *) builtin printf '中文' ;; esac; }
 
-# 管理面板需要 Python 3.9+（str.removeprefix、内置泛型注解等）。输出可用的解释器路径；没有则返回 1。
+# Admin panel requires Python 3.9+ (str.removeprefix, built-in generics, etc.). Prints binary path or exits 1.
 py_bin() {
   local c p
   for c in python3 python3.13 python3.12 python3.11 python3.10 python3.9; do
@@ -122,8 +122,8 @@ py_bin() {
   return 1
 }
 
-# 证书模式（有管理面板）需要 Python 3.9+：系统自带版本过低时，dnf / yum 系统（如 Rocky / Alma / CentOS 8）
-# 尝试安装 python3.11 或 python39（与系统自带的 python3 并存，不改系统默认），装不上就明确报错。
+# Certificate modes (with panel) require Python 3.9+: on dnf/yum distros (e.g. Rocky/Alma/CentOS 8),
+# try installing python3.11 or python39 alongside system python3 without replacing the system default.
 ensure_python() {
   py_bin >/dev/null && return 0
   local cur pkg
@@ -137,7 +137,7 @@ ensure_python() {
   die "管理面板需要 Python 3.9 或更高版本（当前：$cur）。请换用较新的系统（Debian 11+ / Ubuntu 20.04+ / Rocky 或 Alma 8+ / Fedora），或手动安装 Python 3.9+ 后重试"
 }
 
-# 安装管理面板的 systemd unit；ExecStart 用 py_bin 找到的解释器（系统 python3 太旧时用新装的 python3.x）
+# Install panel systemd unit using the Python 3.9+ interpreter detected by py_bin
 install_panel_unit() {
   local py
   py=$(py_bin) || py=/usr/bin/python3
@@ -261,12 +261,12 @@ REPO_NAME="${REPO_NAME:-ClashGate}"
 REPO_SLUG="${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 EOF
-    # 开发用（不写入用户文档）：指向本地 pebble 等 ACME 测试服务，定时续期也沿用
+    # Dev-only (undocumented): point ACME requests at a local Pebble/test server (also used by timer)
     if [[ -n ${CS_ACME_SERVER:-} ]]; then printf 'CS_ACME_SERVER="%s"\n' "$CS_ACME_SERVER" >> "$tmp"; fi
     if [[ -n ${CS_ACME_INSECURE:-} ]]; then printf 'CS_ACME_INSECURE="%s"\n' "$CS_ACME_INSECURE" >> "$tmp"; fi
     if [[ -n ${CS_DNS_HOOK:-} ]]; then printf 'CS_DNS_HOOK="%s"\n' "$CS_DNS_HOOK" >> "$tmp"; fi
     if [[ -n ${CS_DNSSLEEP:-} ]]; then printf 'CS_DNSSLEEP="%s"\n' "$CS_DNSSLEEP" >> "$tmp"; fi
-    # 命令行语言（安装时的语言选择 / clashgate lang）；也是面板在浏览器未选过语言时的默认语言
+    # CLI language (chosen during install or via `clashgate lang`); also panel default before browser pick
     if [[ -n ${CS_LANG_SAVED:-} ]]; then printf 'CLASHGATE_LANG="%s"\n' "$CS_LANG_SAVED" >> "$tmp"; fi
   )
   chmod 600 "$tmp"
@@ -414,7 +414,7 @@ record_update_source() { # persist channel tip id after a successful self-update
   mv -f "$tmp" "$CS_ROOT/update_source.json"
 }
 
-fetch_repo() { # 下载公开仓库当前通道分支到目录 $1（直连 GitHub，不用任何代理）
+fetch_repo() { # Download current channel branch tarball from GitHub into $1 (direct connection, no proxy)
   local branch=${REPO_BRANCH:-main}
   printf '正在从 GitHub (%s @ %s) 下载安装文件……\n' "$REPO_SLUG" "$branch"
   curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 "$REPO_TARBALL" | tar -xz -C "$1" --strip-components=1 \
@@ -422,7 +422,7 @@ fetch_repo() { # 下载公开仓库当前通道分支到目录 $1（直连 GitHu
   [[ -f $1/install.sh && -f $1/scripts/cmd/clashgate.sh ]] || { rm -rf "$1"; die "下载的文件不完整"; }
 }
 
-install_files() { # 把源码树 $CS_HOME 安装到统一目录 /etc/clashgate（保留已有配置/证书/内核）
+install_files() { # Install source tree $CS_HOME into /etc/clashgate (preserving existing configs, certs, and core binary)
   install -d -m 775 "$CS_ROOT"
   install -d -m 700 "$CLIENT_DIR"
   local stage=$CS_ROOT/.stage.$$ d

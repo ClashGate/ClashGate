@@ -68,7 +68,7 @@ export function useCerts(p) {
     if (certModeForm.mode === 'dns' && (certModeForm.cf_token || '') !== (state.cf_token || '')) return true
     return false
   })
-  // 1.47: already DNS mode and only the token changed: 「更新 Cloudflare API Token」 saves the token
+  // 1.47: already DNS mode and only the token changed: "Update Cloudflare API Token" saves the token
   // without asking Let's Encrypt for a new certificate (the next renewal uses it).
   const certTokenOnly = computed(
     () =>

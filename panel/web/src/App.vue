@@ -630,7 +630,7 @@ const navItems = computed(() => [
       <!-- Status strip: homepage only -->
       <div v-show="activeTab === 'inbounds'" class="space-y-3">
         <div class="cg-rail" :class="{ 'is-3': !(state.pending_reload_count > 0) }">
-          <!-- 运行状态: core state, nodes the core serves, uptime -->
+          <!-- Runtime status: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
             <div class="cg-rail-head">
               <span class="cg-rail-label">{{ t('运行状态') }}</span>
@@ -650,7 +650,7 @@ const navItems = computed(() => [
             </div>
           </div>
 
-          <!-- 待应用: hidden when empty; shown only when drafts are waiting to be applied -->
+          <!-- Pending apply: hidden when empty; shown only when drafts are waiting to be applied -->
           <article
             v-if="state.pending_reload_count > 0"
             id="stat-card-pending-reload"
@@ -677,7 +677,7 @@ const navItems = computed(() => [
             </div>
           </article>
 
-          <!-- 流量: total since install, the split, and the speed between two refreshes -->
+          <!-- Traffic: total since install, the split, and the speed between two refreshes -->
           <div id="stat-card-traffic" class="cg-rail-cell">
             <div class="cg-rail-head">
               <span class="cg-rail-label">{{ t('流量') }}</span>
@@ -695,7 +695,7 @@ const navItems = computed(() => [
             </div>
           </div>
 
-          <!-- 版本: core + panel, each with its own update shortcut -->
+          <!-- Version: core + panel, each with its own update shortcut -->
           <div id="stat-card-version" class="cg-rail-cell">
             <div class="cg-rail-head">
               <span class="cg-rail-label">{{ t('版本') }}</span>
@@ -728,7 +728,7 @@ const navItems = computed(() => [
           </div>
         </div>
 
-        <!-- Certificate problem only (temporary / missing / expiring): the fix is on the HTTPS 证书 page. -->
+        <!-- Certificate problem only (temporary / missing / expiring): the fix is on the HTTPS Certs page. -->
         <button
           v-if="certAlert"
           id="cert-alert"
@@ -793,29 +793,29 @@ const navItems = computed(() => [
         </button>
       </nav>
 
-      <!-- TAB 1 (HOMEPAGE): 订阅链接 + Zashboard -->
+      <!-- TAB 1 (HOMEPAGE): Subscription Link + Zashboard -->
       <Transition name="cg-tab" mode="out-in">
         <InboundsPage v-if="activeTab === 'inbounds'" key="inbounds" />
 
-      <!-- TAB: 入站节点与添加节点 -->
+      <!-- TAB: Inbound Nodes & Add Node -->
         <NodesPage v-else-if="activeTab === 'nodes'" key="nodes" />
 
-      <!-- TAB 2: 服务端出站与外部订阅 -->
+      <!-- TAB 2: Server Outbounds & External Subscriptions -->
         <OutboundsPage v-else-if="activeTab === 'outbounds'" key="outbounds" />
 
-      <!-- TAB 3: 易读配置转换 (Dedicated Converter Page) -->
+      <!-- TAB 3: Readable Config Converter (Dedicated Converter Page) -->
 
-      <!-- TAB: 服务端分流 -->
+      <!-- TAB: Server Routing -->
         <RoutingPage v-else-if="activeTab === 'routing'" key="routing" />
 
-        <!-- Cluster (集群): other ClashGate panels as hidden outbounds -->
+        <!-- Cluster: other ClashGate panels as hidden outbounds -->
         <ClusterPage v-else-if="activeTab === 'cluster'" key="cluster" />
         <ReadablePage v-else-if="activeTab === 'readable'" key="readable" />
 
-      <!-- TAB 4: 自定义 mihomo 服务端配置 -->
+      <!-- TAB 4: Custom Mihomo Server Config -->
         <AdvancedPage v-else-if="activeTab === 'advanced'" key="advanced" />
 
-      <!-- TAB 5: HTTPS 证书管理 -->
+      <!-- TAB 5: HTTPS Certificate Management -->
         <CertsPage v-else-if="activeTab === 'certs'" key="certs" />
 
       <!-- Settings -->

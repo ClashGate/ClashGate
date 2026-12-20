@@ -29,7 +29,7 @@ const {
 <template>
   <div class="cg-home">
     <div class="cg-home-col">
-      <!-- 客户端订阅链接 -->
+      <!-- Client subscription link -->
       <section
         id="sub-card"
         class="cg-home-sub cg-surface-emerald rounded-2xl p-5 sm:p-6 flex flex-col gap-3.5"
@@ -110,7 +110,7 @@ const {
     </div>
 
     <div class="cg-home-col">
-      <!-- Zashboard 控制面板 -->
+      <!-- Zashboard control panel -->
       <section
         v-if="state.mode !== 'no-cert'"
         id="zashboard-card"

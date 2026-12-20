@@ -278,7 +278,7 @@ class CustomModeTest(unittest.TestCase):
         self.assertIn("自定义模式里的改动不会带过去", page)
 
     def test_reset_template_keeps_custom_controller_settings_out(self):
-        """1.49: 恢复默认服务端模板 from custom mode gives the default mode its own controller port and
+        """1.49: Restore default server template from custom mode gives the default mode its own controller port and
         secret back (the custom config's stay with it)."""
         before = P.read_env()
         P.apply_custom_config(self.base_conf)
@@ -552,12 +552,12 @@ class CustomInboundOptionsTest(unittest.TestCase):
         ib = read(os.path.join(src, "composables/useInbounds.js"))
         self.assertIn("if (state.custom_server_enabled) {", ib)
         self.assertIn("payload['adv_' + f.key] = v", ib)
-        # 1.45: every select starts on its '' (默认) option instead of showing blank
+        # 1.45: every select starts on its '' (default) option instead of showing blank
         self.assertIn("adv: advDefaults('vless-reality'),", ib)
         self.assertIn("inboundForm.adv = advDefaults(newKind)", ib)
         adv = ib[ib.index("const ADV_FIELDS"):ib.index("const PROTOCOLS")]
         self.assertEqual(adv.count("options:"), adv.count("[{ value: '', desc: '"))
-        self.assertNotIn("desc: 'VLESS Encryption'", adv)   # the switch is 量子加密, not the protocol name
+        self.assertNotIn("desc: 'VLESS Encryption'", adv)   # the switch is quantum encryption, not the protocol name
         kinds = set(re.findall(r"^    '?([a-z0-9-]+)'?: \[", ib[ib.index("const ADV_FIELDS"):ib.index("const DEFAULT_NAMES")], re.M))
         self.assertEqual(kinds, {p for p in re.findall(r"value: '([a-z0-9-]+)',\s+label", ib)})   # every protocol
         h = read(os.path.join(REPO, "panel/cg_http.py"))
@@ -635,9 +635,9 @@ class ClusterTest(unittest.TestCase):
         saved = {p: (read(p) if os.path.exists(p) else None) for p in (P.PROXIES_JSON, P.FRAG_PROXIES)}
         try:
             mine = {"name": b["name"], "type": "socks5", "server": "9.9.9.9", "port": 1080, "udp": True}
-            leftover = P.cluster_proxy_from_link(b)   # 大阪 left long ago, its outbound stayed behind
+            leftover = P.cluster_proxy_from_link(b)   # member b left long ago, its outbound stayed behind
             P.atomic_write(P.PROXIES_JSON, json.dumps([mine, leftover]), 0o600)
-            self.assertFalse(P.cluster_name_taken(b["name"]))    # neither the leftover nor 大阪 itself
+            self.assertFalse(P.cluster_name_taken(b["name"]))    # neither the leftover nor member b itself
             self.assertTrue(P.cluster_name_taken(a["name"]))     # a current member
             self.assertFalse(P.cluster_name_taken(a["name"], keep={a["name"]}))   # its own name
             self.assertNotIn(leftover["name"], P.used_proxy_names())
@@ -783,7 +783,7 @@ class ClusterTest(unittest.TestCase):
 
     def test_left_members_do_not_come_back_from_a_saved_custom_config(self):
         """1.49: the custom config set aside (CUSTOM_SAVED) used to keep the member outbounds and the
-        cluster inbound; after 退出集群, loading it again put the old members back into proxies:. It is
+        cluster inbound; after leaving the cluster, loading it again put the old members back into proxies:. It is
         now saved without cluster entries, and applying a config with stale ones drops them."""
         st, a, b = self._two_members()
         st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x", "encryption": "e"}
@@ -845,7 +845,7 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("31050", str(cm.exception))
 
     def test_waiting_entries_go_with_the_members_that_reported_them(self):
-        """1.40: a 等待互联 entry stayed forever after the member that reported it was removed (and had
+        """1.40: a pending-link entry stayed forever after the member that reported it was removed (and had
         no button). It now goes with those members, and the page can dismiss it."""
         st, a, b = self._two_members()
         st["pending"] = [
@@ -856,7 +856,7 @@ class ClusterTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in P.load_cluster()["pending"]], ["硅谷", "旧"])
         with mock.patch.dict(P._cluster_commit.__globals__, {"apply_cluster_live": lambda *a, **k: None}):
             P._drop_links({a["instance"]})
-        self.assertEqual([p["name"] for p in P.load_cluster()["pending"]], ["旧"])   # only A knew 硅谷
+        self.assertEqual([p["name"] for p in P.load_cluster()["pending"]], ["旧"])   # only A knew the third member
         with mock.patch.dict(P._cluster_commit.__globals__, {"apply_cluster_live": lambda *a, **k: None}):
             P._drop_links({b["instance"]})
         self.assertEqual(P.load_cluster()["pending"], [])   # no members left: nothing is waiting
@@ -867,7 +867,7 @@ class ClusterTest(unittest.TestCase):
         with open(P.CLUSTER_JSON, "w") as f:
             json.dump(raw, f)
         self.assertEqual(P.load_cluster()["pending"], [])
-        # 检查 with no members says so and cleans the file too (the page showed 等待互联 next to that message)
+        # Sync with no members says so and cleans the file too (the page showed pending links next to that message)
         h = object.__new__(P.Panel)
         h.headers = {}
         got = {}
@@ -1047,7 +1047,7 @@ class ClusterTest(unittest.TestCase):
         self.assertIn('"defer": "1"', mesh[:mesh.index("rep[\"meshed\"] += 1")])
 
     def _sync_with(self, introduce):
-        """cluster_sync where both members know 硅谷 (not linked here); introduce(link) answers for each."""
+        """cluster_sync where both members know a third panel (not linked here); introduce(link) answers for each."""
         st, a, b = self._two_members()
         P.save_cluster(st)
         g = P.cluster_sync.__globals__
@@ -1130,7 +1130,7 @@ class ClusterTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)   # one retry, not more
 
     def test_retry_a_member(self):
-        """1.40: 「重试」 next to 「移除」 on a member that failed: ask it again, then a full 检查."""
+        """1.40: Retry next to Remove on a member that failed: ask it again, then a full sync."""
         self.addCleanup(self._no_staged)
         st, a, b = self._two_members()
         a.update(ok=False, error="连接对方面板超时，请检查地址、端口和对方防火墙")
@@ -1173,7 +1173,7 @@ class ClusterTest(unittest.TestCase):
         self.assertNotIn("联系不上", page)
 
     def test_reset_template_turns_custom_server_off(self):
-        """1.41: 恢复默认服务端模板 also turns custom server off and keeps the user's file for later."""
+        """1.41: Restore default server template also turns custom server off and keeps the user's file for later."""
         P.save_panel_settings({"custom_server_enabled": True})
         P.atomic_write(P.CUSTOM_CONF, P.assemble_config(), 0o640)
         mine = read(P.CUSTOM_CONF)
@@ -1200,7 +1200,7 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("selectTab('inbounds')", body)
 
     def test_leaving_drops_the_links_here_first(self):
-        """1.41: 退出集群 changes this panel's config first and tells the members in the background."""
+        """1.41: Leaving the cluster changes this panel's config first and tells the members in the background."""
         st, a, b = self._two_members()
         P.save_cluster(st)
         release = threading.Event()
@@ -1302,7 +1302,7 @@ class ClusterTest(unittest.TestCase):
         names = [x["name"] for x in P.cluster_listeners(P.load_cluster())]
         self.assertEqual(names, [P.CLUSTER_SHARED_LISTENER, P.CLUSTER_LISTENER_PREFIX + b["id"]])
         self.assertIn(("https://tokyo.example.com:8443", "/api/cluster/apply"), [(c[0], c[1]) for c in calls])
-        self.assertIsNotNone(P.start_cluster_migration(delay=3600))   # 大阪 still has its own inbound
+        self.assertIsNotNone(P.start_cluster_migration(delay=3600))   # member b still has its own inbound
         P.save_cluster({**P.load_cluster(), "links": [links["东京-1"]]})
         self.assertIsNone(P.start_cluster_migration(delay=3600))      # nothing left to move
 
@@ -1431,12 +1431,13 @@ class ClusterTest(unittest.TestCase):
         self.assertIn('warn "$CORE_NOTE"', upd)
 
     def test_cluster_page_checks_by_itself(self):
-        """1.43: 检查 is there with no members too (another panel may have added this one), and opening
+        """1.43: Check is there with no members too (another panel may have added this one), and opening
         the cluster page runs it once, quietly and at most every 30 minutes (1.45; kept across reloads)."""
         src = os.path.join(REPO, "panel/web/src")
         page = read(os.path.join(src, "pages/ClusterPage.vue"))
         btn = page[:page.index("t('检查中…')")]
         btn = btn[btn.rindex("<button"):]
+        btn = btn[:btn.index(">")]
         self.assertNotIn("v-if", btn)
         cl = read(os.path.join(src, "composables/useCluster.js"))
         auto = cl[cl.index("function autoCheckCluster"):]
@@ -1472,7 +1473,7 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("@keyframes cg-spinner-dash", read(os.path.join(src, "style.css")))
 
     def test_about_page(self):
-        """1.44: 设置 -> 关于: version, a short changelog (current version marked) and the credits."""
+        """1.44: Settings -> About: version, a short changelog (current version marked) and the credits."""
         src = os.path.join(REPO, "panel/web/src")
         page = read(os.path.join(src, "pages/AboutPage.vue"))
         for url in ("https://github.com/MetaCubeX/mihomo", "https://github.com/XTLS/Xray-core"):
@@ -1500,7 +1501,7 @@ class ClusterTest(unittest.TestCase):
 
     def test_unapplied_node_is_not_copied(self):
         """1.47: a node in the draft (added / new password, not applied) is not served yet: the server sends
-        no config for it and leaves it out of 复制全部配置; the page asks to apply first."""
+        no config for it and leaves it out of Copy All Configs; the page asks to apply first."""
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         self.assertEqual(h.count('"single_config": "" if is_pending else'), 2)
         self.assertEqual(h.count("if not is_pending:\n                all_proxies.append(proxy)"), 2)
@@ -1562,9 +1563,9 @@ class ClusterTest(unittest.TestCase):
         self.assertIs(cl["vless_mlkem768_keypair"], P.cg_config.vless_mlkem768_keypair)
 
     def test_inbound_list_states_156(self):
-        """1.56: the inbound list counts the nodes per state next to its title (运行中 / 待应用, 未运行 only
+        """1.56: the inbound list counts the nodes per state next to its title (running / pending, stopped only
         when there is one) and a row has no status pill: its protocol tag's flowing border shows the
-        state, and waiting for 应用配置 wins over running so the counts and the rows agree."""
+        state, and waiting for Apply Config wins over running so the counts and the rows agree."""
         src = os.path.join(REPO, "panel/web/src")
         page = read(os.path.join(src, "pages/NodesPage.vue"))
         row = page[page.index('v-for="item in state.inbounds"'):page.index('v-if="item.pending_delete"')]
@@ -1614,7 +1615,7 @@ class ClusterTest(unittest.TestCase):
         self.assertNotIn("bg-emerald-500", zb)
 
     def test_ui_polish_146(self):
-        """1.46: every busy 「…中…」 button shows CgSpinner; copy buttons show a check; row actions use the
+        """1.46: every busy loading button shows CgSpinner; copy buttons show a check; row actions use the
         shared button classes; the add-node card keeps one height in custom server mode."""
         src = os.path.join(REPO, "panel/web/src")
         busy = re.compile(r"\{\{\s*busyKey === ([^?]+?) \? t\('[^']*中…'\)")
@@ -1650,7 +1651,7 @@ class ClusterTest(unittest.TestCase):
         self.assertIn(".cg-nodes {", css)
 
     def test_leave_interrupts_a_running_check(self):
-        """1.44: 退出集群 during 检查 is not refused: the check stops at its next step and the leave runs."""
+        """1.44: Leaving the cluster during a check is not refused: the check stops at its next step and the leave runs."""
         h = object.__new__(P.Panel)
         h.headers = {"X-Requested-With": "fetch"}
         sent, got = [], {}
@@ -1888,7 +1889,7 @@ class ClusterTest(unittest.TestCase):
             pinned = live.replace("\nproxy-groups:\n", "\nproxy-groups:\n  - name: pin\n    type: select\n    proxies:\n      - 东京-1|Cluster\n", 1)
             P.atomic_write(P.CUSTOM_CONF, pinned, 0o640)
             P.atomic_write(P.CONF, pinned, 0o640)
-            self.assertEqual(P.validate_config()[0], 0)   # valid while the member is called 东京-1
+            self.assertEqual(P.validate_config()[0], 0)   # valid while the member has its original name
             before = read(P.CUSTOM_CONF)
 
             def rename(s):
@@ -2066,7 +2067,7 @@ class ClusterTest(unittest.TestCase):
         for url, kind in (("/cluster/add", "add"), ("/cluster/sync", "sync"), ("/cluster/remove", "remove"), ("/cluster/leave", "leave")):
             self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[^)]*'" + kind + "'", url)
         self.assertNotIn("postAction('/cluster/", cl)
-        # 1.41: only the first add blocks the page; 检查 / 重试 / 移除 / 退出 run behind their own button
+        # 1.41: only the first add blocks the page; check / retry / remove / leave run behind their own button
         self.assertEqual(cl.count("{ overlay: true }"), 1)
         self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[^)]*\{ overlay: true \}")
         page = read(os.path.join(src, "pages/ClusterPage.vue"))
@@ -3126,7 +3127,7 @@ class V121Test(unittest.TestCase):
         self.assertIn("t==='dark'", P.render_spa_html("x", {}))
 
     def test_glass_skin(self):
-        """1.46: the opt-in 玻璃 (glass) skin: listed, applied before first paint, every rule scoped to it,
+        """1.46: the opt-in glass skin: listed, applied before first paint, every rule scoped to it,
         with fallbacks when backdrop-filter is missing or the user asks for less transparency."""
         src = os.path.join(REPO, "panel/web/src")
         self.assertIn("'glass'", read(os.path.join(src, "theme.js")))
@@ -3230,7 +3231,7 @@ ss() { builtin printf '%s\n' \
                 P.check_reality_dest("dead.example.com")
         self.assertIn("dead.example.com:443", cm.exception.args[0])
         self.assertIn("refused", cm.exception.args[1].lower())
-        # The add-node request stops before touching any file, with the raw reason as 「详情」.
+        # The add-node request stops before touching any file, with the raw reason as detail.
         write_default_state()
         before = read(P.INBOUNDS)
         h = object.__new__(P.Panel)
