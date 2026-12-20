@@ -198,7 +198,7 @@ const {
           </section>
 
           <!-- MCP 接口 -->
-          <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4 lg:col-span-2">
+          <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center gap-4">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h2>
@@ -266,7 +266,7 @@ const {
                     <CgIcon :name="mcpTokenRevealed ? 'eyeOff' : 'eye'" :size="13" class="text-slate-400" />
                   </code>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
                     class="cg-btn-sm cg-btn-secondary"
@@ -289,7 +289,7 @@ const {
           </section>
 
           <!-- 备份与恢复 -->
-          <section id="settings-backup-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center lg:col-span-2">
+          <section id="settings-backup-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
@@ -328,7 +328,7 @@ const {
           </section>
 
           <!-- 1.44: 关于 (version, recent changes, credits) -->
-          <section id="settings-about-card" class="cg-surface rounded-2xl flex lg:col-span-2">
+          <section id="settings-about-card" class="cg-surface rounded-2xl flex">
             <button
               type="button"
               class="w-full p-5 sm:p-6 text-start rounded-2xl hover:bg-[#f7f9fc] transition cursor-pointer flex items-center justify-between gap-4"
