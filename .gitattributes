@@ -1,3 +1,4 @@
+# Enforce LF line endings for shell scripts, i18n tables, and systemd units
 *.sh text eol=lf
 *.tsv text eol=lf
 scripts/init/* text eol=lf
