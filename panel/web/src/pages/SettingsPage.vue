@@ -283,7 +283,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('匿名统计') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。') }}
+                  {{ t('匿名上报最小统计数据。') }}
                 </p>
               </div>
               <button

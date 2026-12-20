@@ -79,14 +79,6 @@ curl -fsSL https://raw.githubusercontent.com/ClashGate/ClashGate/main/install.sh
 - `client/`：客户端订阅片段
 - `panel/`：管理面板
 
-## 匿名统计
-
-面板服务端每天最多向隐私优先统计服务 [TelemetryDeck](https://telemetrydeck.com) 发送一次匿名心跳，仅用于了解活跃安装量与版本分布：
-
-- **仅上报**：面板版本、CPU 架构、Linux 发行版名称、更新通道、默认语言，以及按月轮换的不可逆 SHA-256 匿名哈希（无法跨月追踪同一实例）。
-- **绝不上报**：IP、域名、节点协议/数量、流量、密钥、集群成员或任何浏览器端数据（前端零埋点）。
-- **随时关闭**：可在面板「设置 → 匿名统计」一键关闭，或通过环境变量 `CLASHGATE_NO_TELEMETRY=1` / `DO_NOT_TRACK=1` 禁用。
-
 ## 致谢
 
 - [Mihomo](https://github.com/MetaCubeX/mihomo) — 代理核心
