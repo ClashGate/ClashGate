@@ -91,23 +91,34 @@ html[data-theme="glass"] .cg-login-card::before {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.98), transparent);
 }
 
-/* Status rail: unified liquid-glass lens bar with subtle refractive dividers. */
+/* Status rail: individual liquid-glass metric capsules with specular edge and hover lift. */
 html[data-theme="glass"] .cg-rail {
-  background-color: rgba(255, 255, 255, 0.34);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-theme="glass"] .cg-rail-cell {
+  background-color: rgba(255, 255, 255, 0.44);
   background-image: var(--cgg-shine);
   border-color: var(--cgg-rim);
-  border-radius: 22px;
+  border-radius: 20px;
   box-shadow: var(--cgg-shadow);
   -webkit-backdrop-filter: var(--cgg-blur);
   backdrop-filter: var(--cgg-blur);
+  transition: transform 220ms var(--cgg-spring), background-color 220ms var(--cgg-spring), box-shadow 220ms var(--cgg-spring);
 }
-html[data-theme="glass"] .cg-rail-cell {
-  background: rgba(255, 255, 255, 0.38);
-  transition: background-color 220ms var(--cgg-spring);
+html[data-theme="glass"] .cg-rail-cell.tone-bad { background-color: rgba(255, 232, 235, 0.62); }
+html[data-theme="glass"] .cg-rail-cell.is-pending { background-color: rgba(255, 244, 220, 0.66); }
+html[data-theme="glass"] .cg-rail-cell.is-action:hover { background-color: rgba(255, 240, 206, 0.8); }
+html[data-theme="glass"] .cg-rail-chip,
+html[data-theme="glass"] .cg-ver-row,
+html[data-theme="glass"] .cg-host-row,
+html[data-theme="glass"] .cg-meter-box {
+  background: rgba(255, 255, 255, 0.52);
+  border-color: rgba(255, 255, 255, 0.7);
 }
-html[data-theme="glass"] .cg-rail-cell.tone-bad { background: rgba(255, 232, 235, 0.62); }
-html[data-theme="glass"] .cg-rail-cell.is-pending { background: rgba(255, 244, 220, 0.64); }
-html[data-theme="glass"] .cg-rail-cell.is-action:hover { background: rgba(255, 240, 206, 0.78); }
 
 /* Top bar and sidebar: airy floating chrome with crisp glass edge. */
 html[data-theme="glass"] .cg-top {
@@ -322,7 +333,7 @@ html[data-theme="glass"] #cg-toast {
   html[data-theme="glass"] .cg-surface,
   html[data-theme="glass"] .cg-surface-emerald,
   html[data-theme="glass"] .cg-login-card,
-  html[data-theme="glass"] .cg-rail,
+  html[data-theme="glass"] .cg-rail-cell,
   html[data-theme="glass"] .cg-modal-panel,
   html[data-theme="glass"] .cg-lang-menu { background-color: rgba(255, 255, 255, 0.93); }
   html[data-theme="glass"] .cg-top,
@@ -332,7 +343,7 @@ html[data-theme="glass"] #cg-toast {
   html[data-theme="glass"] .cg-surface,
   html[data-theme="glass"] .cg-surface-emerald,
   html[data-theme="glass"] .cg-login-card,
-  html[data-theme="glass"] .cg-rail,
+  html[data-theme="glass"] .cg-rail-cell,
   html[data-theme="glass"] .cg-modal-panel,
   html[data-theme="glass"] .cg-lang-menu { background-color: rgba(255, 255, 255, 0.95); }
   html[data-theme="glass"] .cg-top,

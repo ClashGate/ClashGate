@@ -84,6 +84,8 @@ html[data-theme="christmas"] .cg-feature {
     linear-gradient(#ffffff, #ffffff);
 }
 html[data-theme="christmas"] .cg-rail .cg-stat-mode { background: #e6f5ec; color: var(--cgx-green-hover); }
+html[data-theme="christmas"] .cg-rail-icon.is-blue { background: #e6f5ec; color: var(--cgx-green-hover); }
+html[data-theme="christmas"] .cg-meter-fill.is-ok { background: linear-gradient(90deg, var(--cgx-green), #22c55e); }
 html[data-theme="christmas"] .cg-live.is-ok { background: var(--cgx-green); }
 html[data-theme="christmas"] .cg-rail-okmark { background: #e6f5ec; color: var(--cgx-green); }
 html[data-theme="christmas"] .cg-rail-rate,

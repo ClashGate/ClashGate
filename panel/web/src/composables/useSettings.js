@@ -2,6 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, watch } from 'vue'
 import { t } from '../i18n.js'
+import { postForm, formatFetchError } from './api.js'
 
 export function useSettings(p) {
   const { activeTab, busyKey, openConfirmDialog, postAction, selectTab, showToast, state } = p
@@ -22,24 +23,102 @@ export function useSettings(p) {
 
   // Change Password Modal state
   const showPasswordModal = ref(false)
+  const passwordStep = ref('form') // 'form' | 'confirm-cluster'
   const passwordForm = reactive({
     current_password: '',
     new_password: '',
     confirm_password: '',
+  })
+  const clusterPwSync = reactive({
+    show: false,
+    newPassword: '',
+    okCount: 0,
+    items: [],
   })
 
   function openPasswordModal() {
     passwordForm.current_password = ''
     passwordForm.new_password = ''
     passwordForm.confirm_password = ''
+    passwordStep.value = 'form'
     showPasswordModal.value = true
   }
 
   function closePasswordModal() {
     showPasswordModal.value = false
+    passwordStep.value = 'form'
     passwordForm.current_password = ''
     passwordForm.new_password = ''
     passwordForm.confirm_password = ''
+  }
+
+  function closeClusterPwSync() {
+    clusterPwSync.show = false
+    clusterPwSync.newPassword = ''
+    clusterPwSync.okCount = 0
+    clusterPwSync.items = []
+  }
+
+  async function executeChangePassword(syncCluster) {
+    if (busyKey.value) return
+    const curPw = passwordForm.current_password
+    const newPw = passwordForm.new_password
+    const confirmPw = passwordForm.confirm_password
+    const res = await postAction(
+      '/action/change-password',
+      {
+        current_password: curPw,
+        new_password: newPw,
+        confirm_password: confirmPw,
+      },
+      '/action/change-password'
+    )
+    if (!res || !res.ok) {
+      passwordStep.value = 'form'
+      return
+    }
+    if (!syncCluster || !(state.cluster && state.cluster.members && state.cluster.members.length)) {
+      closePasswordModal()
+      return
+    }
+    busyKey.value = 'cluster-pw-sync'
+    try {
+      const { data, unauthorized } = await postForm(
+        '/cluster/sync-password',
+        { current_password: curPw, new_password: newPw },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        closePasswordModal()
+        return
+      }
+      const results = (data && Array.isArray(data.results)) ? data.results : []
+      const okCount = results.filter((r) => r.status === 'ok').length
+      const failed = results.filter((r) => r.status !== 'ok')
+      closePasswordModal()
+      if (!failed.length) {
+        showToast(t('本机及全部 {n} 个集群成员的密码已统一修改', { n: okCount }), true)
+        return
+      }
+      clusterPwSync.newPassword = newPw
+      clusterPwSync.okCount = okCount
+      clusterPwSync.items = failed.map((r) => ({
+        id: r.id,
+        name: r.name,
+        url: r.url,
+        status: r.status,
+        msg: r.msg || t('原密码不正确'),
+        oldPassword: '',
+        state: 'pending',
+        busy: false,
+      }))
+      clusterPwSync.show = true
+    } catch (e) {
+      closePasswordModal()
+      showToast(formatFetchError(e), false)
+    } finally {
+      if (busyKey.value === 'cluster-pw-sync') busyKey.value = ''
+    }
   }
 
   async function submitChangePassword() {
@@ -56,18 +135,56 @@ export function useSettings(p) {
       showToast(t('两次输入的新密码不一致'), false)
       return
     }
-    const res = await postAction(
-      '/action/change-password',
-      {
-        current_password: passwordForm.current_password,
-        new_password: passwordForm.new_password,
-        confirm_password: passwordForm.confirm_password,
-      },
-      '/action/change-password'
-    )
-    if (res && res.ok) {
-      closePasswordModal()
+    if (state.cluster && state.cluster.members && state.cluster.members.length > 0 && passwordStep.value === 'form') {
+      passwordStep.value = 'confirm-cluster'
+      return
     }
+    await executeChangePassword(false)
+  }
+
+  async function retryMemberPassword(item) {
+    if (!item || item.busy || item.state !== 'pending') return
+    if (!item.oldPassword) {
+      showToast(t('请输入该成员当前的旧密码'), false)
+      return
+    }
+    item.busy = true
+    try {
+      const { data, unauthorized } = await postForm(
+        '/cluster/member-change-password',
+        {
+          id: item.id,
+          current_password: item.oldPassword,
+          new_password: clusterPwSync.newPassword,
+        },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        closeClusterPwSync()
+        return
+      }
+      if (data && data.ok) {
+        item.state = 'done'
+        item.oldPassword = ''
+        item.msg = ''
+        clusterPwSync.okCount += 1
+        showToast(data.msg || t('密码已修改'), true)
+      } else {
+        item.oldPassword = ''
+        item.msg = (data && data.msg) || t('原密码不正确')
+        showToast(item.msg, false)
+      }
+    } catch (e) {
+      showToast(formatFetchError(e), false)
+    } finally {
+      item.busy = false
+    }
+  }
+
+  function skipMemberPassword(item) {
+    if (!item || item.busy) return
+    item.state = 'skipped'
+    item.oldPassword = ''
   }
 
   async function toggleCustomServer() {
@@ -287,6 +404,8 @@ export function useSettings(p) {
 
   return {
     showPasswordModal,
+    passwordStep,
+    clusterPwSync,
     showMcpModal,
     openMcpModal,
     closeMcpModal,
@@ -294,7 +413,11 @@ export function useSettings(p) {
     restoreInputEl,
     openPasswordModal,
     closePasswordModal,
+    closeClusterPwSync,
+    executeChangePassword,
     submitChangePassword,
+    retryMemberPassword,
+    skipMemberPassword,
     toggleCustomServer,
     applyCustomServer,
     toggleAutoUpdate,

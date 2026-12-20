@@ -27,9 +27,15 @@ const {
   showPendingDiff,
   showSubQrModal,
   showPasswordModal,
+  passwordStep,
+  clusterPwSync,
   passwordForm,
   closePasswordModal,
+  closeClusterPwSync,
+  executeChangePassword,
   submitChangePassword,
+  retryMemberPassword,
+  skipMemberPassword,
   confirmDialog,
   closeConfirmDialog,
   cancelConfirmDialog,
@@ -304,7 +310,7 @@ const navItems = computed(() => [
           >
             <div class="cg-progress -mx-6 -mt-6 mb-5 rounded-none rounded-t-2xl" aria-hidden="true"></div>
             <div class="flex items-center gap-3">
-              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ t('正在添加到集群') }}</h3>
+              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ clusterTask.kind === 'deploy' ? t('正在部署并加入集群') : t('正在添加到集群') }}</h3>
               <span class="shrink-0 text-xs text-slate-500 tabular-nums">{{ t('{s} 秒', { s: clusterTask.elapsed }) }}</span>
             </div>
             <!-- Steps so far: done ones with a check, the current one with the spinner (last few only). -->
@@ -409,7 +415,7 @@ const navItems = computed(() => [
             </button>
           </div>
 
-          <form @submit.prevent="submitChangePassword" class="space-y-3.5 pt-1">
+          <form v-if="passwordStep === 'form'" @submit.prevent="submitChangePassword" class="space-y-3.5 pt-1">
             <div>
               <label for="cp-current" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('当前密码') }}</label>
               <input
@@ -467,9 +473,129 @@ const navItems = computed(() => [
               </button>
             </div>
           </form>
+
+          <div v-else class="space-y-4 pt-1">
+            <div class="rounded-xl bg-sky-50/90 border border-sky-200/80 px-3.5 py-3 text-xs text-sky-950 leading-relaxed space-y-1">
+              <div class="font-semibold">{{ t('检测到当前集群中有 {n} 个成员', { n: state.cluster.members.length }) }}</div>
+              <p>{{ t('是否同时将所有集群成员的面板密码统一修改为新密码？若有成员的原密码与本机不同，稍后会弹窗提示单独输入或跳过。') }}</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                :disabled="!!busyKey"
+                @click="passwordStep = 'form'"
+                class="cg-btn-sm cg-btn-secondary me-auto"
+              >{{ t('返回') }}</button>
+              <button
+                type="button"
+                :disabled="!!busyKey"
+                @click="executeChangePassword(false)"
+                class="cg-btn-sm cg-btn-secondary"
+              >{{ t('仅修改本机') }}</button>
+              <button
+                type="button"
+                :disabled="!!busyKey"
+                @click="executeChangePassword(true)"
+                class="cg-btn-primary cg-btn-sm"
+              ><CgSpinner v-if="busyKey === '/action/change-password' || busyKey === 'cluster-pw-sync'" :size="13" light />{{ (busyKey === '/action/change-password' || busyKey === 'cluster-pw-sync') ? t('修改中…') : t('统一修改全部') }}</button>
+            </div>
+          </div>
         </div>
       </div>
     </Transition>
+
+    <!-- Cluster Member Password Sync Retry Modal -->
+    <Teleport to="body">
+      <Transition name="cg-modal">
+        <div
+          v-if="clusterPwSync.show"
+          id="cluster-pw-sync-modal"
+          class="fixed inset-0 z-[58] flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
+        >
+          <div
+            v-cg-dialog
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cluster-pw-sync-title"
+            tabindex="-1"
+            class="cg-modal-panel w-full max-w-lg bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 id="cluster-pw-sync-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('部分集群成员密码未同步') }}</h3>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('本机密码已修改（已同步 {ok} 个成员）。以下成员原密码校验失败或暂不可用，可输入该成员的原密码继续修改，或直接跳过。', { ok: clusterPwSync.okCount }) }}
+                </p>
+              </div>
+              <button
+                type="button"
+                @click="closeClusterPwSync"
+                class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer"
+                :aria-label="t('关闭')"
+              >✕</button>
+            </div>
+
+            <div class="space-y-2.5 max-h-[55vh] overflow-y-auto pr-0.5">
+              <div
+                v-for="item in clusterPwSync.items"
+                :key="item.id"
+                class="rounded-xl border border-slate-200/90 bg-slate-50/50 p-3.5 space-y-2.5"
+              >
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-slate-900 cg-wrap" dir="auto">{{ item.name }}</div>
+                    <div class="text-[11px] font-mono text-slate-500 cg-wrap" dir="ltr">{{ item.url }}</div>
+                  </div>
+                  <span
+                    v-if="item.state === 'done'"
+                    class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80"
+                  >{{ t('已修改') }}</span>
+                  <span
+                    v-else-if="item.state === 'skipped'"
+                    class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-600 border border-slate-200/80"
+                  >{{ t('已跳过') }}</span>
+                  <span
+                    v-else
+                    class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"
+                  >{{ item.status === 'bad_password' ? t('原密码校验失败') : t('同步失败') }}</span>
+                </div>
+                <p v-if="item.state === 'pending' && item.msg" class="text-xs text-amber-700 cg-wrap">{{ item.msg }}</p>
+                <div v-if="item.state === 'pending'" class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <input
+                    v-model="item.oldPassword"
+                    type="password"
+                    autocomplete="off"
+                    :placeholder="t('请输入该成员当前的旧密码')"
+                    @keydown.enter.prevent="retryMemberPassword(item)"
+                    class="cg-input flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    :disabled="item.busy"
+                    @click="retryMemberPassword(item)"
+                    class="cg-btn-primary cg-btn-sm shrink-0"
+                  ><CgSpinner v-if="item.busy" :size="13" light />{{ item.busy ? t('修改中…') : t('验证并修改') }}</button>
+                  <button
+                    type="button"
+                    :disabled="item.busy"
+                    @click="skipMemberPassword(item)"
+                    class="cg-btn-sm cg-btn-secondary shrink-0"
+                  >{{ t('跳过') }}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                @click="closeClusterPwSync"
+                class="cg-btn-sm cg-btn-secondary"
+              >{{ clusterPwSync.items.some((x) => x.state === 'pending') ? t('跳过剩余并关闭') : t('完成') }}</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Subscription QR Code Modal (only for sub_url) -->
     <Transition name="cg-modal">
@@ -633,7 +759,10 @@ const navItems = computed(() => [
           <!-- Runtime status: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('运行状态') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon" :class="`is-${coreTone}`"><CgIcon name="activity" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('运行状态') }}</span>
+              </span>
               <span
                 class="cg-stat-mode"
                 :title="state.custom_config_mode ? t('自定义服务端') : t('默认服务端模板')"
@@ -663,7 +792,10 @@ const navItems = computed(() => [
             :aria-expanded="showPendingDiff ? 'true' : 'false'"
           >
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('待应用') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon is-warn"><CgIcon name="clock" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('待应用') }}</span>
+              </span>
               <span class="cg-rail-chev" :class="{ 'is-open': showPendingDiff }">
                 <CgIcon name="chevron" :size="14" />
               </span>
@@ -680,7 +812,10 @@ const navItems = computed(() => [
           <!-- Traffic: total since install, the split, and the speed between two refreshes -->
           <div id="stat-card-traffic" class="cg-rail-cell">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('流量') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon is-blue"><CgIcon name="convert" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('流量') }}</span>
+              </span>
               <bdi v-if="trafficRate" class="cg-rail-rate" dir="ltr" :title="t('最近 15 秒的平均速度')">
                 ↓ {{ trafficRate.down }}/s · ↑ {{ trafficRate.up }}/s
               </bdi>
@@ -689,41 +824,45 @@ const navItems = computed(() => [
               <bdi class="cg-rail-big tabular-nums" dir="ltr">{{ trafficDisplay }}</bdi>
             </div>
             <div class="cg-rail-sub tabular-nums">
-              <bdi dir="ltr"><span class="cg-rail-sub-key">↓</span> {{ trafficDown }}</bdi>
-              <span class="cg-rail-sep" aria-hidden="true"></span>
-              <bdi dir="ltr"><span class="cg-rail-sub-key">↑</span> {{ trafficUp }}</bdi>
+              <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-down">↓</span> {{ trafficDown }}</bdi>
+              <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-up">↑</span> {{ trafficUp }}</bdi>
             </div>
           </div>
 
           <!-- Version: core + panel, each with its own update shortcut -->
           <div id="stat-card-version" class="cg-rail-cell">
             <div class="cg-rail-head">
-              <span class="cg-rail-label">{{ t('版本') }}</span>
+              <span class="cg-rail-title">
+                <span class="cg-rail-icon is-slate"><CgIcon name="layers" :size="14" /></span>
+                <span class="cg-rail-label">{{ t('版本') }}</span>
+              </span>
               <span v-if="state.update_channel === 'test'" class="cg-chan">{{ t('测试通道') }}</span>
             </div>
-            <div class="cg-ver-row">
-              <span class="cg-ver-k">{{ t('内核') }}</span>
-              <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
-              <button
-                v-if="coreHasUpdate"
-                type="button"
-                class="cg-ver-up"
-                :disabled="!!busyKey"
-                :title="updateHint(coreUpdate.latest)"
-                @click="confirmUpdateCore"
-              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(coreUpdate.latest) || t('可更新') }}</bdi></button>
-            </div>
-            <div class="cg-ver-row">
-              <span class="cg-ver-k">{{ t('面板') }}</span>
-              <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
-              <button
-                v-if="panelHasUpdate"
-                type="button"
-                class="cg-ver-up"
-                :disabled="!!busyKey || upgradeInProgress"
-                :title="updateHint(panelUpdate.latest)"
-                @click="checkUpdateAndPrompt"
-              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
+            <div class="cg-ver-stack">
+              <div class="cg-ver-row">
+                <span class="cg-ver-k">{{ t('内核') }}</span>
+                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
+                <button
+                  v-if="coreHasUpdate"
+                  type="button"
+                  class="cg-ver-up"
+                  :disabled="!!busyKey"
+                  :title="updateHint(coreUpdate.latest)"
+                  @click="confirmUpdateCore"
+                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(coreUpdate.latest) || t('可更新') }}</bdi></button>
+              </div>
+              <div class="cg-ver-row">
+                <span class="cg-ver-k">{{ t('面板') }}</span>
+                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
+                <button
+                  v-if="panelHasUpdate"
+                  type="button"
+                  class="cg-ver-up"
+                  :disabled="!!busyKey || upgradeInProgress"
+                  :title="updateHint(panelUpdate.latest)"
+                  @click="checkUpdateAndPrompt"
+                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
+              </div>
             </div>
           </div>
         </div>

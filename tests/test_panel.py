@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -1462,7 +1462,8 @@ class ClusterTest(unittest.TestCase):
         """1.44: the add overlay has a progress bar and lists the steps done so far (CgSpinner)."""
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        ov = app[app.index('id="cluster-task-overlay"'):]
+        ov_idx = app.index('id="cluster-task-overlay"')
+        ov = app[app.rindex("<div", 0, ov_idx):]
         ov = ov[:ov.index("</Transition>")]
         for needle in ('class="cg-progress', "clusterTask.steps.slice(-3)", "<CgSpinner", 'class="cg-step is-now"'):
             self.assertIn(needle, ov)
@@ -2056,7 +2057,8 @@ class ClusterTest(unittest.TestCase):
     def test_cluster_page_overlay_while_an_operation_runs(self):
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        ov = app[app.index('id="cluster-task-overlay"'):]
+        ov_idx = app.index('id="cluster-task-overlay"')
+        ov = app[app.rindex("<div", 0, ov_idx):]
         ov = ov[:ov.index("</Transition>")]
         for needle in ('v-if="clusterTask.show"', "v-cg-dialog", 'role="alertdialog"', 'aria-busy="true"',
                        "clusterTask.stage", "clusterTask.elapsed", "<CgSpinner"):
@@ -2064,12 +2066,14 @@ class ClusterTest(unittest.TestCase):
         self.assertNotIn("✕", ov)   # nothing to close: it ends with the operation
         self.assertIn("t('正在添加到集群')", ov)
         cl = read(os.path.join(src, "composables/useCluster.js"))
-        for url, kind in (("/cluster/add", "add"), ("/cluster/sync", "sync"), ("/cluster/remove", "remove"), ("/cluster/leave", "leave")):
-            self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[^)]*'" + kind + "'", url)
-        self.assertNotIn("postAction('/cluster/", cl)
-        # 1.41: only the first add blocks the page; check / retry / remove / leave run behind their own button
-        self.assertEqual(cl.count("{ overlay: true }"), 1)
-        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[^)]*\{ overlay: true \}")
+        for url, kind in (("/cluster/add", "add"), ("/cluster/deploy", "deploy"), ("/cluster/sync", "sync"), ("/cluster/remove", "remove"), ("/cluster/leave", "leave")):
+            self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[\s\S]{0,1500}?'" + kind + "'", url)
+        for url in ("/cluster/add", "/cluster/deploy", "/cluster/sync", "/cluster/remove", "/cluster/leave"):
+            self.assertNotIn(f"postAction('{url}'", cl)
+        # Only add and deploy block the page; check / retry / remove / leave run behind their own button
+        self.assertEqual(cl.count("{ overlay: true }"), 2)
+        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[\s\S]{0,400}?\{ overlay: true \}")
+        self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/deploy'[\s\S]{0,1500}?\{ overlay: true \}")
         page = read(os.path.join(src, "pages/ClusterPage.vue"))
         for key in ("'cluster-sync'", "'cluster-leave'", "`cl-rt-${m.id}`", "`cl-rm-${m.id}`"):
             self.assertRegex(page, r'<CgSpinner v-if="clusterBusy === ' + re.escape(key) + r'" :size="13"', key)
@@ -3107,9 +3111,9 @@ class V121Test(unittest.TestCase):
     def test_ui_1_37_details(self):
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        self.assertEqual(app.count("v-cg-dialog"), 5)   # 4 dialogs + 1 alertdialog (cluster-task-overlay)
-        self.assertEqual(app.count('role="dialog"'), 4)
-        self.assertEqual(app.count('aria-modal="true"'), 5)
+        self.assertEqual(app.count("v-cg-dialog"), 6)   # 5 dialogs + 1 alertdialog (cluster-task-overlay)
+        self.assertEqual(app.count('role="dialog"'), 5)
+        self.assertEqual(app.count('aria-modal="true"'), 6)
         self.assertNotRegex(app, r"<button(?![^>]*aria-label)[^>]*>\s*✕")
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
         self.assertIn('id="zashboard-card"', home)
@@ -4179,6 +4183,132 @@ class GeoDataTest(unittest.TestCase):
         settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
         self.assertIn('id="settings-telemetry-toggle"', settings_vue)
         self.assertNotIn("telemetrydeck", P.Panel.send.__globals__["CSP"])
+
+    def test_v163_cluster_sso_deploy_password_sync_and_host_info(self):
+        """1.63: passwordless cluster SSO with leave revocation, remote deploy helpers, cluster password sync, and host info."""
+        peer_a = "a" * 32
+        saved_cluster = read(P.CLUSTER_JSON) if os.path.exists(P.CLUSTER_JSON) else None
+        saved_sessions = dict(P.Panel.sessions)
+        saved_cfg = dict(P.Panel.cfg)
+        saved_cfg_path = P.Panel.cfg_path
+        try:
+            # 1. Cluster SSO token lifecycle + leave revocation
+            link = {
+                "id": "link1", "instance": peer_a, "name": "Tokyo", "url": "https://tokyo.example.com:8443",
+                "key": "k" * 32, "created": int(time.time()),
+                "in": {"port": 25001, "uuid": "11111111-1111-4111-8111-111111111111",
+                       "decryption": "mlkem768x25519plus.native.600s.x"},
+                "out": {"host": "tokyo.example.com", "port": 25002,
+                        "uuid": "22222222-2222-4222-8222-222222222222",
+                        "encryption": "mlkem768x25519plus.native.0rtt.y"},
+            }
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            self.assertTrue(P.cluster_has_instance(peer_a))
+
+            tok = P.cluster_issue_sso_token(peer_a)
+            self.assertEqual(P.cluster_consume_sso_token(tok), peer_a)
+            self.assertEqual(P.cluster_consume_sso_token(tok), "")  # single-use only
+
+            # Exchange token via GET /cluster-login -> creates cluster_peer-tagged session
+            tok2 = P.cluster_issue_sso_token(peer_a)
+            P.Panel.sessions.clear()
+            P.remember_session("pw-sess", {"csrf": "c0", "exp": time.time() + 3600})
+            h = object.__new__(P.Panel)
+            h.path = f"/cluster-login?token={tok2}"
+            h.headers = {}
+            h.client_address = ("127.0.0.1", 12345)
+            h.cfg = {"tls_cert": "/tmp/cert"}
+            redirects = []
+            h.redirect = lambda to, cookie=None: redirects.append((to, cookie))
+            h.do_cluster_login()
+            self.assertEqual(redirects[-1][0], "/")
+            self.assertIn("cs_session=", redirects[-1][1])
+            sso_cookie_tok = redirects[-1][1].split("cs_session=", 1)[1].split(";", 1)[0]
+            self.assertEqual(P.Panel.sessions[sso_cookie_tok].get("cluster_peer"), peer_a)
+
+            # Session works while peer_a is in cluster.json
+            h.headers = {"Cookie": f"cs_session={sso_cookie_tok}"}
+            self.assertEqual(h.session()[0], sso_cookie_tok)
+
+            # Peer leaves cluster (even externally on disk): cluster SSO session is immediately invalidated, password session stays
+            P.save_cluster({"instance": "b" * 32, "links": [], "pending": [], "removed": {}})
+            self.assertFalse(P.cluster_has_instance(peer_a))
+            self.assertEqual(h.session(), (None, None))
+            self.assertNotIn(sso_cookie_tok, P.Panel.sessions)
+            self.assertIn("pw-sess", P.Panel.sessions)
+
+            # Token issued before leave cannot be consumed after leave
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            tok3 = P.cluster_issue_sso_token(peer_a)
+            P.save_cluster({"instance": "b" * 32, "links": [], "pending": [], "removed": {}})
+            self.assertEqual(P.cluster_consume_sso_token(tok3), "")
+
+            # 2. Cluster password change endpoint verifies peer's own old password
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            old_hash = P.hash_password("old-secret-123")
+            P.Panel.cfg = {"username": "admin", "password_hash": old_hash}
+            P.Panel.cfg_path = ""
+            h2 = object.__new__(P.Panel)
+            h2.headers = {}
+            h2.client_address = ("127.0.0.1", 12345)
+            h2.cfg = P.Panel.cfg
+            h2.cfg_path = ""
+            sent = []
+            h2._cjson = lambda code, obj: sent.append((code, obj))
+            h2.do_cluster_change_password({"instance": peer_a, "key": "k" * 32, "current_password": "wrong", "new_password": "new-secret-456"})
+            self.assertEqual(sent[-1][0], 403)
+            self.assertEqual(sent[-1][1].get("code"), "bad_password")
+            h2.do_cluster_change_password({"instance": peer_a, "key": "k" * 32, "current_password": "old-secret-123", "new_password": "new-secret-456"})
+            self.assertEqual(sent[-1][0], 200)
+            self.assertTrue(P.verify_password("new-secret-456", h2.cfg["password_hash"]))
+
+            # 3. Deploy cert-mode recommendation rules
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "port", "DOMAIN": "1.2.3.4"}), "ip")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "dns", "DOMAIN": "a.example.com"}), "dns")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "manual", "DOMAIN": "a.example.com"}), "ip")
+            self.assertEqual(P._recommended_deploy_cert_mode({"CERT_MODE": "port", "DOMAIN": "a.example.com"}), "port")
+
+            # 4. Cloudflare auto-DNS helper (mocked API: create + 403 auth failure)
+            calls = []
+            def fake_cf(method, path, token, payload=None, timeout=15.0):
+                calls.append((method, path, payload))
+                if path.startswith("/zones?"):
+                    return 200, {"success": True, "result": [{"id": "zone123"}]}
+                if method == "GET" and "/dns_records?" in path:
+                    return 200, {"success": True, "result": []}
+                if method == "POST" and "/dns_records" in path:
+                    return 200, {"success": True, "result": {"id": "rec1"}}
+                return 403, {"success": False}
+            with mock.patch.dict(P.cf_ensure_dns_record.__globals__, {"_cf_api_request": fake_cf}):
+                ok, act, _ = P.cf_ensure_dns_record("tok", "jp.example.com", "203.0.113.5")
+                self.assertTrue(ok)
+                self.assertEqual(act, "created")
+                self.assertEqual(calls[-1][2]["type"], "A")
+                self.assertIs(calls[-1][2]["proxied"], False)
+
+            # 5. Host info & UI presence
+            info = P.get_host_info({"SERVER_IP": "203.0.113.5", "DOMAIN": "jp.example.com"})
+            self.assertEqual(info["server_ip"], "203.0.113.5")
+            self.assertIn("os_name", info)
+            self.assertIn("cpu_cores", info)
+            home_vue = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+            self.assertIn('id="host-info-card"', home_vue)
+            cluster_vue = read(os.path.join(REPO, "panel/web/src/pages/ClusterPage.vue"))
+            self.assertIn("openClusterMember(m)", cluster_vue)
+            self.assertIn("submitDeployCluster", cluster_vue)
+            app_vue = read(os.path.join(REPO, "panel/web/src/App.vue"))
+            self.assertIn('id="cluster-pw-sync-modal"', app_vue)
+        finally:
+            P.Panel.sessions.clear()
+            P.Panel.sessions.update(saved_sessions)
+            P.Panel.cfg = saved_cfg
+            P.Panel.cfg_path = saved_cfg_path
+            if saved_cluster is None:
+                if os.path.exists(P.CLUSTER_JSON):
+                    os.remove(P.CLUSTER_JSON)
+            else:
+                P.atomic_write(P.CLUSTER_JSON, saved_cluster, 0o600)
+            P._reset_cluster_cache()
 
 
 if __name__ == "__main__":

@@ -555,6 +555,111 @@ class ClusterRoutesMixin:
         return self.send(200, json.dumps({"ok": True, "url": open_url}, ensure_ascii=False),
                          "application/json; charset=utf-8")
 
+    def do_cluster_change_password(self, form):
+        """Peer-authenticated password change: requires verifying this panel's own current password."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        cur_pw = form.get("current_password", "")
+        new_pw = form.get("new_password", "")
+        if len(new_pw) < 8:
+            return self._cjson(400, {"ok": False, "code": "bad_request", "msg": "新密码长度至少 8 位"})
+        with LOCK:
+            with _SESSION_LOCK:
+                disk_cfg = dict(self.cfg)
+            cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
+            if cfg_file and os.path.isfile(cfg_file):
+                try:
+                    with open(cfg_file) as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        disk_cfg.update(loaded)
+                        with _SESSION_LOCK:
+                            self.cfg.update(loaded)
+                except Exception:
+                    pass
+            if not cur_pw or not verify_password(cur_pw, disk_cfg.get("password_hash", "")):
+                return self._cjson(403, {"ok": False, "code": "bad_password", "msg": "原密码不正确"})
+            new_hash = hash_password(new_pw)
+            with _SESSION_LOCK:
+                self.cfg["password_hash"] = new_hash
+            disk_cfg["password_hash"] = new_hash
+            if cfg_file:
+                atomic_write(cfg_file, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
+        revoke_other_sessions("")
+        return self._cjson(200, {"ok": True})
+
+    def _call_member_change_password(self, link: dict, cur_pw: str, new_pw: str) -> dict:
+        name = link.get("name", "")
+        base = {"id": link.get("id", ""), "name": name, "url": link.get("url", "")}
+        try:
+            cluster_call(
+                link,
+                "/api/cluster/change-password",
+                {"current_password": cur_pw, "new_password": new_pw},
+                timeout=15,
+            )
+            return {**base, "status": "ok", "msg": ""}
+        except ClusterRemoteError as e:
+            if e.code == "bad_password":
+                return {**base, "status": "bad_password", "msg": "原密码不正确"}
+            if self._is_legacy_cluster_error(e):
+                return {**base, "status": "legacy", "msg": "对方版本过低，请先更新对方面板后再统一修改密码"}
+            return {**base, "status": "error", "msg": str(e)}
+        except ClusterError as e:
+            return {**base, "status": "error", "msg": str(e)}
+
+    def do_cluster_sync_password(self, s, form):
+        """Try changing panel password across all connected cluster members in parallel."""
+        cur_pw = form.get("current_password", "")
+        new_pw = form.get("new_password", "")
+        if not cur_pw:
+            return self.send(400, json.dumps({"ok": False, "msg": "请输入当前密码"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        if len(new_pw) < 8:
+            return self.send(400, json.dumps({"ok": False, "msg": "新密码长度至少 8 位"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        links = list(load_cluster().get("links") or [])
+        if not links:
+            return self.send(200, json.dumps({"ok": True, "results": []}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        cluster_instance_id()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
+            results = list(pool.map(lambda l: self._call_member_change_password(l, cur_pw, new_pw), links))
+        req_lang = self.lang()
+        if req_lang in ("en", "ru", "fa"):
+            for r in results:
+                if r.get("msg"):
+                    r["msg"] = _tr_msg(r["msg"], req_lang)
+        return self.send(200, json.dumps({"ok": True, "results": results}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
+
+    def do_cluster_member_change_password(self, s, form):
+        """Retry password change on a single cluster member with its own old password."""
+        lid = str(form.get("id") or "").strip()
+        cur_pw = form.get("current_password", "")
+        new_pw = form.get("new_password", "")
+        if not lid:
+            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        if not cur_pw:
+            return self.send(400, json.dumps({"ok": False, "msg": "请输入该成员当前的旧密码"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        if len(new_pw) < 8:
+            return self.send(400, json.dumps({"ok": False, "msg": "新密码长度至少 8 位"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        link = _link_by(load_cluster(), lid=lid)
+        if not link:
+            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        res = self._call_member_change_password(link, cur_pw, new_pw)
+        if res["status"] == "ok":
+            return self.send(200, json.dumps({"ok": True, "msg": f"「{res['name']}」密码已修改"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        return self.send(400, json.dumps({"ok": False, "code": res["status"], "msg": res["msg"]}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
+
     def do_cluster_expect(self, form):
         """A member vouches for another panel: accept one pairing from it with this ticket."""
         link, err = self._cluster_link_auth(form)
@@ -677,14 +782,17 @@ class ClusterRoutesMixin:
     @staticmethod
     def _run_cluster_job(job) -> tuple:
         try:
-            return job()
+            res = job()
+            if len(res) == 3:
+                return res
+            return res[0], res[1], ""
         except ClusterCancelled:
-            return "检查已中断，正在退出集群", False
+            return "检查已中断，正在退出集群", False, ""
         except (ClusterError, ValueError) as e:
-            return str(e), False
+            return str(e), False, ""
         except Exception as e:   # never drop the connection on an unexpected error
             sys.stderr.write(f"cluster job failed: {e!r}\n")
-            return f"集群操作失败：{e}", False
+            return f"集群操作失败：{e}", False, ""
 
     _PREEMPTABLE = ("sync", "retry")   # check / retry give way to leave cluster (1.44)
 
@@ -724,21 +832,21 @@ class ClusterRoutesMixin:
                     _CLUSTER_OP_LOCK.release()
 
         if not ((form or {}).get("async") == "1" and self.is_ajax()):
-            msg, ok = run()
-            return self.respond_mutation(s, msg, ok)
+            msg, ok, detail = run()
+            return self.respond_mutation(s, msg, ok, detail)
         with _CLUSTER_TASK_LOCK:
-            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, ok=None, msg="", stage="",
+            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, ok=None, msg="", detail="", stage="",
                                  started_at=time.time(), finished_at=0.0)
             task_id = _CLUSTER_TASK["id"]
 
         def worker():
-            msg, ok = "集群操作失败", False
+            msg, ok, detail = "集群操作失败", False, ""
             try:
-                msg, ok = run()
+                msg, ok, detail = run()
             finally:
                 with _CLUSTER_TASK_LOCK:
                     if _CLUSTER_TASK["id"] == task_id:   # an interrupted check does not overwrite the leave
-                        _CLUSTER_TASK.update(running=False, ok=ok, msg=msg, stage="", finished_at=time.time())
+                        _CLUSTER_TASK.update(running=False, ok=ok, msg=msg, detail=detail, stage="", finished_at=time.time())
 
         threading.Thread(target=worker, name=f"cluster-{kind or 'task'}", daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "running": True, "id": task_id}), "application/json; charset=utf-8")
@@ -751,8 +859,32 @@ class ClusterRoutesMixin:
                        "elapsed": int(time.time() - t["started_at"])}
         else:
             payload = {"ok": t["ok"] is not False, "running": False, "done": t["ok"] is not None, "id": t["id"], "kind": t["kind"],
-                       "msg": t["msg"], "state": self.build_client_state(s)}
+                       "msg": t["msg"], "detail": t.get("detail") or "", "state": self.build_client_state(s)}
         return self.send(200, json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def do_cluster_deploy(self, s, form):
+        """Deploy ClashGate onto a fresh VPS over SSH and join it into the cluster."""
+        opts = {
+            "host": form.get("host", ""),
+            "ssh_port": form.get("ssh_port", "22"),
+            "ssh_user": form.get("ssh_user", "root"),
+            "auth_type": form.get("auth_type", "password"),
+            "ssh_password": form.get("ssh_password", ""),
+            "ssh_key": form.get("ssh_key", ""),
+            "cert_mode": form.get("cert_mode", "ip"),
+            "domain": form.get("domain", ""),
+            "cf_token": form.get("cf_token", ""),
+            "use_local_cf_token": form.get("use_local_cf_token") == "1",
+            "auto_dns": form.get("auto_dns", "1") != "0",
+            "copy_config": form.get("copy_config", "1") != "0",
+            "node_name": form.get("node_name", ""),
+        }
+        req_lang = self.lang()
+        cli_lang = req_lang if req_lang in ("zh", "en", "ru") else "zh"
+
+        def job():
+            return cluster_deploy_remote(opts, lang=cli_lang)
+        return self._cluster_job(s, job, form, "deploy")
 
     def do_cluster_add(self, s, form):
         def job():

@@ -2309,3 +2309,205 @@ def mihomo_status() -> dict:
             "version": ver.splitlines()[0] if ver else "", "listening": sorted(listening),
             "cert": cert}
 
+
+_HOST_STATIC_CACHE = {"ts": 0.0, "data": None}
+_HOST_STATIC_LOCK = threading.Lock()
+
+
+def _detect_host_ips(env: dict) -> tuple:
+    """Return (ipv4, ipv6) public/global addresses from local interfaces with env fallback."""
+    import ipaddress as _ipaddr
+    v4_list, v6_list = [], []
+    for fam, flag, out_list in ((4, "-4", v4_list), (6, "-6", v6_list)):
+        rc, out = run(["ip", flag, "-o", "addr", "show", "scope", "global"])
+        if rc == 0 and out:
+            for line in out.splitlines():
+                if "temporary" in line or "deprecated" in line:
+                    continue
+                m = re.search(r"\binet6?\s+([^/\s]+)", line)
+                if not m:
+                    continue
+                try:
+                    obj = _ipaddr.ip_address(m.group(1))
+                except ValueError:
+                    continue
+                if obj.version != fam or obj.is_loopback or obj.is_link_local:
+                    continue
+                out_list.append(obj)
+
+    def _pick(lst):
+        for o in lst:
+            if o.is_global and not o.is_private:
+                return str(o)
+        return str(lst[0]) if lst else ""
+
+    ipv4 = _pick(v4_list)
+    ipv6 = _pick(v6_list)
+    srv_ip = (env.get("SERVER_IP") or "").strip()
+    if srv_ip:
+        try:
+            obj = _ipaddr.ip_address(srv_ip.strip("[]"))
+            if obj.version == 4 and not ipv4:
+                ipv4 = str(obj)
+            elif obj.version == 6 and not ipv6:
+                ipv6 = str(obj)
+        except ValueError:
+            pass
+    return ipv4, ipv6
+
+
+def _read_os_pretty_name() -> str:
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="replace") as f:
+            vals = {}
+            for line in f:
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    vals[k.strip()] = v.strip().strip('"').strip("'")
+        return vals.get("PRETTY_NAME") or vals.get("NAME") or ""
+    except OSError:
+        return ""
+
+
+def _read_cpu_info() -> tuple:
+    cores = os.cpu_count() or 1
+    model = ""
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.lower().startswith(("model name", "hardware", "processor")):
+                    k, _, v = line.partition(":")
+                    k = k.strip().lower()
+                    v = v.strip()
+                    if k == "model name" and v:
+                        model = v
+                        break
+                    if k == "hardware" and v and not model:
+                        model = v
+    except OSError:
+        pass
+    if model:
+        model = re.sub(r"\s+", " ", model).replace("(R)", "").replace("(TM)", "").strip()
+        if len(model) > 48:
+            model = model[:48].rstrip()
+    return cores, model
+
+
+def _read_mem_info() -> tuple:
+    total_kb = avail_kb = free_kb = buffers_kb = cached_kb = 0
+    try:
+        with open("/proc/meminfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 2 or not parts[1].isdigit():
+                    continue
+                k, val = parts[0].rstrip(":"), int(parts[1])
+                if k == "MemTotal":
+                    total_kb = val
+                elif k == "MemAvailable":
+                    avail_kb = val
+                elif k == "MemFree":
+                    free_kb = val
+                elif k == "Buffers":
+                    buffers_kb = val
+                elif k == "Cached":
+                    cached_kb = val
+    except OSError:
+        return 0, 0, 0
+    if total_kb <= 0:
+        return 0, 0, 0
+    if avail_kb <= 0:
+        avail_kb = free_kb + buffers_kb + cached_kb
+    used_kb = max(0, total_kb - min(avail_kb, total_kb))
+    pct = int(round(used_kb * 100 / total_kb))
+    return used_kb * 1024, total_kb * 1024, min(100, max(0, pct))
+
+
+def _read_disk_info() -> tuple:
+    try:
+        st = os.statvfs("/")
+        total = int(st.f_blocks * st.f_frsize)
+        avail = int(st.f_bavail * st.f_frsize)
+        free = int(st.f_bfree * st.f_frsize)
+        if total <= 0:
+            return 0, 0, 0
+        used = max(0, total - free)
+        denom = used + avail
+        pct = int(round(used * 100 / denom)) if denom > 0 else int(round(used * 100 / total))
+        return used, total, min(100, max(0, pct))
+    except (OSError, AttributeError):
+        return 0, 0, 0
+
+
+def _read_load_and_uptime() -> tuple:
+    load = ""
+    uptime_s = None
+    try:
+        with open("/proc/loadavg", encoding="utf-8", errors="replace") as f:
+            parts = f.read().split()
+            if len(parts) >= 3:
+                load = f"{parts[0]} / {parts[1]} / {parts[2]}"
+    except OSError:
+        pass
+    try:
+        with open("/proc/uptime", encoding="utf-8", errors="replace") as f:
+            uptime_s = max(0, int(float(f.read().split()[0])))
+    except (OSError, ValueError, IndexError):
+        pass
+    return load, uptime_s
+
+
+def get_host_info(env: dict = None) -> dict:
+    """Host IP and system metrics for the homepage server info card (local-only, zero external calls)."""
+    import platform as _platform
+    from cg_cert import is_ip_addr
+    env = env if env is not None else read_env()
+    now = time.monotonic()
+    with _HOST_STATIC_LOCK:
+        cached = _HOST_STATIC_CACHE["data"]
+        if not cached or now - _HOST_STATIC_CACHE["ts"] > 60.0:
+            ipv4, ipv6 = _detect_host_ips(env)
+            cores, cpu_model = _read_cpu_info()
+            os_name = _read_os_pretty_name() or f"{_platform.system()} {_platform.release()}".strip()
+            cached = {
+                "hostname": socket.gethostname() or "",
+                "os_name": os_name,
+                "kernel": _platform.release() or "",
+                "arch": _platform.machine() or "",
+                "cpu_cores": cores,
+                "cpu_model": cpu_model,
+                "ipv4": ipv4,
+                "ipv6": ipv6,
+            }
+            _HOST_STATIC_CACHE["ts"] = now
+            _HOST_STATIC_CACHE["data"] = cached
+        base = dict(cached)
+
+    mem_used, mem_total, mem_pct = _read_mem_info()
+    disk_used, disk_total, disk_pct = _read_disk_info()
+    load_avg, sys_uptime_s = _read_load_and_uptime()
+
+    server_ip = (env.get("SERVER_IP") or "").strip()
+    if server_ip:
+        if ":" in server_ip and not base["ipv6"]:
+            base["ipv6"] = server_ip.strip("[]")
+        elif ":" not in server_ip and not base["ipv4"]:
+            base["ipv4"] = server_ip
+    domain = (env.get("DOMAIN") or "").strip()
+    ip_stack = "dual" if (base["ipv4"] and base["ipv6"]) else ("ipv6" if base["ipv6"] else ("ipv4" if base["ipv4"] else ""))
+    return {
+        **base,
+        "server_ip": server_ip or base["ipv4"] or base["ipv6"],
+        "domain": domain,
+        "is_ip_cert": bool(domain and is_ip_addr(domain)),
+        "ip_stack": ip_stack,
+        "mem_used": mem_used,
+        "mem_total": mem_total,
+        "mem_pct": mem_pct,
+        "disk_used": disk_used,
+        "disk_total": disk_total,
+        "disk_pct": disk_pct,
+        "load_avg": load_avg,
+        "sys_uptime_s": sys_uptime_s,
+    }
+

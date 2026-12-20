@@ -1149,7 +1149,7 @@ def _parse_node(obj: dict, prefix: str = "") -> dict:
 
 # The running cluster operation started from this panel's page (one at a time, _CLUSTER_OP_LOCK).
 # `stage` is a short Chinese line the page shows while it waits (translated when sent).
-_CLUSTER_TASK = {"id": 0, "running": False, "kind": "", "ok": None, "msg": "", "stage": "", "started_at": 0.0, "finished_at": 0.0}
+_CLUSTER_TASK = {"id": 0, "running": False, "kind": "", "ok": None, "msg": "", "detail": "", "stage": "", "started_at": 0.0, "finished_at": 0.0}
 _CLUSTER_TASK_LOCK = threading.Lock()
 
 

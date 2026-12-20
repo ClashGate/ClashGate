@@ -198,12 +198,15 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
     def tr(msg):
         return _tr_msg(msg, lang) if msg and lang in ("en", "ru", "fa") else msg
     settings = load_panel_settings()
+    env = read_env()
     return {
         "node_name": settings.get("node_name") or default_node_name(),
         "node_name_set": bool(settings.get("node_name")),
         "node_name_max": NODE_NAME_MAX,
         "locked": bool(locked),
         "self_url": local_cluster_url(),
+        "deploy_recommended_cert": _recommended_deploy_cert_mode(env),
+        "has_cf_token": bool((env.get("CF_TOKEN") or "").strip()),
         "members": [{"id": l["id"], "name": l.get("name", ""), "url": l.get("url", ""), "version": l.get("version", ""),
                      "ok": l.get("ok", True), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
                      "created": l.get("created", 0), "seen": l.get("seen", 0)} for l in st["links"]],
@@ -574,6 +577,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "traffic_detail": traffic["detail"],
             },
             "inbounds": inbound_items,
+            "host_info": get_host_info(env),
             "cluster_client_nodes": cluster_client_items,
             "all_proxies_yaml": all_proxies_yaml,
             "proxies": proxy_items,
@@ -885,6 +889,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_upgrade(form)
         if path == "/api/cluster/sso":
             return self.do_cluster_sso(form)
+        if path == "/api/cluster/change-password":
+            return self.do_cluster_change_password(form)
         tok, s = self.session()
         if not s:
             if self.is_ajax():
@@ -938,6 +944,12 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_upgrade_member(s, form)
         if path == "/cluster/open":
             return self.do_cluster_open_member(s, form)
+        if path == "/cluster/deploy":
+            return self.do_cluster_deploy(s, form)
+        if path == "/cluster/sync-password":
+            return self.do_cluster_sync_password(s, form)
+        if path == "/cluster/member-change-password":
+            return self.do_cluster_member_change_password(s, form)
         if path == "/cluster/sync":
             return self.do_cluster_sync(s, form)
         if path == "/cluster/leave":
