@@ -15,11 +15,11 @@ ClashGate is a Mihomo proxy server for beginners. Simplicity matters more than 1
 - **Keep user-facing output and docs minimal.** Do not explain “why”; over-explaining is a mistake.
 - **The installer must set up every dependency up front** (including geo data `geoip.metadb`, `GeoSite.dat`, and `ASN.mmdb`). Users must not hit errors later when they first use a feature.
 - **Updates must fix existing installs automatically.** Do not require a manual step.
-- **Panel skins:** 默认 (default, light), 深色 (dark), 玻璃 (glass, frosted translucent cards, hand-written `src/theme-glass.css`; every rule starts with `html[data-theme="glass"]` and keeps the no-backdrop-filter / reduced-transparency fallbacks) and 圣诞 (christmas), picked in Settings and kept per browser (`theme.js`, `<html data-theme>`). The default stays light; do not make another skin the default. `src/theme-dark.css` is generated: after changing colours in `style.css` or adding an arbitrary colour class (`bg-[#...]`), run `python3 panel/web/dark-theme.py` (a test fails while it is out of date).
+- **Panel skins:** 默认 (default, light), 深色 (dark), 玻璃 (glass, frosted translucent cards, hand-written `src/theme-glass.css`; every rule starts with `html[data-theme="glass"]` and keeps the no-backdrop-filter / reduced-transparency fallbacks) and 圣诞 (christmas, also auto-selected Dec 22–28 when no manual skin is saved; 1.52), picked in Settings and kept per browser (`theme.js`, `<html data-theme>`). The default stays light; do not make another skin the default. `src/theme-dark.css` is generated: after changing colours in `style.css` or adding an arbitrary colour class (`bg-[#...]`), run `python3 panel/web/dark-theme.py` (a test fails while it is out of date).
 - **Content-Security-Policy** (`CSP` in `panel/cg_http.py`): no inline scripts except `_THEME_JS` (allowed by its hash). Put new browser code in the Vite bundle; page data goes into the `cs-boot` JSON block.
 - **Fix rough UI spots directly**; do not ask first. Keep cards and forms symmetric. Accent color is `#1d6fe0`. The brand icon is a cat.
 - **Panel languages:** Chinese / English / Русский / فارسی, default Chinese. Installer and CLI: Chinese / English / Русский (`clashgate lang` or `CLASHGATE_LANG`).
-- **Development language** (dev docs, code comments, commit messages) is English. User-facing content is currently mainly Chinese, with i18n in progress.
+- **Development language** (dev docs, code comments, commit messages) is English. User-facing source strings are Chinese, translated to en/ru/fa with CI parity checks (`check_i18n.py`, `check_shell_i18n.py`).
 - License: MIT.
 
 ---
@@ -31,14 +31,14 @@ The unified install directory is `/etc/clashgate`. The management command is `/u
 ### Install modes
 
 - **No-certificate mode** (`MODE=no-cert`): generates only VLESS Reality nodes and prints a client config after install.
-- **Automatic-certificate mode** (`MODE=auto-cert`): requires a domain; obtains and renews a Let's Encrypt certificate, and provides the HTTPS admin panel and a subscription URL.
+- **Automatic-certificate mode** (`MODE=auto-cert`): obtains and renews a Let's Encrypt certificate for a domain or public IPv4/IPv6 (`--cert-mode ip`, short-lived ~6-day ARI cert), and provides the HTTPS admin panel and a subscription URL.
 - **Manual-certificate mode** (`MODE=auto-cert` and `CERT_MODE=manual`): uses a certificate the user supplies; after validation, the panel and subscription are provided the same way.
 
 Certificate methods (`CERT_MODE`; all can be switched on the panel's 「HTTPS 证书」 (HTTPS certificate) page):
 
 | Value | Name | Notes |
 | --- | --- | --- |
-| `port` | 端口模式 (port mode, default) | Temporarily binds port 80 during issue/renew |
+| `port` | 端口模式 / IP 证书 (port mode, default) | Temporarily binds port 80 during issue/renew; also used for Let's Encrypt IP certificates when `DOMAIN` is a public IP |
 | `dns` | DNS API 模式 (DNS API mode) | Cloudflare API Token; port 80 not required; supports `*.` wildcards |
 | `manual` | 手动证书 (manual certificate) | User places the cert in `/etc/clashgate/certs/`; no issue or renew |
 
@@ -54,7 +54,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | --- | --- |
 | `mihomo.service` | Core. Runs `mihomo -t -d /etc/clashgate -f /etc/clashgate/config.yaml` before start |
 | `clashgate.service` | Admin panel (certificate modes only). `python3 /etc/clashgate/panel/panel.py serve --config /etc/clashgate/panel.json` |
-| `clashgate-cert.service` / `clashgate-cert.timer` | Calls `certctl.sh auto` daily (renew; after failed requests it backs off: 1, 2, then every 3 days; 1.47) |
+| `clashgate-cert.service` / `clashgate-cert.timer` | Calls `certctl.sh auto` every 6 hours (ARI & ~6-day IP certs; domain failures back off `min(n, 3)` days, IP cert failures retry on the 6-hour cadence) |
 
 ### Repository layout (source)
 
@@ -93,7 +93,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | `panel/dist/` | **Committed build output.** After frontend changes, run `cd panel/web && npm ci && npm run build` and commit the `panel/dist` updates (CI checks `git diff --exit-code -- panel/dist`) |
 | `resources/server.yaml.tpl`, `resources/client.yaml.tpl` | Server / client config templates |
 | `resources/routing/` | Default routing groups (节点选择 / node select, 漏网之鱼 / final / unmatched) |
-| `resources/brand/logo.png` | Brand icon |
+| `panel/web/public/assets/` | Bundled static images (`logo.png`, `mihomo.png`, `xray.png`) copied into `panel/dist/assets/` |
 | `tests/` | Tests (see section 7) |
 | `.github/workflows/ci.yml` | Runs `tests/run.sh` on every push and pull request |
 | `handoff/` | This handoff guide. Not in `CS_TREE_PARTS`, so it is not installed onto machines |
@@ -102,7 +102,19 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 
 ### Important runtime paths (all under `/etc/clashgate`)
 
-`config.yaml` (current server config), `custom_config.yaml` (user-supplied full server config), `clashgate.env`, `panel.json`, `certs/fullchain.pem` and `privkey.pem`, `client/`, `nodes.tsv`, various `*.yaml` fragments (controller / listeners / proxies / routing / cluster), `inbounds.json`, `cluster.json`, `routing.json`, `routing/`, and the geo data files.
+`config.yaml` (current server config), `custom_config.yaml` (user-supplied full server config), `clashgate.env`, `panel.json`, `panel_settings.json`, `sessions.json`, `ssh_known_hosts`, `certs/fullchain.pem` and `privkey.pem`, `client/`, `nodes.tsv`, various `*.yaml` fragments (controller / listeners / proxies / routing / cluster), `inbounds.json`, `client_routing.json`, `cluster.json`, `routing.json`, `routing/`, and the geo data files.
+
+### Core mechanisms and common pitfalls
+
+These invariants sit underneath most features; breaking them is where subtle regressions come from:
+
+- **Locking & deadlocks:** `LOCK` (`cg_config.py`) is a **non-reentrant** `threading.Lock` protecting config files. Never hold `LOCK` while doing remote HTTP/SSH I/O, and never call another `LOCK`-acquiring helper (such as `refresh_cluster_fragments()`) from inside a `with LOCK:` block. Long-running cluster jobs serialize on `_CLUSTER_OP_LOCK`, and in-memory `Panel.cfg` / sessions serialize on `_SESSION_LOCK`.
+- **Draft vs. live subscription isolation:** Panel edits write drafts and record a pre-draft snapshot (`cg_pending.py`). Client subscriptions read `live_nodes_and_inbounds()` from that baseline so unapplied nodes or rotated credentials never leak to clients before 「应用配置」.
+- **Atomic writes, rollback & password ordering:** Multi-file changes (backup restore, custom-config apply, cluster config sync) must snapshot all touched paths (including `routing/` files) up front, write via `atomic_write()` (which preserves `mihomo` group ownership), run `validate_config` + `reload_core`, and roll back the entire snapshot on any failure. When overwriting `panel.json` passwords (e.g., cluster config sync), update the password hash and revoke old sessions **only after** config validation and core reload succeed.
+- **Port conflict probing vs. self-occupancy:** Checking `used_ports()` alone misses other processes on the host; always probe with real `socket.bind()` (`port_is_available`) across the protocol's TCP/UDP needs, while avoiding 80/443, `PANEL_PORT`, controller port, and `cluster_reserved_ports()`. During config sync or restore, exempt `(port, proto)` pairs currently held by this panel's own user Mihomo listeners being replaced—otherwise reloading onto the same port falsely reports `EADDRINUSE`.
+- **Cross-host config hygiene (backups & cluster sync):** Never carry a machine's certs, IP/domain, panel port, `node_name`, `cluster.json`, cluster fragments, or imported `cluster_nodes` onto another host. When syncing inbounds across machines, rewrite client `server`/`sni` and listener cert paths to the target host, and sanitize `|Cluster` references in synced/restored routing YAMLs (`_sanitize_routing_yaml_for_target`) so a target never references itself or unknown peers.
+- **Cluster peer lifecycle:** Peer-bound SSO sessions (`cluster_peer`) must invalidate immediately once the peer disappears from `cluster.json`. Imported remote client nodes auto-prune on peer departure or online node deletion, never when a peer is merely offline. Reset status/cluster caches after any restore or config sync.
+- **IPv6, secrets & packaging:** Always bracket IPv6 literals (`[::1]`) in URLs, controller addresses, and `Host` headers. Never pass SSH passwords, panel passwords, or API tokens on command lines (`SSH_ASKPASS` / `0600` temp files), and mask secrets before logging or returning errors. Keep shell scripts, `.tsv` tables, and systemd units LF-only (`.gitattributes`), and keep `type="module"` on the Vite ES entry in `render_spa_html()`.
 
 ---
 
