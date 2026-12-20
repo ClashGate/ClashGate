@@ -8,13 +8,13 @@ import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.j
 export function useCluster(p) {
   const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, refreshServerStateSilent, showToast, state } = p
 
-  // Cluster operations run on the server in the background. Only the first 添加到集群 shows a
-  // blocking overlay with the current step (it waits for both cores); 检查 / 重试 / 移除 / 退出 run
+  // Cluster operations run on the server in the background. Only the first Add to Cluster shows a
+  // blocking overlay with the current step (it waits for both cores); check / retry / remove / leave run
   // quietly: their own button says so (clusterBusy), the rest of the panel stays usable, and the
   // result arrives as a toast.
   const clusterTask = reactive({ show: false, kind: '', stage: '', elapsed: 0, steps: [] })
   const clusterBusy = ref('')
-  // Each run gets a number; a run that was taken over (退出集群 during 检查) stops polling quietly.
+  // Each run gets a number; a run that was taken over (leave cluster during check) stops polling quietly.
   let runSeq = 0
   const PREEMPTABLE = ['cluster-sync']
   const isPreemptable = (key) => PREEMPTABLE.includes(key) || key.startsWith('cl-rt-')
@@ -26,7 +26,7 @@ export function useCluster(p) {
   }
 
   // expectId: the task this page started (null when the start request failed and the id is unknown).
-  // quiet (the automatic 检查 when the cluster page opens): no toasts, the list shows the result.
+  // quiet (the automatic check when the cluster page opens): no toasts, the list shows the result.
   async function pollClusterTask(expectId = null, quiet = false, seq = runSeq) {
     const toast = (msg, ok) => { if (!quiet) showToast(msg, ok) }
     const deadline = Date.now() + 15 * 60 * 1000
@@ -66,7 +66,7 @@ export function useCluster(p) {
   }
 
   async function runClusterTask(url, params, key, kind, { overlay = false, quiet = false, preempt = false } = {}) {
-    // preempt (退出集群): a running 检查 / 重试 gives way; the server stops it at its next step
+    // preempt (leave cluster): a running check / retry gives way; the server stops it at its next step
     const takeOver = preempt && clusterBusy.value && isPreemptable(clusterBusy.value)
     if ((clusterBusy.value && !takeOver) || (overlay && busyKey.value)) {
       if (!quiet) showToast(t('上一个操作还在进行，请稍候'), false)
@@ -203,12 +203,12 @@ export function useCluster(p) {
 
   const listSep = computed(() => ({ zh: '、', fa: '، ' })[lang.value] || ', ')
 
-  // 检查. Also with no members: another panel may have added this one since the page was loaded.
+  // Check. Also with no members: another panel may have added this one since the page was loaded.
   function syncCluster() {
     return runClusterTask('/cluster/sync', {}, 'cluster-sync', 'sync')
   }
 
-  // Opening the cluster page checks once by itself (quietly, the button shows 「检查中…」), at most
+  // Opening the cluster page checks once by itself (quietly, the button shows checking state), at most
   // every 30 minutes (1.45, was 30 s; remembered across reloads) and never while something else runs.
   const AUTO_CHECK_MS = 30 * 60 * 1000
   const AUTO_CHECK_KEY = 'clashgate_cluster_autocheck'
@@ -233,17 +233,17 @@ export function useCluster(p) {
     return runClusterTask('/cluster/sync', {}, 'cluster-sync', 'sync', { quiet: true })
   }
 
-  // 「重试」 on a member that failed (or whose links are incomplete).
+  // Retry on a member that failed (or whose links are incomplete).
   function retryClusterMember(m) {
     return runClusterTask('/cluster/retry', { id: m.id }, `cl-rt-${m.id}`, 'retry')
   }
 
-  // Hide a 等待互联 entry; the next 检查 tries that panel again.
+  // Hide a pending-link entry; the next check tries that panel again.
   function dismissPending(p) {
     return postAction('/cluster/dismiss', { id: p.id }, `cl-dm-${p.id}`)
   }
 
-  // 退出集群 stays clickable during 检查 / 重试 (it takes over); only other operations block it.
+  // Leave cluster stays clickable during check / retry (it takes over); only other operations block it.
   const leaveBlocked = computed(() => !!clusterBusy.value && !isPreemptable(clusterBusy.value))
 
   function leaveCluster() {

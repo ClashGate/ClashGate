@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# clashgate 证书模式：自动申请（acme.sh 端口模式 / DNS API 模式）与手动证书模式
+# ClashGate certificate modes: automatic ACME (port / Cloudflare DNS API) and manual certificates
 
 # ------------------------------------------------------------ cert mode
 preflight_cert() {
@@ -47,7 +47,7 @@ preflight_cert() {
 }
 
 check_dns() {
-  # 开发自签模式、DNS API 模式或手动证书模式无需检查本机 A/AAAA 记录
+  # Internal self-signed, DNS API, and manual modes do not need local A/AAAA pre-checks
   [[ $TLS == internal || ${CERT_MODE:-port} == dns || ${CERT_MODE:-port} == manual ]] && return 0
   if is_ip "$DOMAIN"; then
     local mine=""
@@ -65,12 +65,12 @@ check_dns() {
   fi
   local ips v6 mine6 a bad6=""
   ips=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)
-  # AAAA：Let's Encrypt 优先走 IPv6 验证，AAAA 指向别处（或本机没有该 IPv6）会导致申请失败
+  # AAAA: Let's Encrypt prefers IPv6 validation, so stale AAAA records cause issuance to fail
   v6=$(getent ahostsv6 "$DOMAIN" 2>/dev/null | awk '$1 !~ /^::ffff:/ {print $1}' | sort -u || true)
   mine6=$(ip -6 addr show scope global 2>/dev/null | awk '/inet6/{sub(/\/.*/, "", $2); print $2}' || true)
   for a in $v6; do grep -qxF "$a" <<<"$mine6" || bad6+="$a "; done
   local msg=""
-  if [[ $SERVER_IP == *:* ]]; then   # 纯 IPv6 服务器：Let's Encrypt 通过 AAAA 记录访问本机
+  if [[ $SERVER_IP == *:* ]]; then   # IPv6-only host: Let's Encrypt validates via AAAA record
     if grep -qixF "$SERVER_IP" <<<"$v6"; then
       info "域名解析正常：$DOMAIN -> $SERVER_IP"; return 0
     fi
@@ -129,7 +129,7 @@ check_manual_cert_files() {
   return 0
 }
 
-cert_pair_ok() { # cert_pair_ok <证书> <私钥> <域名>：未过期、包含该域名、与私钥匹配；不通过时把原因打到 stderr
+cert_pair_ok() { # cert_pair_ok <cert> <key> <domain>: check expiry, SAN match, and private key match; print reason to stderr on failure
   local crt=$1 key=$2 dom=${3#\*.} a b
   if ! openssl x509 -noout -checkend 0 -in "$crt" >/dev/null 2>&1; then
     printf '证书无效或已过期：%s\n' "$crt" >&2
@@ -182,7 +182,7 @@ setup_manual_cert() {
   fi
 }
 
-install_acme() { # 证书申请工具 acme.sh（固定版本，装到 /etc/clashgate/acme.sh，不改 root 的 crontab / profile）
+install_acme() { # Install pinned acme.sh into /etc/clashgate/acme.sh without touching root's crontab or profile
   log "安装证书申请工具 acme.sh"
   [[ $TLS == internal ]] && { info "开发模式（自签证书），跳过"; return 0; }
   if [[ -x $ACME_HOME/acme.sh ]] && "$ACME_HOME/acme.sh" --home "$ACME_HOME" --version 2>/dev/null | grep -q "v$ACMESH_VERSION"; then
@@ -218,17 +218,17 @@ cert_is_temp() { openssl x509 -noout -subject -in "$CONF_DIR/certs/fullchain.pem
 
 cert_enddate() { openssl x509 -noout -enddate -in "$CONF_DIR/certs/fullchain.pem" 2>/dev/null | cut -d= -f2; }
 
-cert_issuer() { # 颁发者 CN（如 R11 / E7 / Fake LE Intermediate X1）
+cert_issuer() { # Issuer CN (e.g. R11 / E7 / Fake LE Intermediate X1)
   openssl x509 -noout -issuer -in "$CONF_DIR/certs/fullchain.pem" 2>/dev/null | sed -n 's/.*CN *= *\([^,/]*\).*/\1/p'
 }
 
-cert_days_left() { # 剩余整天数；无证书输出空
+cert_days_left() { # Whole days remaining; empty if no certificate
   local end
   end=$(cert_enddate); [[ -n $end ]] || return 0
   echo $((($(date -d "$end" +%s) - $(date +%s)) / 86400))
 }
 
-cert_last_run() { # 上次自动续期任务的结果（systemd）
+cert_last_run() { # Last automatic renewal result from systemd
   local res ts
   res=$(systemctl show clashgate-cert.service -p Result --value 2>/dev/null || true)
   ts=$(systemctl show clashgate-cert.service -p ExecMainExitTimestamp --value 2>/dev/null || true)

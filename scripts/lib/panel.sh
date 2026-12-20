@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# clashgate 管理面板与订阅链接
+# ClashGate admin panel and subscription URL helpers
 
 panel_host() { printf '%s' "${DOMAIN#\*.}"; }
 
@@ -61,7 +61,7 @@ setup_panel() {
   systemctl restart clashgate
 }
 
-panel_https_ok() { # 本机访问面板 HTTPS（跳过证书校验，只验证 HTTPS 通路）
+panel_https_ok() { # Local loopback HTTPS health probe (skips cert verify; checks TLS listener only)
   local h uh p lo=127.0.0.1
   h=$(panel_host); uh=$(url_host "$h"); p=$(panel_port)
   [[ ${SERVER_IP:-} == *:* || $h == *:* ]] && lo='[::1]'
@@ -76,7 +76,7 @@ sub_url() { printf '%s/sub/%s/mihomo.yaml' "$(panel_url)" "$SUB_TOKEN"; }
 
 write_panel_cfg() { # PANEL_HASH + SUB_TOKEN -> panel.json (0600, root only)
   local p; p=$(panel_port)
-  # 面板自己做 HTTPS（与 Mihomo 共用 /etc/clashgate/certs 证书），直接监听 0.0.0.0:$PANEL_PORT，不需要反代和 443
+  # The panel serves HTTPS directly (sharing /etc/clashgate/certs with Mihomo) on 0.0.0.0:$PANEL_PORT; no reverse proxy.
   jq -n --arg h "$PANEL_HASH" --arg t "$SUB_TOKEN" --argjson p "$p" \
     --arg c "$CONF_DIR/certs/fullchain.pem" --arg k "$CONF_DIR/certs/privkey.pem" \
     '{username:"admin", password_hash:$h, listen:"0.0.0.0", port:$p, tls_cert:$c, tls_key:$k, sub_token:$t}' > "$PANEL_CFG.new"

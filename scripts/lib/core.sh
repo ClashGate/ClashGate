@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# clashgate Mihomo 相关：依赖、内核、Reality 节点、服务端/客户端配置、systemd
+# ClashGate Mihomo setup: dependencies, core binary, Reality nodes, server/client configs, systemd
 
 install_deps() {
   log "安装依赖"
@@ -14,7 +14,7 @@ install_deps() {
   if [[ $MODE == auto-cert ]]; then
     command -v python3 >/dev/null || missing+=(python3)
     if [[ ${CERT_MODE:-port} != manual ]]; then
-      command -v socat >/dev/null || missing+=(socat)     # acme.sh standalone 模式需要
+      command -v socat >/dev/null || missing+=(socat)     # required by acme.sh standalone mode
       if ! command -v getent >/dev/null; then
         [[ $PKG_MGR == apt ]] && missing+=(libc-bin) || missing+=(glibc-common)
       fi
@@ -174,7 +174,7 @@ update_core() {
 IPV4_RE='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
 IPV6_RE='^[0-9A-Fa-f:]*:[0-9A-Fa-f:]+$'
 
-detect_ip() { # 优先公网 IPv4；没有 IPv4 出口（纯 IPv6 服务器）时用公网 IPv6
+detect_ip() { # Prefer public IPv4; fall back to public IPv6 on IPv6-only servers
   [[ -n "$SERVER_IP" ]] && return
   local u ip
   for u in https://api.ipify.org https://ifconfig.me https://ipv4.icanhazip.com; do
@@ -242,8 +242,8 @@ gen_nodes() {
   mv -f "$STATE.new" "$STATE"
 }
 
-# GEOIP / GEOSITE / IP-ASN 规则用到的地理数据，用 Mihomo 默认查找的文件名放在内核目录（-d）。
-# 安装和更新时用系统 curl 下好，mihomo -t 校验和运行都不再自己下载（它的内置 DNS 在校验时可能解析失败）。
+# Pre-download geo data files for GEOIP / GEOSITE / IP-ASN rules into the core directory (-d)
+# during install and update so `mihomo -t` and startup never need to fetch them at runtime.
 GEO_FILES=("geoip.metadb country.mmdb" "GeoSite.dat geosite.dat" "ASN.mmdb GeoLite2-ASN.mmdb")
 GEO_BASES=(https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest)
 GEO_FAILED=""
@@ -276,7 +276,7 @@ validate_conf() {
   fi
   local d f
   d=$(mktemp -d)
-  mkdir -p "$d/ui"   # 避免 mihomo -t 校验时临时下载 external-ui
+  mkdir -p "$d/ui"   # prevent `mihomo -t` from downloading external-ui during validation
   [[ -d $CONF_DIR/certs ]] && ln -s "$CONF_DIR/certs" "$d/certs"
   [[ -d $CONF_DIR/ruleset ]] && ln -s "$CONF_DIR/ruleset" "$d/ruleset"
   [[ -d $CONF_DIR/routing ]] && ln -s "$CONF_DIR/routing" "$d/routing"
@@ -403,7 +403,7 @@ assemble_config() {
     v6 == 1 && /^dns:$/ {
       print "dns:"
       print "  enable: true"
-      print "  # 纯 IPv6 服务器：用本机系统 DNS 并解析 AAAA（服务商提供 DNS64 时也能访问只有 IPv4 的网站）"
+      print "  # IPv6-only server: use the system DNS resolver with AAAA (works with provider DNS64/NAT64 for IPv4-only targets)"
       print "  ipv6: true"
       print "  enhanced-mode: redir-host"
       print "  respect-rules: false"
@@ -540,7 +540,7 @@ render_client() {
   chmod 600 "$CLIENT_DIR/proxies.yaml"
 }
 
-open_firewall() { # 本机启用了 ufw 或 firewalld 时自动放行所需端口（云服务商安全组仍需自行放行）
+open_firewall() { # Open required ports via ufw or firewalld when enabled (cloud security groups still need manual rules)
   local p ports=()
   if [[ $MODE == auto-cert ]]; then
     [[ ${CERT_MODE:-port} == port ]] && ports+=(80/tcp)
@@ -551,7 +551,7 @@ open_firewall() { # 本机启用了 ufw 或 firewalld 时自动放行所需端�
   if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
     local st; st=$(LC_ALL=C ufw status 2>/dev/null || true)
     for p in "${ports[@]}"; do
-      grep -qE "^${p}[[:space:]]+ALLOW" <<<"$st" && continue   # 用户自己早已放行的规则
+      grep -qE "^${p}[[:space:]]+ALLOW" <<<"$st" && continue   # already allowed by user
       ufw allow "$p" >/dev/null 2>&1 || true
     done
     info "检测到 ufw 已启用，已放行：${ports[*]}"

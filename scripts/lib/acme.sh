@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# acme.sh 安装（固定版本，装到 --home，不改 root 的 crontab / profile）。
-# 由 lib/cert.sh（安装时）和 certctl.sh（手动证书切到自动证书时补装）共用。
-#   acme_fetch_install <home> <version> [email]   成功返回 0，失败返回 1（不打印、不退出）
+# Install pinned acme.sh into --home without touching root's crontab or shell profile.
+# Shared by lib/cert.sh (during install) and certctl.sh (when switching from manual to auto certs).
+#   acme_fetch_install <home> <version> [email]   returns 0 on success, 1 on failure (silent, no exit)
 acme_fetch_install() {
   local home=$1 ver=$2 email=${3:-} tmp opts=()
   tmp=$(mktemp -d)

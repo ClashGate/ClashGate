@@ -433,7 +433,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "readable_config": "" if is_pending else "\n".join(dump_yaml_map(proxy, indent=2, first_dash=True)),
             })
 
-        # Nodes deleted in the draft are still served until 「应用配置」: keep them in the list, marked.
+        # Nodes deleted in the draft are still served until Apply Config: keep them in the list, marked.
         inbound_items += self._pending_delete_items(listening, pending_items, nodes, inbs)
 
         cluster_client_nodes = load_client_routing().get("cluster_nodes") or []
@@ -552,7 +552,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "mihomo_version": mver,
                 "inbound_total": len(ports),
                 "inbound_listening": n_listen,
-                # Nodes the core is serving now (drafts not applied yet are left out), for 「节点 x/y 在线」.
+                # Nodes the core is serving now (drafts not applied yet are left out), for the live online count.
                 **self._live_node_counts(listening),
                 "uptime_s": st.get("uptime"),
                 "outbound_nodes_count": len(srv_proxies),
@@ -587,7 +587,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
 
     @staticmethod
     def _pending_delete_items(listening: set, pending_items: list, nodes: list, inbs: list) -> list:
-        """Live nodes the draft deletes: shown greyed (「待删除」) with no actions until the config is applied."""
+        """Live nodes the draft deletes: shown greyed (pending delete) with no actions until the config is applied."""
         deleted = {it.get("name") for it in pending_items if it.get("op") == "delete" and it.get("name")}
         if not deleted:
             return []

@@ -124,7 +124,7 @@ onMounted(() => {
 
 <template>
   <div id="nodes-panel" class="space-y-4">
-    <!-- 入站节点 -->
+    <!-- Inbound nodes -->
     <section class="cg-nodes-list cg-surface rounded-2xl p-5 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div class="flex items-center gap-2.5 flex-wrap min-w-0">
@@ -229,7 +229,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 集群成员节点 -->
+    <!-- Cluster member nodes -->
     <section
       v-if="clusterMemberCount > 0 || (state.cluster_client_nodes && state.cluster_client_nodes.length > 0)"
       id="cluster-nodes-section"
@@ -413,7 +413,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- 添加节点弹框 -->
+    <!-- Add node modal -->
     <Teleport to="body">
       <Transition name="cg-modal">
         <div

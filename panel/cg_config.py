@@ -77,7 +77,7 @@ def check_reality_dest(host: str, timeout: float = 6.0):
                 pass
     except (OSError, ssl.SSLError, ValueError) as e:
         reason = str(getattr(e, "reason", None) or e or type(e).__name__)
-        # args[1]: the raw reason, shown folded under 「详情」.
+        # args[1]: the raw reason, shown folded under "Details".
         raise ValueError(f"无法从服务器用 TLS 1.3 连接 {host}:443，请换一个网站，或留空从内置域名池随机抽取", reason) from None
 
 
@@ -641,7 +641,7 @@ def render_controller_fragment(env: dict) -> str:
 DNS_IPV6_ONLY = (
     "dns:\n"
     "  enable: true\n"
-    "  # 纯 IPv6 服务器：用本机系统 DNS 并解析 AAAA（服务商提供 DNS64 时也能访问只有 IPv4 的网站）\n"
+    "  # IPv6-only server: use the system DNS resolver with AAAA (works with provider DNS64/NAT64 for IPv4-only targets)\n"
     "  ipv6: true\n"
     "  enhanced-mode: redir-host\n"
     "  respect-rules: false\n"
@@ -881,7 +881,7 @@ def forget_session(tok: str):
         _save_sessions_file(Panel.sessions)
 
 
-# ---------------------------------------------------------------- local node name (本机名称)
+# ---------------------------------------------------------------- local node name
 # Other panels in a cluster use this as the Mihomo proxy name of the link to this server. Any visible
 # character is allowed: proxies are always written as JSON flow mappings (quoted, escaped), and cluster
 # outbounds are never referenced from rule strings. Only invisible/unsafe characters are refused.
@@ -895,7 +895,7 @@ RESERVED_PROXY_NAMES = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE",
 
 
 def validate_node_name(raw, max_len: int = NODE_NAME_MAX) -> str:
-    """Return the cleaned 本机名称 or raise ValueError with a beginner-readable reason."""
+    """Return the cleaned local node name or raise ValueError with a beginner-readable reason."""
     name = str(raw or "").strip()
     if not name:
         raise ValueError("本机名称不能为空")
@@ -914,7 +914,7 @@ def validate_peer_name(raw) -> str:
 
 
 def default_node_name() -> str:
-    """Suggested 本机名称 until the user sets one: the short host name, else ClashGate."""
+    """Suggested local node name until the user sets one: the short host name, else ClashGate."""
     try:
         host = socket.gethostname().split(".")[0]
     except OSError:
@@ -987,7 +987,7 @@ def save_panel_settings(updates: dict):
 
 
 def cert_failure_message(out: str, mode: str, domain: str = "") -> str:
-    """One plain sentence for a failed certificate (re)issue; the raw certctl output goes to 「详情」."""
+    """One plain sentence for a failed certificate (re)issue; the raw certctl output goes to "Details"."""
     from cg_cert import is_ip_addr
     text = out or ""
     low = text.lower()
@@ -1018,7 +1018,7 @@ def cert_failure_message(out: str, mode: str, domain: str = "") -> str:
 
 
 def cert_failure_reason(out: str, mode: str, domain: str = "") -> str:
-    """cert_failure_message without its 「重新生成证书失败：」 lead: the reason alone (1.47)."""
+    """cert_failure_message without its failure prefix: the reason alone (1.47)."""
     return cert_failure_message(out, mode, domain).split("：", 1)[1]
 
 
@@ -1074,12 +1074,12 @@ def cf_token_check(token: str, domain: str, timeout: float = 15.0) -> str:
 
 
 def raw_detail(out: str, limit: int = 1200) -> str:
-    """Raw command output for the collapsed 「详情」 block: ANSI codes stripped, tail kept."""
+    """Raw command output for the collapsed "Details" block: ANSI codes stripped, tail kept."""
     text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out or "").strip()
     return text[-limit:]
 
 
-# Plain one-sentence reasons for common raw errors (the raw text is shown under 「详情」).
+# Plain one-sentence reasons for common raw errors (the raw text is shown under "Details").
 FRIENDLY_REASONS = (
     (re.compile(r"timed out|timeout|time-out", re.I),
      "连接超时：对方没有及时响应。请检查地址、端口和云防火墙后再试。"),
@@ -1132,7 +1132,7 @@ def friendly_error(msg: str):
         m = rx.search(text)
         if not m:
             continue
-        # Keep a plain Chinese lead-in ("对方面板无法通过 … 连回发起方：") and replace only the raw tail.
+        # Keep a plain source-language lead-in prefix and replace only the raw error tail.
         head = text[:m.start()]
         cut = max(head.rfind("："), head.rfind("（"))
         lead = head[:cut] if cut >= 0 else ""
@@ -1256,7 +1256,7 @@ def reformat_flow_entries() -> bool:
     """1.41: before, panel inbounds and cluster entries were written as one JSON object per line. On
     the first start after the update, rewrite listeners.extra.yaml and the live config.yaml as
     multi-line YAML. Only the format changes (both are parsed and compared, and the new config must
-    pass `mihomo -t`), so the core is not reloaded. Skipped with unapplied drafts (the next 应用配置
+    pass `mihomo -t`), so the core is not reloaded. Skipped with unapplied drafts (the next Apply Config
     writes the new format) and in custom mode (the user's own file). True when config.yaml changed."""
     with LOCK:
         try:
@@ -1758,14 +1758,14 @@ def _saved_default_state():
 
 
 def disable_custom_config() -> str:
-    """Leave custom mode (Settings, 自定义服务端 off). 1.47: the two modes are separate. The custom config is
+    """Leave custom mode (Settings -> Custom server off). 1.47: the two modes are separate. The custom config is
     kept as CUSTOM_SAVED (offered again when custom server is turned on); the default mode comes back as it
     was before custom mode (nodes, inbounds, outbounds, providers, controller port / secret, kept aside by
     apply_custom_config; routing is default-mode only). Nothing made in custom mode is carried over.
       "restored" - the default mode as it was;
       "reset"    - no saved default state, or it does not pass `mihomo -t` any more (e.g. after a core
                    update): one new default VlessReality node, no outbounds, routing kept;
-      "reset-all"- that fails too: 恢复默认服务端模板 (reset_to_template_config, routing reset as well).
+      "reset-all"- that fails too: restore default server template (reset_to_template_config, routing reset as well).
     Returns which one was used, or "" when custom mode was not in use. Any other failure rolls back."""
     if not is_custom_config_mode():
         return ""
@@ -1848,7 +1848,7 @@ def reset_to_template_config():
             env = read_env()
         default_node = new_default_reality_node(env)
         if os.path.exists(CUSTOM_CONF):
-            # 1.41: keep the user's file like 关闭自定义服务端 does; turning custom mode on again offers it
+            # 1.41: keep the user's file like disabling custom server does; turning custom mode on again offers it
             # (1.49: without the cluster entries, see disable_custom_config)
             atomic_write(CUSTOM_SAVED, strip_cluster_entries(backup[CUSTOM_CONF]), 0o640)
             os.remove(CUSTOM_CONF)
@@ -2255,7 +2255,7 @@ def mihomo_status() -> dict:
         active = "unknown"
     _, show = run([SYSTEMCTL, "show", "mihomo", "-p", "ActiveEnterTimestamp,ActiveEnterTimestampMonotonic,MainPID,NRestarts"])
     props = dict(l.split("=", 1) for l in show.splitlines() if "=" in l)
-    uptime = None   # seconds since the core (re)started, for 「已运行」 on the home page
+    uptime = None   # seconds since the core (re)started, for the uptime metric on the home page
     mono = (props.get("ActiveEnterTimestampMonotonic") or "").strip()
     if active == "active" and mono.isdigit() and int(mono) > 0:
         try:

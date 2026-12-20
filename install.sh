@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# ClashGate 一键安装入口
+# ClashGate one-click installer entry point
 #
 #   curl -fsSL https://raw.githubusercontent.com/ClashGate/ClashGate/main/install.sh | bash
 #
-# 通过 curl|bash 运行时只有本文件：先从公开仓库下载完整文件（直连 GitHub，不使用任何代理），
-# 再交给 scripts/cmd/clashgate.sh 执行安装（按提示选择模式、填写域名）。
+# When executed via curl|bash, only this file is present: download the full archive directly from
+# GitHub (without any proxy), then hand off to scripts/cmd/clashgate.sh for interactive setup.
 set -Eeuo pipefail
 
 REPO_OWNER=${REPO_OWNER:-ClashGate}
@@ -14,8 +14,8 @@ REPO_TARBALL=${REPO_TARBALL:-https://github.com/$REPO_SLUG/archive/refs/heads/${
 _src=${BASH_SOURCE[0]:-}
 if [[ -n $_src && -f $_src ]]; then HERE="$(cd "$(dirname "$_src")" && pwd)"; else HERE=""; fi
 
-# 语言 / Language / Язык：CLASHGATE_LANG=zh|en|ru 直接指定（跳过选择）；否则交互终端里先选择，
-# 默认值取已保存的语言或 LANG/LC_ALL（en* -> English，ru* -> Русский，其余中文）。选择会保存，之后的 clashgate 命令沿用。
+# Language selection: set CLASHGATE_LANG=zh|en|ru to skip the prompt; otherwise prompt on an
+# interactive TTY (defaulting to saved language or LANG/LC_ALL). Choice is persisted for CLI reuse.
 _norm() { case ${1:-} in en|EN|en_*|en-*) echo en ;; ru|RU|ru_*|ru-*) echo ru ;; zh|ZH|zh_*|zh-*) echo zh ;; esac; }
 _lang=$(_norm "${CLASHGATE_LANG:-}")
 if [[ -z $_lang ]]; then

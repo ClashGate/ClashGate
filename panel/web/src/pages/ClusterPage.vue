@@ -27,7 +27,7 @@ const {
   retryClusterMember,
 } = usePanel()
 
-// 1.56: like the inbound list, the header counts the members (正常 / 异常, 等待互联 when there are
+// 1.56: like the inbound list, the header counts the members (healthy / problem, pending when there are
 // some) and only a member with a problem has a tag in its row.
 const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)
 const memberCounts = computed(() => {

@@ -82,7 +82,7 @@ export function useInbounds(p) {
     { value: 'socks', label: 'SOCKS5', defaultName: 'SOCKS5', desc: '通用 SOCKS5 代理，支持 UDP' },
   ]
 
-  // A select shows blank until its model matches an option: start every select on its '' (默认) option.
+  // A select shows blank until its model matches an option: start every select on its '' (default) option.
   // '' is never sent (see submitAddInbound), so the server still applies its default.
   function advDefaults(kind) {
     return Object.fromEntries((ADV_FIELDS[kind] || []).filter((f) => f.options).map((f) => [f.key, '']))

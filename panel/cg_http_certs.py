@@ -132,7 +132,7 @@ class CertRoutesMixin:
     def do_cert_token(self, s, form):
         """1.47: replace the Cloudflare API Token of DNS mode without asking Let's Encrypt for a new
         certificate. The token is checked against Cloudflare first (it must see the domain's zone);
-        the next renewal, or 「立即申请 / 续期」, uses it."""
+        the next renewal, or manual issue/renew, uses it."""
         tok = (form.get("cf_token") or "").strip()
         if not tok:
             return self.respond_mutation(s, "请输入 Cloudflare API Token", False)

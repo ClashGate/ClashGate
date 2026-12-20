@@ -458,7 +458,7 @@ export function usePanel() {
     langOpen.value = false
   }
 
-  // detail: raw program output for a failed action, shown folded under 「详情」. A toast with details
+  // detail: raw program output for a failed action, shown folded under "Details". A toast with details
   // stays longer, and stays open while the user reads them.
   function showToast(msg, ok = true, detail = '') {
     if (!msg) return
@@ -564,7 +564,7 @@ export function usePanel() {
     return t('已运行 {m} 分钟', { m: Math.max(1, m) })
   })
 
-  // Nodes the core serves now (same count as 「节点 x/y 在线」 on the status rail).
+  // Nodes the core serves now (same count as the live nodes online badge on the status rail).
   const liveNodeCount = computed(() => {
     const total = state.status && state.status.live_total
     if (total !== undefined && total !== null) return Number(total)
@@ -755,7 +755,7 @@ export function usePanel() {
     }
   }
 
-  // 「应用配置」 with nothing pending still rebuilds the config and reloads the core: ask first.
+  // Apply Config with nothing pending still rebuilds the config and reloads the core: ask first.
   function guardBusy() {
     if (!busyKey.value) return false
     showToast(t('上一个操作还在进行，请稍候'), false)
@@ -929,7 +929,7 @@ export function usePanel() {
   const routing = useRouting(shared)
   const cluster = useCluster(shared)
   const { autoCheckCluster, resumeClusterTaskIfRunning } = cluster
-  // 1.43: opening the cluster page runs 检查 once (quietly): another panel may have added this one
+  // 1.43: opening the cluster page runs a check once (quietly): another panel may have added this one
   watch(activeTab, (tab) => { if (tab === 'cluster' && pageMode.value === 'dashboard') autoCheckCluster() })
   const converter = useConverter(shared)
   const customConfig = useCustomConfig(shared)

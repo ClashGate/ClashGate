@@ -35,7 +35,7 @@ const {
 
 <template>
 <div id="certs-panel" class="space-y-6">
-          <!-- 证书概览与状态 -->
+          <!-- Certificate overview and status -->
           <section id="cert-status-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-center gap-2.5 flex-wrap">
@@ -88,7 +88,7 @@ const {
               </button>
             </div>
 
-            <!-- 无证书空态说明 -->
+            <!-- Missing certificate empty state -->
             <div
               v-if="state.mode === 'no-cert' || !state.certs_present"
               id="cert-empty-notice"
@@ -97,7 +97,7 @@ const {
               {{ t('当前未配置证书。可在下方选择 Cloudflare DNS、端口模式或手动证书。') }}
             </div>
 
-            <!-- 手动证书提示 -->
+            <!-- Manual certificate hint -->
             <div
               v-else-if="certModeValue === 'manual'"
               id="cert-manual-notice"
@@ -119,7 +119,7 @@ const {
               <div class="mt-0.5">{{ state.cert_failure.reason }}</div>
             </div>
 
-            <!-- 证书信息字段网格 -->
+            <!-- Certificate details field grid -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
               <div class="rounded-xl bg-[#f7f9fc] border border-slate-200/80 p-3.5">
                 <div class="text-xs font-medium text-slate-500">{{ certIsIp ? t('IP 地址') : t('域名') }}</div>
@@ -174,9 +174,9 @@ const {
             </div>
           </section>
 
-          <!-- 切换证书模式 & 右侧说明（Cloudflare API Token / 手动证书放置方法） -->
+          <!-- Switch certificate mode & right-side guide (Cloudflare API Token / manual certificate placement) -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Left: 切换 Cloudflare DNS 模式表单 -->
+            <!-- Left: Certificate mode switch form -->
             <section id="cert-dns-form-card" class="lg:col-span-6 cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
               <div>
                 <div class="flex items-center gap-2.5">
@@ -270,7 +270,7 @@ const {
               </form>
             </section>
 
-            <!-- Right: 手动证书放置说明卡（选择手动证书时显示） -->
+            <!-- Right: Manual certificate placement guide (shown when manual mode is selected) -->
             <section
               v-if="certModeForm.mode === 'manual'"
               id="cert-manual-guide-card"
@@ -286,7 +286,7 @@ const {
               </ol>
             </section>
 
-            <!-- Right: 端口模式要求（选择端口模式时显示） -->
+            <!-- Right: Port mode requirements (shown when port mode is selected) -->
             <section
               v-else-if="certModeForm.mode === 'port'"
               id="cert-port-guide-card"
@@ -307,7 +307,7 @@ const {
               </ol>
             </section>
 
-            <!-- Right: 如何获取 Cloudflare API Token 说明卡 -->
+            <!-- Right: How to create a Cloudflare API Token guide -->
             <section
               v-else
               id="cf-token-guide-card"
@@ -338,7 +338,7 @@ const {
             </section>
           </div>
 
-          <!-- IP 证书模式下引导切换到域名证书 -->
+          <!-- Guide to switch from IP certificate to domain certificate -->
           <section v-if="certIsIp" id="cert-switch-domain-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
             <div>
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换到域名证书') }}</h2>

@@ -6,7 +6,7 @@
 Starts panels A, B, C and D on 127.0.0.x over HTTPS (certificates from a throw-away CA that only
 these processes trust), each with its own real Mihomo core driven by a fake systemctl, and drives
 them through their own HTTP APIs: A adds B (two-way link), C adds A (C is linked with A and B
-automatically: full mesh), D joins while C is offline and completes the mesh with 检查 later.
+automatically: full mesh), D joins while C is offline and completes the mesh with sync later.
 Traffic is sent through every cluster outbound in both directions with an extra client core.
 Also covers the error paths (wrong password, old panel, bad certificate, unreachable, address that
 does not lead back, duplicate, name clash, custom-server lock), draft isolation, renames, removing a
@@ -314,7 +314,7 @@ def wait_for(fn, secs=8.0):
 
 
 def manual_cert_e2e(pki, panel_dir):
-    """1.20: the HTTPS 证书 page switches a running panel to a manual certificate (test CA only)."""
+    """1.20: the HTTPS Certs page switches a running panel to a manual certificate (test CA only)."""
     print("[manual certificate switch]")
     HOSTS["M"], PORTS["M"], PW["M"] = "127.0.0.8", 28408, "pw-M-" + os.urandom(6).hex()
     dom = "m.cg-e2e.test"

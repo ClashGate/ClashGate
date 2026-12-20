@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate src/theme-dark.css: the 「深色」 (dark) panel skin, active on <html data-theme="dark">
-(Settings > 皮肤; the default skin stays light).
+"""Generate src/theme-dark.css: the dark panel skin, active on <html data-theme="dark">
+(Settings > Theme; the default skin stays light).
 
 Every colour in src/style.css and every Tailwind colour the templates use is mapped with one rule
 (OKLCH lightness inverted, accents kept), so the dark look follows the light one without a second

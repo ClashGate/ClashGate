@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# clashgate 管理命令（安装后链接为 /usr/local/bin/clashgate）
-# 不带参数：已安装 -> 管理菜单（中文/English）；未安装 -> 安装。clashgate help 查看全部子命令。
+# clashgate management CLI (symlinked to /usr/local/bin/clashgate after installation)
+# No argument: installed -> interactive menu (zh/en/ru); not installed -> install. Run `clashgate help` for all subcommands.
 set -Eeuo pipefail
 
 ORIG_ARGS=("$@")
@@ -139,7 +139,7 @@ interactive_setup() {
     done
   fi
   if ((USE_IP_CERT)) && [[ $CERT_MODE == port ]]; then
-    : # 公网 IP 将在 detect_ip 后自动填入 DOMAIN
+    : # Public IP will be filled into DOMAIN automatically after detect_ip
   elif [[ $CERT_MODE == manual ]]; then
     while :; do
       [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
@@ -171,12 +171,12 @@ interactive_setup() {
       DOMAIN=$(ask '请输入域名（需已将 A 记录解析到本机）：' '')
     done
   fi
-  ((menu)) || return 0   # 开发用隐藏参数 -d 启动时不再追问
+  ((menu)) || return 0   # Skip further prompts when invoked with hidden dev flag -d
   [[ -n $PANEL_PORT ]] || PANEL_PORT=$(rand_port)
   [[ -n $CONTROLLER_PORT ]] || CONTROLLER_PORT=$(rand_port)
   printf '已分配管理面板随机空闲高端口：%s\n' "$PANEL_PORT"
   printf '已分配 Zashboard 控制接口随机空闲高端口：%s\n' "$CONTROLLER_PORT"
-  # 证书通知邮箱默认直接跳过，不再询问
+  # Skip certificate notification email prompt by default
   return 0
 }
 
@@ -244,13 +244,13 @@ print_summary() {
 
 # ------------------------------------------------------------ actions
 do_install() {
-  # 安装语言：交互终端且没有 CLASHGATE_LANG / 已保存的语言时先选择（install.sh 已选过则跳过），选完用新语言重新运行
+  # Installer language: on an interactive TTY with no CLASHGATE_LANG / saved language (skipped if install.sh already picked one), prompt and re-exec in the chosen language
   if [[ -z ${CLASHGATE_LANG:-} && -z ${CS_LANG_PICKED:-} && -z ${CS_LANG_SAVED:-} ]] && has_tty; then
     CLASHGATE_LANG=$(pick_lang "$CS_LANG") CS_LANG_PICKED=1 exec bash "$CS_HOME/scripts/cmd/clashgate.sh" "${ORIG_ARGS[@]}"
   fi
-  CS_LANG_SAVED=$CS_LANG   # 安装时使用的语言就是之后命令行（及面板默认）的语言
+  CS_LANG_SAVED=$CS_LANG   # Persist the installer language as the default CLI (and panel) language
   check_os
-  if [[ $CS_HOME -ef $LIB_DIR ]]; then # 从已安装副本运行（clashgate install）：先复制出来，避免重装时删掉自己
+  if [[ $CS_HOME -ef $LIB_DIR ]]; then # Running from the installed copy (`clashgate install`): stage into /tmp first so reinstall doesn't delete itself
     local tmp
     tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
     for d in "${CS_TREE_PARTS[@]}"; do cp -r "$LIB_DIR/$d" "$tmp/"; done
@@ -269,7 +269,7 @@ do_install() {
     DOMAIN_SET=1
   fi
   [[ $MODE == auto-cert ]] && preflight_cert
-  if [[ $MODE == auto-cert ]]; then check_dns; fi   # 尽早检查：解析不对时在装任何东西前停止（1.48）
+  if [[ $MODE == auto-cert ]]; then check_dns; fi   # Check early: abort before installing anything if DNS does not resolve here (1.48)
   [[ $MODE == auto-cert && -z $MIHOMO_SECRET ]] && MIHOMO_SECRET=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 20)
   save_env
   install_core; ensure_user; log "安装 ClashGate 文件"; install_files
@@ -293,7 +293,7 @@ do_install() {
   print_summary
 }
 
-# clashgate update：同时更新 Mihomo 内核与 clashgate 自身（脚本、面板、模板、unit）；面板的「升级」与自动更新也调用它
+# clashgate update: updates both Mihomo core and ClashGate itself (scripts, panel, templates, units); also called by panel upgrades and auto-update
 do_update() {
   require_installed; load_env
   if command -v flock >/dev/null 2>&1 && [[ -d /run ]]; then
@@ -327,7 +327,7 @@ do_update() {
 }
 
 # Unapplied panel drafts: the fragments on disk already hold them, and only the panel's
-# 「应用配置」 may make them live (it also clears the pending list and syncs the subscription).
+# Apply Config may make them live (it also clears the pending list and syncs the subscription).
 has_panel_drafts() {
   [[ -s $CS_ROOT/pending_reload.json ]] || return 1
   python3 - "$CS_ROOT/pending_reload.json" <<'PY' 2>/dev/null
@@ -342,7 +342,7 @@ update_self() {
   local tmp
   tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
   fetch_repo "$tmp"
-  CS_HOME=$tmp install_files   # 替换 /etc/clashgate 下的代码子目录；保留配置与证书
+  CS_HOME=$tmp install_files   # Replace code subdirectories under /etc/clashgate while keeping configs and certificates
   CS_FILES_UPDATED=1
   chmod 1775 "$CONF_DIR" 2>/dev/null || true   # sticky: mihomo may not replace root-owned files
   rm -rf "$tmp"
@@ -369,11 +369,11 @@ update_self() {
   systemctl daemon-reload
   if [[ $MODE == auto-cert && ${CERT_MODE:-port} != manual ]]; then
     systemctl enable clashgate-cert.timer >/dev/null 2>&1 || true
-    systemctl restart clashgate-cert.timer || true   # 让新的触发规则立即生效
+    systemctl restart clashgate-cert.timer || true   # Apply updated timer schedule immediately
   fi
-  # 用新模板重新组装配置；校验失败则回滚
+  # Reassemble config using the new template; roll back if validation fails.
   # With unapplied panel drafts keep the live config.yaml and client files as they are:
-  # the next 「应用配置」 assembles them with the new template.
+  # the next Apply Config assembles them with the new template.
   render_controller
   save_env
   if ! has_panel_drafts; then
@@ -479,7 +479,7 @@ do_sub() {
   printf 'mihomo 订阅链接（链接即凭证，请勿外泄）：\n  %s\n' "$(sub_url)"
 }
 
-# A link change still waiting for the panel's 「应用配置」 would later replace the link set here.
+# A link change still waiting for the panel's Apply Config would later replace the link set here.
 drop_panel_sub_draft() {
   [[ -s $CS_ROOT/pending_reload.json ]] || return 0
   python3 - "$CS_ROOT/pending_reload.json" "$CS_ROOT/pending_baseline.json" <<'PY' 2>/dev/null || true
@@ -524,13 +524,14 @@ do_reset_password() {
   printf '管理面板：%s\n用户名：admin\n新密码：%s\n' "$(panel_url)" "$PANEL_PASS"
 }
 
-# clashgate cert [域名]：换一个域名并重新申请证书。新证书就绪之前什么都不改；之后像重装一样
-# 退出集群、删除全部入站节点并生成新的默认 VLESS Reality 节点，订阅 token 与 Zashboard API 密钥一并更换。
-# 面板密码、面板端口、服务端出站与分流保持不变。
+# clashgate cert [domain]: switch to another domain/IP and issue a new certificate. Nothing changes until the new
+# certificate is ready; afterwards, like a reinstall, it leaves any cluster, removes all inbound nodes, generates a
+# fresh default VLESS Reality node, and rotates both the subscription token and Zashboard API secret.
+# Panel password, panel port, server outbounds, and server routing are preserved.
 CERT_BAK=""
 CERT_FILES=()
 
-cert_backup() { # 改动前的文件、证书与 acme.sh 记录（申请新证书时 certctl 会删掉旧域名的记录）
+cert_backup() { # Snapshot files, certificates, and acme.sh state before changes (certctl removes old domain records on reissue)
   # Subcommands run with errexit off (`do_x || exit`), so every step checks its own result.
   local f
   CERT_BAK=$(mktemp -d /tmp/clashgate-cert.XXXXXX) || return 1
@@ -555,7 +556,7 @@ cert_restore() {
   return 0
 }
 
-cert_domain_ok() { # 新域名或 IP 格式（端口模式不支持通配符；DNS 模式不支持 IP）
+cert_domain_ok() { # Validate new domain or IP (port mode disallows wildcards; DNS mode disallows IPs)
   if [[ ${CERT_MODE:-port} == dns ]]; then
     if is_ip "$1"; then
       printf 'IP 证书不支持「DNS API 模式」，请改用「IP 证书模式」或「手动证书模式」\n'
@@ -578,7 +579,7 @@ cert_domain_ok() { # 新域名或 IP 格式（端口模式不支持通配符；D
   return 1
 }
 
-cert_pick_mode() { # 证书方式：回车沿用当前方式
+cert_pick_mode() { # Certificate mode prompt: pressing Enter keeps the current mode
   local c def
   case ${CERT_MODE:-port} in
     dns) def=2 ;;
@@ -616,7 +617,7 @@ cert_ask_domain() {
   NEW_DOMAIN=$d
 }
 
-cert_ask_token() { # DNS API 模式：有已保存的 Token 时回车沿用
+cert_ask_token() { # DNS API mode: pressing Enter keeps the saved token if present
   local tok
   while :; do
     if [[ -n ${CF_TOKEN:-} ]]; then
@@ -631,7 +632,7 @@ cert_ask_token() { # DNS API 模式：有已保存的 Token 时回车沿用
   done
 }
 
-cert_wait_manual() { # 手动证书：等用户把新证书放进 certs.new/ 并校验通过
+cert_wait_manual() { # Manual cert: wait until the user places valid certs in certs.new/
   local nd=$1 ans
   install -d -m 750 "$nd"
   while :; do
@@ -644,7 +645,7 @@ cert_wait_manual() { # 手动证书：等用户把新证书放进 certs.new/ 并
   done
 }
 
-cert_dns_points_here() { # 端口模式：Let's Encrypt 要能通过新域名连到本机，解析不对就不去申请（省下申请次数）
+cert_dns_points_here() { # Port mode: Let's Encrypt must reach this host via the new domain; skip issuance if DNS doesn't match (saves rate limits)
   local ips
   [[ -n ${SERVER_IP:-} ]] || detect_ip
   [[ -n ${SERVER_IP:-} ]] || die "无法探测公网 IP，请检查服务器网络"
@@ -720,7 +721,7 @@ do_cert() {
   CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
   cert_backup || die "无法备份当前配置，没有做任何修改"
   trap 'cert_restore; rm -rf "$CERT_BAK"; exit 130' INT TERM
-  # 1. 新证书：申请失败就把一切恢复原样
+  # 1. New certificate: restore everything on failure
   if [[ ${CERT_MODE:-port} == manual ]]; then
     log "启用 $NEW_DOMAIN 的新证书"
     install -d -m 750 "$CONF_DIR/certs"
@@ -743,7 +744,7 @@ do_cert() {
     fi
     DOMAIN=$NEW_DOMAIN; save_env
   fi
-  # 2. 新凭据与新节点（同重装）；配置通不过校验就整体恢复
+  # 2. New credentials and nodes (same as reinstall); roll back everything if validation fails
   SUB_TOKEN=$(new_sub_token)
   MIHOMO_SECRET=$(openssl rand -hex 10)
   PANEL_HASH=$(panel_cfg_get password_hash)
@@ -761,7 +762,7 @@ do_cert() {
     die "新配置未通过校验（mihomo -t），已恢复原来的域名、证书和节点"
   fi
   STEP=$((STEP + 2))   # gen_nodes and render_server ran in a subshell
-  # 证书方式变了：手动证书不续期，其余方式由 clashgate-cert.timer 每天检查续期
+  # Certificate mode changed: manual certs are not auto-renewed; other modes use clashgate-cert.timer daily
   if [[ ${CERT_MODE:-port} == manual && $old_mode != manual ]]; then
     systemctl disable --now clashgate-cert.timer >/dev/null 2>&1 || true
   elif [[ ${CERT_MODE:-port} != manual && $old_mode == manual ]]; then
@@ -769,7 +770,7 @@ do_cert() {
     systemctl daemon-reload || true
     systemctl enable --now clashgate-cert.timer >/dev/null 2>&1 || true
   fi
-  # 3. 退出集群；没能通知到的成员也在本机删掉连接
+  # 3. Leave cluster; also clear local links for members that could not be notified
   if [[ $(cluster_link_count) =~ ^[1-9] ]]; then
     leave_cluster
     if [[ -f $CS_ROOT/cluster.json ]] && jq '.links = [] | .pending = []' "$CS_ROOT/cluster.json" > "$CS_ROOT/cluster.json.new"; then
@@ -817,7 +818,7 @@ do_log() {
   return 0
 }
 
-# clashgate lang [zh|en|ru]：切换并保存命令行语言（写入 clashgate.env 的 CLASHGATE_LANG）
+# clashgate lang [zh|en|ru]: switch and persist CLI language (writes CLASHGATE_LANG in clashgate.env)
 do_lang() {
   require_installed
   local v=""
@@ -861,7 +862,7 @@ do_menu() {
     if [[ $c =~ ^[0-9]+$ ]] && ((c >= 1 && c <= ${#items[@]})); then
       item=${items[$((c - 1))]}; rc=0
       printf '\n'
-      if [[ $item == lang ]]; then   # 换语言后用新语言重新打开菜单
+      if [[ $item == lang ]]; then   # Reopen menu in the newly selected language
         ( do_lang ) && exec env -u CLASHGATE_LANG bash "$CS_HOME/scripts/cmd/clashgate.sh" menu
         continue
       fi
@@ -874,7 +875,7 @@ do_menu() {
       ( STEP=0; "do_${item//-/_}" ) || rc=$?
       [[ $item == uninstall && ! -f $STATE ]] && return 0
       ask '按回车返回菜单……' '' >/dev/null
-      # 更新后用新版本的脚本、换域名后用新域名重新打开菜单
+      # Reopen menu after update (with the new script) or cert change (with the new domain)
       if [[ $item == update || $item == cert ]] && ((rc == 0)); then exec bash "$CS_HOME/scripts/cmd/clashgate.sh" menu; fi
     else
       printf '无效选项：%s\n' "$c"
@@ -884,7 +885,7 @@ do_menu() {
 
 cluster_link_count() { jq -r '(.links // []) | length' "$CS_ROOT/cluster.json" 2>/dev/null || echo 0; }
 
-# 卸载 / 重装前先退出集群，让其他成员删掉指向这台服务器的连接；失败只提示，不影响卸载。
+# Leave any cluster before uninstall/reinstall so peers drop links pointing to this host; failures only warn and never block uninstall.
 leave_cluster() {
   local n out missed py
   n=$(cluster_link_count); [[ $n =~ ^[0-9]+$ ]] && ((n > 0)) || return 0
@@ -922,7 +923,7 @@ do_uninstall() {
     cp -a "$CONF_DIR/certs/." "$cert_bak/" 2>/dev/null || true
   fi
   if [[ ${CS_IN_REINSTALL:-0} == 1 && -d $ACME_HOME ]]; then
-    # 重装时保留 acme.sh 账户与已签发证书：同一域名直接复用，避免触发 Let's Encrypt 频率限制（同域名每周 5 张）
+    # Preserve acme.sh account and issued certs across reinstall so the same domain is reused without hitting Let's Encrypt rate limits (5/week per domain)
     acme_bak=$(mktemp -d)
     cp -a "$ACME_HOME/." "$acme_bak/" 2>/dev/null || true
   fi
@@ -949,7 +950,7 @@ while (($#)); do
   case "$1" in
     install|update|uninstall|info|status|sub|restart|log|menu|reset-password|reset-sub|lang|cert) ACTION=$1 ;;
     help) usage; exit 0 ;;
-    # 以下为开发/测试用隐藏参数，不写入用户文档
+    # Hidden dev/test flags below (intentionally undocumented)
     -d|--domain) DOMAIN=${2:?缺少域名}; DOMAIN_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
     --cert-mode)
       case ${2:-} in
@@ -974,11 +975,11 @@ while (($#)); do
   shift
 done
 
-# 无子命令：由 install.sh 调用 -> 安装；已安装时直接运行 clashgate -> 管理菜单；未安装 -> 安装
+# No subcommand: invoked from install.sh -> install; already installed -> interactive menu; otherwise -> install
 if [[ -z $ACTION ]]; then
   if [[ -n ${CS_DEFAULT_ACTION:-} ]]; then ACTION=$CS_DEFAULT_ACTION
   elif [[ -f $STATE ]]; then ACTION=menu
   else ACTION=install; fi
 fi
 need_root
-"do_${ACTION//-/_}" || exit $?   # 子命令自己已提示失败原因，不再触发 ERR trap 的「第 N 行执行失败」
+"do_${ACTION//-/_}" || exit $?   # Subcommands already report their own error; avoid triggering the ERR trap's generic line-failure message

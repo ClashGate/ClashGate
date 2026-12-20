@@ -27,7 +27,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
 <template>
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <div class="space-y-4 min-w-0">
-          <!-- 服务端手工出站节点 (proxies) -->
+          <!-- Manual server outbounds (proxies) -->
           <section class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务端出站 (proxies)') }}</h2>
@@ -180,7 +180,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
             </div>
             <p v-else-if="state.masque.status === 'pending'" class="text-xs text-slate-500 mt-3">{{ t('正在向 Cloudflare 注册，完成后这里会出现「加入服务端出站」。') }}</p>
           </section>
-          <!-- 导入外部订阅 (proxy-providers) -->
+          <!-- External subscriptions (proxy-providers) -->
           <section class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex items-center gap-2.5">
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('外部订阅源 (proxy-providers)') }}</h2>
