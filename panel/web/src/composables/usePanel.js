@@ -127,6 +127,7 @@ export function usePanel() {
     pending_reload_items: Array.isArray(boot.pending_reload_items) ? boot.pending_reload_items : [],
     status: { ...(boot.status || {}) },
     inbounds: Array.isArray(boot.inbounds) ? boot.inbounds : [],
+    cluster_client_nodes: Array.isArray(boot.cluster_client_nodes) ? boot.cluster_client_nodes : [],
     all_proxies_yaml: boot.all_proxies_yaml || '',
     proxies: Array.isArray(boot.proxies) ? boot.proxies : [],
     providers: Array.isArray(boot.providers) ? boot.providers : [],
@@ -134,6 +135,10 @@ export function usePanel() {
     cluster: normalizeCluster(boot.cluster),
     custom_server_enabled: !!boot.custom_server_enabled,
     auto_update: !!boot.auto_update,
+    telemetry_enabled: boot.telemetry_enabled !== false,
+    mcp_enabled: !!boot.mcp_enabled,
+    mcp_token: boot.mcp_token || '',
+    mcp_url: boot.mcp_url || '',
     update_channel: boot.update_channel === 'test' ? 'test' : 'stable',
     update_channel_label: boot.update_channel_label || (boot.update_channel === 'test' ? '测试' : '正式'),
     masque: {
@@ -185,10 +190,12 @@ export function usePanel() {
   const zbSecretRevealed = ref(false)
   const subUrlRevealed = ref(false)
   const cfTokenRevealed = ref(false)
+  const mcpTokenRevealed = ref(false)
   const zbUrlEl = ref(null)
   const zbSecretEl = ref(null)
   const subUrlEl = ref(null)
   const cfTokenEl = ref(null)
+  const mcpTokenEl = ref(null)
 
   function revealField(flagRef, elRef, hasValue = true) {
     if (!hasValue) return
@@ -209,12 +216,14 @@ export function usePanel() {
   const revealZbSecret = () => revealField(zbSecretRevealed, zbSecretEl, !!state.mihomo_secret)
   const revealSubUrl = () => revealField(subUrlRevealed, subUrlEl, !!state.sub_url)
   const revealCfToken = () => revealField(cfTokenRevealed, cfTokenEl, true)
+  const revealMcpToken = () => revealField(mcpTokenRevealed, mcpTokenEl, !!state.mcp_token)
 
   function maskAllSensitive() {
     zbUrlRevealed.value = false
     zbSecretRevealed.value = false
     subUrlRevealed.value = false
     cfTokenRevealed.value = false
+    mcpTokenRevealed.value = false
   }
 
   function handleDocumentPointerDown(ev) {
@@ -231,6 +240,9 @@ export function usePanel() {
     if (cfTokenRevealed.value && target && target.closest && !target.closest('#cf-token-wrap')) {
       cfTokenRevealed.value = false
     }
+    if (mcpTokenRevealed.value && mcpTokenEl.value && target && !mcpTokenEl.value.contains(target)) {
+      mcpTokenRevealed.value = false
+    }
     if (langOpen.value && target && target.closest && !target.closest('.cg-lang, .cg-lang-menu')) {
       langOpen.value = false
     }
@@ -242,6 +254,8 @@ export function usePanel() {
     else if (confirmDialog.show) closeConfirmDialog()
     else if (routing.renameDialog.show) routing.closeRenameDialog()
     else if (settings.showPasswordModal.value) settings.closePasswordModal()
+    else if (settings.showMcpModal.value) settings.closeMcpModal()
+    else if (inbounds.showAddInboundModal.value) inbounds.closeAddInboundModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }
 
@@ -348,6 +362,7 @@ export function usePanel() {
   const pageTitle = computed(() => {
     const titles = {
       inbounds: t('首页'),
+      nodes: t('节点'),
       outbounds: t('服务端出站'),
       routing: t('服务端分流'),
       readable: t('节点转换'),
@@ -364,9 +379,10 @@ export function usePanel() {
     () => t('在此粘贴节点配置，例如：') + '\n- {"name":"VlessReality","type":"vless","server":"1.2.3.4","port":28443,...}'
   )
 
-  const VALID_TABS = ['inbounds', 'outbounds', 'routing', 'cluster', 'readable', 'certs', 'advanced', 'settings', 'about']
+  const VALID_TABS = ['inbounds', 'nodes', 'outbounds', 'routing', 'cluster', 'readable', 'certs', 'advanced', 'settings', 'about']
   const TAB_PATHS = {
     inbounds: '/',
+    nodes: '/nodes',
     outbounds: '/outbounds',
     routing: '/routing',
     cluster: '/cluster',
@@ -394,6 +410,7 @@ export function usePanel() {
     if (p === '/outbounds') return 'outbounds'
     if (p === '/routing') return 'routing'
     if (p === '/cluster') return 'cluster'
+    if (p === '/nodes') return 'nodes'
     return 'inbounds'
   }
 
@@ -612,9 +629,12 @@ export function usePanel() {
     }
     if (newState.domain !== undefined) state.domain = newState.domain
     if (newState.cf_token !== undefined) {
-      if (newState.cf_token !== state.cf_token) cfTokenRevealed.value = false
+      const prevCf = state.cf_token
+      if (newState.cf_token !== prevCf) cfTokenRevealed.value = false
       state.cf_token = newState.cf_token
-      if (newState.cf_token) certs.certModeForm.cf_token = newState.cf_token
+      if (newState.cf_token && (!opts.silent || certs.certModeForm.cf_token === prevCf)) {
+        certs.certModeForm.cf_token = newState.cf_token
+      }
     }
     if (newState.cert_failure !== undefined) state.cert_failure = newState.cert_failure || null
     if (newState.cert_issuer !== undefined) state.cert_issuer = newState.cert_issuer
@@ -625,6 +645,13 @@ export function usePanel() {
     if (newState.custom_config_saved !== undefined) state.custom_config_saved = !!newState.custom_config_saved
     if (newState.custom_server_enabled !== undefined) state.custom_server_enabled = !!newState.custom_server_enabled
     if (newState.auto_update !== undefined) state.auto_update = !!newState.auto_update
+    if (newState.telemetry_enabled !== undefined) state.telemetry_enabled = !!newState.telemetry_enabled
+    if (newState.mcp_enabled !== undefined) state.mcp_enabled = !!newState.mcp_enabled
+    if (newState.mcp_token !== undefined) {
+      if (newState.mcp_token !== state.mcp_token) mcpTokenRevealed.value = false
+      state.mcp_token = newState.mcp_token
+    }
+    if (newState.mcp_url !== undefined) state.mcp_url = newState.mcp_url
     if (newState.update_channel !== undefined) state.update_channel = newState.update_channel === 'test' ? 'test' : 'stable'
     if (newState.update_channel_label !== undefined) {
       state.update_channel_label = newState.update_channel_label || state.update_channel_label
@@ -656,6 +683,7 @@ export function usePanel() {
       noteTrafficSample()
     }
     if (Array.isArray(newState.inbounds)) state.inbounds = newState.inbounds
+    if (Array.isArray(newState.cluster_client_nodes)) state.cluster_client_nodes = newState.cluster_client_nodes
     if (newState.all_proxies_yaml !== undefined) state.all_proxies_yaml = newState.all_proxies_yaml
     if (Array.isArray(newState.proxies)) state.proxies = newState.proxies
     if (Array.isArray(newState.providers)) state.providers = newState.providers
@@ -856,8 +884,8 @@ export function usePanel() {
       showToast(lockedMsg, false)
     }
     window.addEventListener('popstate', handlePopstate)
-    updates.resumeUpgradeIfRunning()
     if (pageMode.value === 'dashboard') {
+      updates.resumeUpgradeIfRunning()
       certs.resumeCertTaskIfRunning()
       resumeClusterTaskIfRunning().then(() => { if (activeTab.value === 'cluster') autoCheckCluster() })
     }
@@ -896,7 +924,7 @@ export function usePanel() {
   })
 
   // Page-specific state and actions live in their own modules and share the state above.
-  const shared = { activeTab, applyServerState, busyKey, customConfigText, guardBusy, maskAllSensitive, openConfirmDialog, postAction, selectTab, showToast, showVersionPanel, state }
+  const shared = { activeTab, applyServerState, busyKey, customConfigText, guardBusy, maskAllSensitive, openConfirmDialog, postAction, refreshServerStateSilent, selectTab, showToast, showVersionPanel, state }
   const certs = useCerts(shared)
   const routing = useRouting(shared)
   const cluster = useCluster(shared)
@@ -933,14 +961,17 @@ export function usePanel() {
     zbSecretRevealed,
     subUrlRevealed,
     cfTokenRevealed,
+    mcpTokenRevealed,
     zbUrlEl,
     zbSecretEl,
     subUrlEl,
     cfTokenEl,
+    mcpTokenEl,
     revealZbUrl,
     revealZbSecret,
     revealSubUrl,
     revealCfToken,
+    revealMcpToken,
     maskAllSensitive,
     handleDocumentPointerDown,
     handleKeydown,

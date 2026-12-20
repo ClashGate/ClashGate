@@ -71,6 +71,8 @@ _CLUSTER_OP_LOCK = threading.Lock()   # one user-started cluster job at a time (
 _CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry); in memory only
 _CLUSTER_TICKETS_LOCK = threading.Lock()
 _CLUSTER_PORT_HOLD = set()            # kept for callers; the shared inbound's port is saved at once (1.42)
+_INSTANCE_CACHE = {"path": "", "id": ""}
+_INSTANCE_CACHE_LOCK = threading.Lock()
 _INST_RE = re.compile(r"[0-9a-f]{32}")
 _ENC_RE = re.compile(r"mlkem768x25519plus\.[A-Za-z0-9._=-]+")
 
@@ -124,14 +126,27 @@ def cluster_pending_id(p: dict) -> str:
     return hashlib.sha256(("pending:" + str(p.get("instance") or "")).encode()).hexdigest()[:12]
 
 
+def _reset_cluster_cache():
+    with _INSTANCE_CACHE_LOCK:
+        _INSTANCE_CACHE["path"] = ""
+        _INSTANCE_CACHE["id"] = ""
+
+
 def cluster_instance_id() -> str:
     """Random id of this panel, so a panel can recognise itself and a re-join replaces the old link."""
+    with _INSTANCE_CACHE_LOCK:
+        if _INSTANCE_CACHE["path"] == CLUSTER_JSON and _INST_RE.fullmatch(_INSTANCE_CACHE["id"]):
+            return _INSTANCE_CACHE["id"]
     with LOCK:
         st = load_cluster()
         if not _INST_RE.fullmatch(st["instance"]):
             st["instance"] = secrets.token_hex(16)
             save_cluster(st)
-        return st["instance"]
+        inst = st["instance"]
+    with _INSTANCE_CACHE_LOCK:
+        _INSTANCE_CACHE["path"] = CLUSTER_JSON
+        _INSTANCE_CACHE["id"] = inst
+    return inst
 
 
 def cluster_proxy_from_link(l: dict) -> dict:
@@ -225,6 +240,13 @@ def save_cluster(st: dict):
     atomic_write(CLUSTER_JSON, json.dumps(data, indent=2, ensure_ascii=False) + "\n", 0o600)
     atomic_write(FRAG_CLUSTER_PROXIES, render_cluster_proxies(data), 0o640)
     atomic_write(FRAG_CLUSTER_LISTENERS, render_cluster_listeners(data), 0o640)
+    with _INSTANCE_CACHE_LOCK:
+        if _INST_RE.fullmatch(data["instance"]):
+            _INSTANCE_CACHE["path"] = CLUSTER_JSON
+            _INSTANCE_CACHE["id"] = data["instance"]
+        else:
+            _INSTANCE_CACHE["path"] = ""
+            _INSTANCE_CACHE["id"] = ""
 
 
 def _read_frag(path: str, files: dict = None) -> str:
@@ -314,7 +336,7 @@ def _live_conf_with_cluster() -> str:
     with open(CONF) as f:
         live = f.read()
     lst = "".join(_read_frag(p, files) for p in (FRAG_REALITY, FRAG_EXTRA)) + _read_frag(FRAG_CLUSTER_LISTENERS)
-    if ipv6_only():
+    if ipv6_bind():
         lst = ipv6_listen(lst)
     prox = "\n".join(l for l in (_read_frag(FRAG_PROXIES, files) + "\n" + _read_frag(FRAG_CLUSTER_PROXIES)).splitlines()
                      if l.strip())
@@ -682,28 +704,29 @@ def cluster_hello(base: str) -> dict:
 
 
 class ClusterRemoteError(ClusterError):
-    def __init__(self, msg: str, code: str = "", remote_msg: str = ""):
+    def __init__(self, msg: str, code: str = "", remote_msg: str = "", status: int = 0):
         super().__init__(msg)
         self.code = code
         self.remote_msg = remote_msg   # the other panel's own text, without our prefix
+        self.status = int(status or 0)
 
 
 def _remote_error(status: int, obj, fallback: str) -> ClusterError:
     code = str((obj or {}).get("code") or "")
     msg = str((obj or {}).get("msg") or "")[:300]
     if code == "bad_password":
-        return ClusterRemoteError("对方面板密码错误", code)
+        return ClusterRemoteError("对方面板密码错误", code, msg, status)
     if code == "rate_limited" or status == 429:
-        return ClusterRemoteError("对方面板尝试次数过多，请 10 分钟后再试", "rate_limited")
+        return ClusterRemoteError("对方面板尝试次数过多，请 10 分钟后再试", "rate_limited", msg, status)
     if code == "custom_mode":
-        return ClusterRemoteError("对方启用了自定义服务端配置，不能自动加入集群", code)
+        return ClusterRemoteError("对方启用了自定义服务端配置，不能自动加入集群", code, msg, status)
     if code == "bad_token":
-        return ClusterRemoteError("对方面板已不认这条集群连接（可能已在对方那边删除）", code)
+        return ClusterRemoteError("对方面板已不认这条集群连接（可能已在对方那边删除）", code, msg, status)
     if code == "bad_ticket":
-        return ClusterRemoteError("集群邀请已失效，请点「检查」重试", code)
+        return ClusterRemoteError("集群邀请已失效，请点「检查」重试", code, msg, status)
     if code in ("name_clash", "unreachable_back", "self", "bad_request", "left"):
-        return ClusterRemoteError(msg or fallback, code)
-    return ClusterRemoteError(f"{fallback}：{msg}" if msg else f"{fallback}（HTTP {status}）", code, msg)
+        return ClusterRemoteError(msg or fallback, code, msg, status)
+    return ClusterRemoteError(f"{fallback}：{msg}" if msg else f"{fallback}（HTTP {status}）", code, msg, status)
 
 
 def local_cluster_url() -> str:
@@ -1013,7 +1036,7 @@ def refresh_cluster_fragments() -> bool:
             # where an IPv6-only server listens on "::" (assemble_config -> ipv6_listen).
             custom = is_custom_config_mode()
             live_want = want
-            if not custom and ipv6_only():
+            if not custom and ipv6_bind():
                 live_want = ([dict(x, listen="::") if x.get("listen") == "0.0.0.0" else x for x in want[0]], want[1])
             with open(CUSTOM_CONF if custom else CONF) as f:
                 stale = _conf_cluster_entries(f.read()) != live_want
@@ -1176,8 +1199,17 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
                 for i in instances:
                     st["removed"][i] = int(time.time())
                 save_cluster(st)
+        try:
+            _prune_cluster_client_nodes(instances=instances)
+        except Exception as e:
+            sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
         return []
-    return _cluster_commit(drop)
+    gone = _cluster_commit(drop)
+    try:
+        _prune_cluster_client_nodes(instances=instances)
+    except Exception as e:
+        sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
+    return gone
 
 
 def cluster_leave_all(notify: bool = True, background: bool = False) -> tuple:
@@ -1235,6 +1267,14 @@ def _update_link(instance: str, **fields):
         _cluster_commit(ren, renames={cluster_outbound_name(old_name): cluster_outbound_name(new_name)})
     except Exception as e:
         sys.stderr.write(f"cluster rename failed: {e}\n")
+        if fields:
+            # Keep non-name metadata (version, seen, ok) even when outbound rename fails.
+            with LOCK:
+                st3 = load_cluster()
+                x = _link_by(st3, instance=instance)
+                if x:
+                    x.update(fields)
+                    save_cluster(st3)
 
 
 def cluster_migrate_links(only: set = None) -> list:
@@ -1478,6 +1518,11 @@ def cluster_watch_once() -> dict:
         refresh_cluster_fragments()
     except Exception as e:
         sys.stderr.write(f"cluster watch: refresh failed: {e}\n")
+    try:
+        active_insts = {l.get("instance") for l in load_cluster()["links"] if l.get("instance")}
+        _prune_cluster_client_nodes(keep_instances=active_insts)
+    except Exception as e:
+        sys.stderr.write(f"cluster watch: client nodes prune failed: {e}\n")
     for l in list(load_cluster()["links"]):
         if _CLUSTER_CANCEL.is_set():
             break
@@ -1505,6 +1550,32 @@ def cluster_watch_once() -> dict:
                 rep["renamed"].append(name)
             _update_link(l["instance"], ok=True, error="", seen=int(time.time()),
                          version=str(obj.get("version") or ""), **({"name": name} if name else {}))
+            # If we imported any client nodes from this online member, reconcile deletions & credential updates.
+            # Offline/error responses are ignored so transient outages never remove client nodes.
+            if any(cn.get("instance") == l["instance"] for cn in (load_client_routing().get("cluster_nodes") or [])):
+                try:
+                    inb_resp = cluster_call(l, "/api/cluster/inbounds", {}, timeout=10)
+                    if inb_resp.get("ok") and isinstance(inb_resp.get("nodes"), list):
+                        resp_name = str(inb_resp.get("name") or name or l.get("name") or "").strip()
+                        norm_nodes = []
+                        for it in inb_resp["nodes"]:
+                            if not isinstance(it, dict):
+                                continue
+                            nd = dict(it)
+                            raw_cli = nd.pop("client", None)
+                            if (not nd.get("pending_reload") and not nd.get("pending_delete")
+                                    and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server")):
+                                nd["_client"] = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
+                            norm_nodes.append(nd)
+                        _sync_cluster_client_nodes_from_members([{
+                            "instance": l["instance"],
+                            "name": resp_name,
+                            "ok": True,
+                            "_nodes_authoritative": True,
+                            "nodes": norm_nodes,
+                        }])
+                except ClusterError:
+                    pass
         except Exception as e:   # this member only (e.g. the custom config refuses dropping it)
             rep["failed"].append(l.get("name", ""))
             sys.stderr.write(f"cluster watch: '{l.get('name')}': {e}\n")

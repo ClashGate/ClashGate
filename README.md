@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Ubuntu%20%7C%20Debian%20%7C%20Rocky%20%7C%20Alma%20%7C%20Fedora%20%7C%20CentOS-blue" />
   <img alt="Init: systemd" src="https://img.shields.io/badge/init-systemd-blue" />
-  <img alt="Version: v1.57" src="https://img.shields.io/badge/version-v1.57-1d6fe0" />
+  <img alt="Version: v1.62" src="https://img.shields.io/badge/version-v1.62-1d6fe0" />
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" /></a>
 </p>
 
@@ -16,8 +16,8 @@
 - **一条命令装好服务端**：在常见 Linux VPS 上一键部署 Mihomo 服务端，装完直接输出客户端可用的配置。
 - **两种安装模式**：
   - 无证书模式：只要一台服务器，自动生成 VLESS Reality 节点，最快上手；
-  - 自动证书模式：再准备一个域名，自动申请并续期 Let's Encrypt 证书，额外提供 HTTPS 管理面板和订阅链接。
-- **三种证书方式**：端口模式（通过 80 端口验证）、Cloudflare DNS（不用开放 80 端口）、手动上传自己的证书，都能在面板里随时切换。
+  - 自动证书模式：准备一个域名，或直接用本机公网 IP（免域名、免 Cloudflare，Let's Encrypt 短期约 6 天通过 ARI 自动续期），额外提供 HTTPS 管理面板和订阅链接。
+- **四种证书方式**：端口模式（通过 80 端口验证）、IP 证书（公网 IP 通过 80 端口验证）、Cloudflare DNS（不用开放 80 端口）、手动上传自己的证书，都能在面板里切换。
 - **多种协议**：VLESS Reality、VLESS Encryption、Shadowsocks、Hysteria2、Snell v6、AnyTLS、TUIC、TrustTunnel、ShadowQUIC、Mieru、Sudoku，在面板里点几下即可添加。
 - **订阅链接**：Mihomo / Clash 系客户端直接导入，节点有变动时客户端更新订阅即可，不用手动拼配置。
 - **服务端分流**：在面板中按规则把不同网站分到不同出口；高级用户也可以换成自己的服务端配置。
@@ -78,6 +78,14 @@ curl -fsSL https://raw.githubusercontent.com/ClashGate/ClashGate/main/install.sh
 - `certs/`：`fullchain.pem` 与 `privkey.pem`
 - `client/`：客户端订阅片段
 - `panel/`：管理面板
+
+## 匿名统计
+
+面板服务端每天最多向隐私优先统计服务 [TelemetryDeck](https://telemetrydeck.com) 发送一次匿名心跳，仅用于了解活跃安装量与版本分布：
+
+- **仅上报**：面板版本、CPU 架构、Linux 发行版名称、更新通道、默认语言，以及按月轮换的不可逆 SHA-256 匿名哈希（无法跨月追踪同一实例）。
+- **绝不上报**：IP、域名、节点协议/数量、流量、密钥、集群成员或任何浏览器端数据（前端零埋点）。
+- **随时关闭**：可在面板「设置 → 匿名统计」一键关闭，或通过环境变量 `CLASHGATE_NO_TELEMETRY=1` / `DO_NOT_TRACK=1` 禁用。
 
 ## 致谢
 

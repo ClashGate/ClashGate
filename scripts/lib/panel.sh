@@ -20,7 +20,7 @@ controller_port() {
 
 panel_url() {
   local h p
-  h=$(panel_host); p=$(panel_port)
+  h=$(url_host "$(panel_host)"); p=$(panel_port)
   if [[ $p == 443 ]]; then printf 'https://%s' "$h"; else printf 'https://%s:%s' "$h" "$p"; fi
 }
 
@@ -31,20 +31,20 @@ urlencode() {
     c=${s:i:1}
     case "$c" in
       [a-zA-Z0-9.~_-]) out+="$c" ;;
-      *) printf -v hex '%%%02X' "'$c"; out+="$hex" ;;
+      *) builtin printf -v hex '%%%02X' "'$c"; out+="$hex" ;;
     esac
   done
-  printf '%s' "$out"
+  builtin printf '%s' "$out"
 }
 
 zashboard_url() {
-  local h p
-  h=$(panel_host); p=$(controller_port)
+  local h uh p
+  h=$(panel_host); uh=$(url_host "$h"); p=$(controller_port)
   if [[ -n ${MIHOMO_SECRET:-} ]]; then
     printf 'https://%s:%s/ui/#/setup?hostname=%s&port=%s&secret=%s&https=true' \
-      "$h" "$p" "$(urlencode "$h")" "$p" "$(urlencode "$MIHOMO_SECRET")"
+      "$uh" "$p" "$(urlencode "$h")" "$p" "$(urlencode "$MIHOMO_SECRET")"
   else
-    printf 'https://%s:%s/ui/' "$h" "$p"
+    printf 'https://%s:%s/ui/' "$uh" "$p"
   fi
 }
 
@@ -62,10 +62,10 @@ setup_panel() {
 }
 
 panel_https_ok() { # 本机访问面板 HTTPS（跳过证书校验，只验证 HTTPS 通路）
-  local h p lo=127.0.0.1
-  h=$(panel_host); p=$(panel_port)
-  [[ ${SERVER_IP:-} == *:* ]] && lo='[::1]'
-  curl -fsSk --max-time 10 --resolve "$h:$p:$lo" "https://$h:$p$1" 2>/dev/null
+  local h uh p lo=127.0.0.1
+  h=$(panel_host); uh=$(url_host "$h"); p=$(panel_port)
+  [[ ${SERVER_IP:-} == *:* || $h == *:* ]] && lo='[::1]'
+  curl -fsSk --max-time 10 --resolve "$uh:$p:$lo" "https://$uh:$p$1" 2>/dev/null
 }
 
 panel_cfg_get() { jq -r --arg k "$1" '.[$k] // empty' "$PANEL_CFG" 2>/dev/null || true; }

@@ -1,10 +1,24 @@
 // Panel state and actions for the settings page (password, custom server, auto update, channel).
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { ref, reactive } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import { t } from '../i18n.js'
 
 export function useSettings(p) {
   const { activeTab, busyKey, openConfirmDialog, postAction, selectTab, showToast, state } = p
+
+  const showMcpModal = ref(false)
+  function openMcpModal() {
+    if (state.mcp_enabled && state.mcp_token) showMcpModal.value = true
+  }
+  function closeMcpModal() {
+    showMcpModal.value = false
+  }
+  watch(() => Boolean(state.mcp_enabled && state.mcp_token), (ok) => {
+    if (!ok) showMcpModal.value = false
+  })
+  watch(activeTab, () => {
+    showMcpModal.value = false
+  })
 
   // Change Password Modal state
   const showPasswordModal = ref(false)
@@ -94,6 +108,15 @@ export function useSettings(p) {
     )
   }
 
+  async function toggleTelemetry() {
+    const next = !state.telemetry_enabled
+    await postAction(
+      '/action/settings',
+      { telemetry_enabled: next ? '1' : '0' },
+      'telemetry-toggle'
+    )
+  }
+
   function setUpdateChannel(channel) {
     const next = channel === 'test' ? 'test' : 'stable'
     if (next === 'test' && state.update_channel !== 'test') {
@@ -138,16 +161,151 @@ export function useSettings(p) {
     }
   }
 
+  const restoreInputEl = ref(null)
+
+  async function downloadBackup() {
+    if (busyKey.value) return
+    busyKey.value = 'backup-export'
+    try {
+      const resp = await fetch('/api/backup', { credentials: 'same-origin' })
+      if (resp.status === 401) {
+        window.location.href = '/login'
+        return
+      }
+      if (!resp.ok) {
+        let msg = t('导出备份失败')
+        try {
+          const d = await resp.json()
+          if (d && d.msg) msg = d.msg
+        } catch {}
+        showToast(msg, false)
+        return
+      }
+      const disp = resp.headers.get('Content-Disposition') || ''
+      const m = /filename="([^"]+)"/.exec(disp)
+      const name = m ? m[1] : 'clashgate-backup.tar.gz'
+      const blob = await resp.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      showToast(t('备份已开始下载'), true)
+    } catch {
+      showToast(t('导出备份失败，请检查网络连接'), false)
+    } finally {
+      busyKey.value = ''
+    }
+  }
+
+  function triggerRestoreBackup() {
+    if (busyKey.value || !restoreInputEl.value) return
+    restoreInputEl.value.value = ''
+    restoreInputEl.value.click()
+  }
+
+  function _bytesToBase64(bytes) {
+    const chunks = []
+    const step = 0x8000
+    for (let i = 0; i < bytes.length; i += step) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + step)))
+    }
+    return btoa(chunks.join(''))
+  }
+
+  async function onRestoreFileChange(ev) {
+    const file = ev && ev.target && ev.target.files && ev.target.files[0]
+    if (!file) return
+    if (file.size > 10 * 1024 * 1024) {
+      showToast(t('备份文件过大（超过 10MB 限制）'), false)
+      return
+    }
+    let b64 = ''
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer())
+      b64 = _bytesToBase64(buf)
+    } catch {
+      showToast(t('无法读取备份文件'), false)
+      return
+    }
+    openConfirmDialog({
+      title: t('恢复配置备份'),
+      message: t('确定从「{name}」恢复配置？当前节点、分流与集群将被替换（保留现有证书），验证失败会自动回滚。', { name: file.name }),
+      confirmText: t('确认恢复'),
+      tone: 'amber',
+      onConfirm: async () => {
+        await postAction('/api/backup/restore', { data: b64 }, 'backup-restore')
+      },
+    })
+  }
+
+  async function toggleMcp() {
+    const next = !state.mcp_enabled
+    if (next) {
+      openConfirmDialog({
+        title: t('开启 MCP 接口'),
+        message: t('开启后，持有 Token 的 AI 客户端可完整管理节点、分流、配置与备份。确定开启？'),
+        confirmText: t('确认开启'),
+        tone: 'amber',
+        onConfirm: async () => {
+          await postAction('/action/settings', { mcp_enabled: '1' }, 'mcp-toggle')
+        },
+      })
+      return
+    }
+    await postAction('/action/settings', { mcp_enabled: '0' }, 'mcp-toggle')
+  }
+
+  function resetMcpToken() {
+    openConfirmDialog({
+      title: t('重置 MCP Token'),
+      message: t('重置后旧 Token 立即失效，需要更新 AI 客户端配置。确定重置？'),
+      confirmText: t('确认重置'),
+      tone: 'amber',
+      onConfirm: async () => {
+        await postAction('/action/mcp-reset-token', {}, 'mcp-reset')
+      },
+    })
+  }
+
+  function mcpConfigJson() {
+    return JSON.stringify({
+      mcpServers: {
+        clashgate: {
+          type: 'http',
+          url: state.mcp_url || `${window.location.origin}/mcp`,
+          headers: {
+            Authorization: `Bearer ${state.mcp_token}`,
+          },
+        },
+      },
+    }, null, 2)
+  }
+
   return {
     showPasswordModal,
+    showMcpModal,
+    openMcpModal,
+    closeMcpModal,
     passwordForm,
+    restoreInputEl,
     openPasswordModal,
     closePasswordModal,
     submitChangePassword,
     toggleCustomServer,
     applyCustomServer,
     toggleAutoUpdate,
+    toggleTelemetry,
     setUpdateChannel,
     applyUpdateChannel,
+    downloadBackup,
+    triggerRestoreBackup,
+    onRestoreFileChange,
+    toggleMcp,
+    resetMcpToken,
+    mcpConfigJson,
   }
 }

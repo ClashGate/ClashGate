@@ -1,10 +1,10 @@
 // Panel state and actions for the home page inbound list and add-node form.
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { t } from '../i18n.js'
 
 export function useInbounds(p) {
-  const { busyKey, guardBusy, openConfirmDialog, postAction, state } = p
+  const { activeTab, busyKey, guardBusy, openConfirmDialog, postAction, state } = p
 
   // 1.44, custom server: the options the safe defaults lock, as optional fields of the add-node form.
   // Blank = the default (random secret, default cipher ...), so nothing changes for users who skip
@@ -141,6 +141,18 @@ export function useInbounds(p) {
     }
   )
 
+  const showAddInboundModal = ref(false)
+  function openAddInboundModal() {
+    showAddInboundModal.value = true
+  }
+  function closeAddInboundModal() {
+    if (busyKey.value === 'add-inbound') return
+    showAddInboundModal.value = false
+  }
+  watch(activeTab, () => {
+    showAddInboundModal.value = false
+  })
+
   let pendingAddReqId = ''
   watch(
     () => [inboundForm.kind, inboundForm.name, inboundForm.port],
@@ -178,6 +190,7 @@ export function useInbounds(p) {
       inboundForm.sni = ''
       inboundForm.adv = advDefaults(inboundForm.kind)
       inboundForm.name = currentDefaultName.value
+      showAddInboundModal.value = false
     }
   }
 
@@ -209,6 +222,9 @@ export function useInbounds(p) {
     DEFAULT_NAMES,
     PROTOCOL_MAP,
     inboundForm,
+    showAddInboundModal,
+    openAddInboundModal,
+    closeAddInboundModal,
     currentProtocol,
     currentDefaultName,
     PROTOCOL_HAS_OPTION,

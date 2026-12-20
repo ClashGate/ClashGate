@@ -208,13 +208,28 @@ def _cert_info(path: str) -> dict:
     return info
 
 
+def is_ip_addr(host: str) -> bool:
+    """True when `host` is a valid IPv4 or IPv6 literal (with or without brackets)."""
+    import ipaddress
+    s = (host or "").strip()
+    if s.startswith("[") and s.endswith("]"):
+        s = s[1:-1]
+    if not s:
+        return False
+    try:
+        ipaddress.ip_address(s)
+        return True
+    except ValueError:
+        return False
+
+
 def check_manual_cert(cert_dir: str, domain: str) -> dict:
-    """Pick and check the manual certificate in cert_dir for `domain`.
+    """Pick and check the manual certificate in cert_dir for `domain` (or IP address).
 
     Mirrors scripts/lib/cert.sh check_manual_cert_files: the certificate must parse, not be
-    expired, cover the domain (base name of a *.wildcard), and match a private key in the same
-    directory. The newest certificate file wins, so a freshly copied *.crt beats the old
-    fullchain.pem. Returns {crt, key, issuer, expires, days}; raises ManualCertError."""
+    expired, cover the domain (base name of a *.wildcard) or IP SAN, and match a private key
+    in the same directory. The newest certificate file wins, so a freshly copied *.crt beats
+    the old fullchain.pem. Returns {crt, key, issuer, expires, days}; raises ManualCertError."""
     base = (domain or "").strip().lower().removeprefix("*.")
     if not base:
         raise ManualCertError("未设置域名，无法使用手动证书")
@@ -231,9 +246,16 @@ def check_manual_cert(cert_dir: str, domain: str) -> dict:
     rc, _ = _ossl(["x509", "-noout", "-checkend", "0", "-in", crt])
     if rc != 0:
         raise ManualCertError("证书已过期（到期时间：{}），请换成有效的证书".format(info.get("expires") or "—"))
-    rc, out = _ossl(["x509", "-noout", "-checkhost", base, "-in", crt])
-    if rc != 0 or b"does match" not in out:
-        raise ManualCertError("证书域名不匹配：证书里没有 {}，请换成这个域名或 *.泛域名的证书".format(base))
+    if is_ip_addr(base):
+        import ipaddress
+        ip_norm = str(ipaddress.ip_address(base.strip("[]")))
+        rc, out = _ossl(["x509", "-noout", "-checkip", ip_norm, "-in", crt])
+        if rc != 0 or b"does match" not in out:
+            raise ManualCertError("证书 IP 不匹配：证书里没有 {}，请换成包含这个 IP 的证书".format(ip_norm))
+    else:
+        rc, out = _ossl(["x509", "-noout", "-checkhost", base, "-in", crt])
+        if rc != 0 or b"does match" not in out:
+            raise ManualCertError("证书域名不匹配：证书里没有 {}，请换成这个域名或 *.泛域名的证书".format(base))
     if not keys:
         raise ManualCertError(
             "未找到私钥文件：请把私钥（privkey.pem 或 *.key）放入 /etc/clashgate/certs/ 后再试")

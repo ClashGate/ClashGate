@@ -1,0 +1,639 @@
+<script setup>
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { t } from '../i18n.js'
+import CgIcon from '../CgIcon.vue'
+import CgSpinner from '../CgSpinner.vue'
+import { usePanel } from '../composables/usePanel.js'
+import { vCgDialog } from '../dialog.js'
+
+const {
+  state,
+  busyKey,
+  copiedKey,
+  showToast,
+  ADV_FIELDS,
+  PROTOCOLS,
+  inboundForm,
+  showAddInboundModal,
+  openAddInboundModal,
+  closeAddInboundModal,
+  currentProtocol,
+  currentDefaultName,
+  sniEditable,
+  copyRaw,
+  submitAddInbound,
+  resetInboundPassword,
+  deleteInbound,
+  clusterNodes,
+  clusterNodesLoading,
+  clusterNodesError,
+  clusterMemberCount,
+  loadClusterNodes,
+  isClusterNodeAdded,
+  addClusterNodeToClient,
+  removeClusterNodeFromClient,
+} = usePanel()
+
+function copyClusterNodeConfig(member, item) {
+  if (item.pending_reload || item.pending_delete) {
+    showToast(t('该节点尚未在对方生效，请先在对方面板点「应用配置」再复制'), false)
+    return
+  }
+  if (!item.single_config) {
+    showToast(t('对方版本过低，请先将其升级至 v1.61 及以上后再复制节点配置'), false)
+    return
+  }
+  copyRaw(item.single_config, `cluster-${member.instance}:${item.key}`)
+}
+
+const orphanClusterClientNodes = computed(() => {
+  const saved = state.cluster_client_nodes || []
+  if (!saved.length) return []
+  if (clusterNodesLoading.value && !clusterNodes.value.length) return []
+  const visible = new Set()
+  for (const m of clusterNodes.value || []) {
+    if (!m.ok || !m.instance) continue
+    for (const it of m.nodes || []) {
+      if (it && it.key && !it.pending_delete) visible.add(`${m.instance}:${it.key}`)
+    }
+  }
+  return saved.filter((n) => !visible.has(n.id))
+})
+
+// A node that is not applied yet is not served (its draft credentials would not work): ask the
+// user to apply first instead of copying. The server sends no config for such nodes either.
+const hasPendingNode = computed(() => state.inbounds.some((i) => i.pending_reload))
+function copyNodeConfig(item) {
+  if (item.pending_reload || !item.single_config) {
+    showToast(t('节点还没有生效，请先点顶部「应用配置」再复制'), false)
+    return
+  }
+  copyRaw(item.single_config, `single-${item.key}`)
+}
+function copyAllNodeConfigs() {
+  if (hasPendingNode.value) {
+    showToast(t('有节点还没有生效，请先点顶部「应用配置」再复制'), false)
+    return
+  }
+  copyRaw(state.all_proxies_yaml, 'all-proxies')
+}
+
+// One state per node: header counts them; each row uses the protocol tag's flowing border
+// (no per-row status pill). Pending reload/delete wins over running so rows and counts agree.
+function nodeState(item) {
+  if (item.pending_reload || item.pending_delete) return 'pending'
+  return item.listening ? 'live' : 'down'
+}
+function nodeStateText(item) {
+  if (item.pending_delete) return t('待删除')
+  if (item.pending_reload) return t('待应用')
+  return item.listening ? t('运行中') : t('未运行')
+}
+const nodeCounts = computed(() => {
+  const c = { live: 0, pending: 0, down: 0 }
+  for (const i of state.inbounds) c[nodeState(i)] += 1
+  return c
+})
+
+// Smooth height animation when switching protocols inside the modal.
+const optWrapEl = ref(null)
+const optInnerEl = ref(null)
+let optRo = null
+watch([optWrapEl, optInnerEl], ([wrap, inner]) => {
+  if (optRo) {
+    optRo.disconnect()
+    optRo = null
+  }
+  if (typeof ResizeObserver === 'undefined' || !wrap || !inner) return
+  optRo = new ResizeObserver(() => {
+    const w = optWrapEl.value
+    const inn = optInnerEl.value
+    if (!w || !inn) return
+    w.style.height = `${inn.offsetHeight}px`
+  })
+  optRo.observe(inner)
+})
+onUnmounted(() => {
+  if (optRo) optRo.disconnect()
+})
+
+onMounted(() => {
+  if (clusterMemberCount.value) loadClusterNodes()
+})
+</script>
+
+<template>
+  <div id="nodes-panel" class="space-y-4">
+    <!-- 入站节点 -->
+    <section class="cg-nodes-list cg-surface rounded-2xl p-5 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2.5 flex-wrap min-w-0">
+          <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('入站节点') }}</h2>
+          <div class="cg-node-sum">
+            <span class="cg-node-count is-live" :class="{ 'is-zero': !nodeCounts.live }" :title="t('当前生效的节点数')">
+              <span class="cg-node-dot"></span>{{ t('运行中') }} <bdi dir="ltr">{{ nodeCounts.live }}</bdi>
+            </span>
+            <span v-if="nodeCounts.pending" class="cg-node-count is-pending">
+              <span class="cg-node-dot"></span>{{ t('待应用') }} <bdi dir="ltr">{{ nodeCounts.pending }}</bdi>
+            </span>
+            <span v-if="nodeCounts.down" class="cg-node-count is-down">
+              <span class="cg-node-dot"></span>{{ t('未运行') }} <bdi dir="ltr">{{ nodeCounts.down }}</bdi>
+            </span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            v-if="state.inbounds.length > 0"
+            type="button"
+            @click="copyAllNodeConfigs"
+            class="cg-btn-sm cg-btn-secondary"
+          >
+            <CgIcon v-if="copiedKey === 'all-proxies'" name="check" :size="13" />{{ copiedKey === 'all-proxies' ? t('已复制全部') : t('复制全部配置') }}
+          </button>
+          <button
+            id="add-node-btn"
+            type="button"
+            @click="openAddInboundModal"
+            class="cg-btn-sm cg-btn-primary"
+          >
+            {{ t('添加节点') }}
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="state.inbounds.length === 0"
+        class="cg-empty py-8 px-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 text-center text-sm text-slate-500"
+      >
+        {{ t('暂无入站节点，请先添加节点') }}
+      </div>
+
+      <div v-else class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+        <div
+          v-for="item in state.inbounds"
+          :key="item.key"
+          class="p-4 transition flex flex-wrap items-center justify-between gap-3"
+          :class="item.pending_delete ? 'bg-slate-50/70' : 'hover:bg-emerald-50/35'"
+        >
+          <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span
+                class="font-bold text-sm cg-wrap"
+                :class="item.pending_delete ? 'text-slate-400 line-through' : 'text-slate-900'"
+              >{{ item.name }}</span>
+              <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :title="nodeStateText(item)">
+                {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
+              </span>
+            </div>
+            <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+              <span>{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ item.port }}</bdi></span>
+              <template v-if="!item.pending_delete">
+                <span class="text-slate-300" aria-hidden="true">·</span>
+                <span :title="item.traffic_detail || ''">
+                  {{ t('流量') }} <bdi dir="ltr" class="font-mono">{{ item.traffic_display || '0 B' }}</bdi>
+                </span>
+              </template>
+            </div>
+          </div>
+
+          <div v-if="item.pending_delete" class="text-xs text-slate-500">
+            {{ t('点顶部「应用配置」后删除') }}
+          </div>
+          <div v-else class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+            <button
+              type="button"
+              @click="copyNodeConfig(item)"
+              class="cg-btn-sm cg-btn-secondary"
+            >
+              <CgIcon v-if="copiedKey === `single-${item.key}`" name="check" :size="13" />{{ copiedKey === `single-${item.key}` ? t('已复制') : t('复制配置') }}
+            </button>
+            <button
+              v-if="item.can_reset_password"
+              type="button"
+              :disabled="busyKey === `rst-${item.key}`"
+              @click="resetInboundPassword(item)"
+              class="cg-btn-sm cg-btn-secondary"
+            >
+              <CgSpinner v-if="busyKey === `rst-${item.key}`" :size="13" />{{ busyKey === `rst-${item.key}` ? t('重置中…') : t('重置密码') }}
+            </button>
+            <button
+              type="button"
+              :disabled="busyKey === `del-${item.key}`"
+              @click="deleteInbound(item)"
+              class="cg-btn-sm cg-btn-danger"
+            >
+              <CgSpinner v-if="busyKey === `del-${item.key}`" :size="13" inherit />{{ busyKey === `del-${item.key}` ? t('删除中…') : t('删除') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 集群成员节点 -->
+    <section
+      v-if="clusterMemberCount > 0 || (state.cluster_client_nodes && state.cluster_client_nodes.length > 0)"
+      id="cluster-nodes-section"
+      class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-wrap min-w-0">
+          <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员节点') }}</h2>
+          <span
+            v-if="state.cluster_client_nodes && state.cluster_client_nodes.length"
+            class="px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
+          >
+            {{ t('已加入客户端 {n}', { n: state.cluster_client_nodes.length }) }}
+          </span>
+        </div>
+        <button
+          v-if="clusterMemberCount > 0"
+          id="cluster-nodes-refresh"
+          type="button"
+          :disabled="clusterNodesLoading"
+          @click="loadClusterNodes"
+          class="cg-btn-sm cg-btn-secondary"
+        >
+          <CgSpinner v-if="clusterNodesLoading" :size="13" />
+          <CgIcon v-else name="refresh" :size="13" />
+          <span>{{ clusterNodesLoading ? t('刷新中…') : t('刷新') }}</span>
+        </button>
+      </div>
+
+      <div
+        v-if="clusterNodesError"
+        role="alert"
+        class="rounded-xl bg-rose-50 border border-rose-200/80 px-4 py-3 text-xs text-rose-700"
+      >
+        {{ clusterNodesError }}
+      </div>
+
+      <div
+        v-if="clusterNodesLoading && !clusterNodes.length"
+        class="py-6 text-center text-sm text-slate-500 inline-flex items-center justify-center gap-2 w-full"
+      >
+        <CgSpinner :size="14" /><span>{{ t('正在获取集群成员节点…') }}</span>
+      </div>
+
+      <div v-else-if="clusterNodes.length" class="space-y-3">
+        <div
+          v-for="m in clusterNodes"
+          :key="m.instance || m.id || m.name"
+          class="rounded-2xl border border-slate-200/80 overflow-hidden"
+        >
+          <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="cg-live" :class="m.ok ? 'is-ok' : 'is-warn'"></span>
+              <span class="font-bold text-sm text-slate-900 cg-wrap">{{ m.name || m.url }}</span>
+            </div>
+            <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).length }) }}</span>
+            <span v-else-if="m.reason === 'old_version'" class="text-xs text-amber-700">{{ t('版本过低') }}</span>
+            <span v-else class="text-xs text-amber-700">{{ t('暂无法获取节点') }}</span>
+          </div>
+
+          <div v-if="!m.ok" class="px-4 py-3 text-xs text-slate-500">
+            {{ m.reason === 'old_version' ? t('对方版本过低，请升级至 v1.60 及以上版本后重试。') : (m.error || t('对方暂不可达，或面板版本较旧暂不支持节点列表接口。')) }}
+          </div>
+          <div v-else-if="!(m.nodes || []).length" class="px-4 py-3 text-xs text-slate-500">
+            {{ t('该成员暂无入站节点') }}
+          </div>
+          <div v-else class="divide-y divide-slate-100">
+            <div
+              v-for="item in m.nodes"
+              :key="(m.instance || m.name) + ':' + item.key"
+              class="px-4 py-3 transition flex flex-wrap items-center justify-between gap-3"
+              :class="item.pending_delete ? 'bg-slate-50/60' : 'hover:bg-emerald-50/35'"
+            >
+              <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span
+                    class="font-bold text-sm cg-wrap"
+                    :class="item.pending_delete ? 'text-slate-400 line-through' : 'text-slate-900'"
+                  >{{ item.name }}</span>
+                  <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :title="nodeStateText(item)">
+                    {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
+                  </span>
+                </div>
+                <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+                  <span>{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ item.port }}</bdi></span>
+                  <template v-if="!item.pending_delete">
+                    <span class="text-slate-300" aria-hidden="true">·</span>
+                    <span :title="item.traffic_detail || ''">
+                      {{ t('流量') }} <bdi dir="ltr" class="font-mono">{{ item.traffic_display || '0 B' }}</bdi>
+                    </span>
+                  </template>
+                </div>
+              </div>
+
+              <div v-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+                <button
+                  type="button"
+                  @click="copyClusterNodeConfig(m, item)"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgIcon v-if="copiedKey === `cluster-${m.instance}:${item.key}`" name="check" :size="13" />{{ copiedKey === `cluster-${m.instance}:${item.key}` ? t('已复制') : t('复制配置') }}
+                </button>
+                <button
+                  v-if="!isClusterNodeAdded(m, item)"
+                  type="button"
+                  :disabled="busyKey === `cl-add-${m.instance}:${item.key}`"
+                  @click="addClusterNodeToClient(m, item)"
+                  class="cg-btn-sm cg-btn-primary"
+                >
+                  <CgSpinner v-if="busyKey === `cl-add-${m.instance}:${item.key}`" :size="13" light />{{ busyKey === `cl-add-${m.instance}:${item.key}` ? t('添加中…') : t('添加到客户端') }}
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  :disabled="busyKey === `cl-del-${m.instance}:${item.key}`"
+                  @click="removeClusterNodeFromClient(m, item)"
+                  class="cg-btn-sm cg-btn-danger"
+                >
+                  <CgSpinner v-if="busyKey === `cl-del-${m.instance}:${item.key}`" :size="13" inherit />{{ busyKey === `cl-del-${m.instance}:${item.key}` ? t('移出中…') : t('移出客户端') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-else-if="!clusterNodesError && !orphanClusterClientNodes.length"
+        class="py-6 text-center text-xs text-slate-500"
+      >
+        {{ t('暂无集群成员节点') }}
+      </div>
+
+      <!-- Offline / removed cluster member nodes still present in this server's client subscription -->
+      <div
+        v-if="orphanClusterClientNodes.length"
+        id="cluster-client-orphans"
+        class="rounded-2xl border border-slate-200/80 overflow-hidden"
+      >
+        <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-xs text-slate-700">{{ t('已加入客户端的其他集群节点') }}</span>
+          <span class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: orphanClusterClientNodes.length }) }}</span>
+        </div>
+        <div class="divide-y divide-slate-100">
+          <div
+            v-for="cn in orphanClusterClientNodes"
+            :key="cn.id"
+            class="px-4 py-3 transition hover:bg-emerald-50/35 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-sm text-slate-900 cg-wrap">{{ cn.name }}</span>
+                <span class="cg-node-proto is-live">{{ cn.kind_label || cn.kind }}</span>
+              </div>
+              <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+                <span v-if="cn.member_name">{{ cn.member_name }}</span>
+                <span v-if="cn.member_name && cn.port" class="text-slate-300" aria-hidden="true">·</span>
+                <span v-if="cn.port">{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ cn.port }}</bdi></span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+              <button
+                v-if="cn.single_config"
+                type="button"
+                @click="copyRaw(cn.single_config, `cluster-saved-${cn.id}`)"
+                class="cg-btn-sm cg-btn-secondary"
+              >
+                <CgIcon v-if="copiedKey === `cluster-saved-${cn.id}`" name="check" :size="13" />{{ copiedKey === `cluster-saved-${cn.id}` ? t('已复制') : t('复制配置') }}
+              </button>
+              <button
+                type="button"
+                :disabled="busyKey === `cl-del-${cn.id}`"
+                @click="removeClusterNodeFromClient(cn)"
+                class="cg-btn-sm cg-btn-danger"
+              >
+                <CgSpinner v-if="busyKey === `cl-del-${cn.id}`" :size="13" inherit />{{ busyKey === `cl-del-${cn.id}` ? t('移出中…') : t('移出客户端') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 添加节点弹框 -->
+    <Teleport to="body">
+      <Transition name="cg-modal">
+        <div
+          v-if="showAddInboundModal"
+          id="add-node-modal"
+          class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
+          @click.self="closeAddInboundModal"
+        >
+          <div
+            v-cg-dialog
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-node-dialog-title"
+            tabindex="-1"
+            class="cg-modal-panel cg-nodes-add w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
+            @keydown.esc="closeAddInboundModal"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 id="add-node-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('添加节点') }}</h2>
+                <span v-if="!state.custom_server_enabled" class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                  {{ t('安全默认策略') }}
+                </span>
+              </div>
+              <button
+                type="button"
+                @click="closeAddInboundModal"
+                class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer shrink-0"
+                :aria-label="t('关闭')"
+              >✕</button>
+            </div>
+
+            <form @submit.prevent="submitAddInbound">
+              <div class="space-y-4">
+                <div>
+                  <label for="kind" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('协议类型') }}</label>
+                  <select
+                    id="kind"
+                    data-autofocus
+                    v-model="inboundForm.kind"
+                    name="kind"
+                    class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                  >
+                    <!-- customOnly protocols (VLESS XHTTP) are listed only with the custom server on -->
+                    <template v-for="p in PROTOCOLS" :key="p.value">
+                      <option v-if="!p.customOnly || state.custom_server_enabled" :value="p.value">
+                        {{ p.label }}
+                      </option>
+                    </template>
+                  </select>
+                  <p id="protocol-desc" class="mt-2 text-xs font-medium text-emerald-700 flex items-center gap-1.5">
+                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span>{{ currentProtocol.label }}：{{ t(currentProtocol.desc) }}</span>
+                  </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label for="nm" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('节点名称') }}</label>
+                    <input
+                      id="nm"
+                      v-model="inboundForm.name"
+                      name="name"
+                      :placeholder="t('默认 {name}', { name: currentDefaultName })"
+                      class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label for="port" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('监听端口') }}</label>
+                    <input
+                      id="port"
+                      v-model="inboundForm.port"
+                      name="port"
+                      inputmode="numeric"
+                      :placeholder="t('留空随机端口')"
+                      class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Dynamic protocol options: animated smoothly to each protocol's natural height -->
+              <div ref="optWrapEl" class="cg-opt-wrap">
+                <div ref="optInnerEl" class="pb-1">
+                  <div
+                    v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
+                    class="pt-4 space-y-4"
+                  >
+                    <div v-if="sniEditable">
+                      <label for="sni" class="block text-xs font-semibold text-slate-700 mb-1.5">SNI</label>
+                      <input
+                        id="sni"
+                        v-model="inboundForm.sni"
+                        name="sni"
+                        autocomplete="off"
+                        spellcheck="false"
+                        :placeholder="t('留空随机抽取内置域名')"
+                        class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                      />
+                    </div>
+
+                    <!-- Non-locked protocol options (TUIC / TrustTunnel / Mieru / HTTP / SOCKS5) -->
+                    <template v-if="inboundForm.kind === 'tuic'">
+                      <div>
+                        <label for="tuic_cc" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('拥塞控制') }}</label>
+                        <select
+                          id="tuic_cc"
+                          v-model="inboundForm.tuic_cc"
+                          name="tuic_cc"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="bbr">{{ t('bbr (默认)') }}</option>
+                          <option value="cubic">cubic</option>
+                          <option value="new_reno">new_reno</option>
+                        </select>
+                      </div>
+                    </template>
+
+                    <template v-else-if="inboundForm.kind === 'trusttunnel'">
+                      <div>
+                        <label for="tt_cc" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('拥塞控制') }}</label>
+                        <select
+                          id="tt_cc"
+                          v-model="inboundForm.tt_cc"
+                          name="tt_cc"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="bbr">{{ t('bbr (默认)') }}</option>
+                          <option value="cubic">cubic</option>
+                        </select>
+                      </div>
+                    </template>
+
+                    <template v-else-if="inboundForm.kind === 'mieru'">
+                      <div>
+                        <label for="mieru_transport" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('传输协议') }}</label>
+                        <select
+                          id="mieru_transport"
+                          v-model="inboundForm.mieru_transport"
+                          name="mieru_transport"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="TCP">{{ t('TCP (默认)') }}</option>
+                          <option value="UDP">UDP</option>
+                        </select>
+                      </div>
+                    </template>
+
+                    <template v-else-if="inboundForm.kind === 'http'">
+                      <div>
+                        <label for="http_tls" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('启用 TLS') }}</label>
+                        <select
+                          id="http_tls"
+                          v-model="inboundForm.http_tls"
+                          name="http_tls"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="1">{{ state.certs_present ? t('启用 (默认)') : t('启用') }}</option>
+                          <option value="0">{{ state.certs_present ? t('不启用') : t('不启用 (默认)') }}</option>
+                        </select>
+                      </div>
+                    </template>
+
+                    <template v-else-if="inboundForm.kind === 'socks'">
+                      <div>
+                        <label for="socks_tls" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('启用 TLS') }}</label>
+                        <select
+                          id="socks_tls"
+                          v-model="inboundForm.socks_tls"
+                          name="socks_tls"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="1">{{ state.certs_present ? t('启用 (默认)') : t('启用') }}</option>
+                          <option value="0">{{ state.certs_present ? t('不启用') : t('不启用 (默认)') }}</option>
+                        </select>
+                      </div>
+                    </template>
+
+                    <!-- Custom server: options locked by safe defaults can be typed in; blank = default -->
+                    <div v-if="state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div v-for="f in ADV_FIELDS[inboundForm.kind]" :key="inboundForm.kind + f.key" :class="{ 'sm:col-span-2': f.wide }">
+                        <label :for="'adv-' + f.key" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t(f.desc) }}</label>
+                        <select
+                          v-if="f.options"
+                          :id="'adv-' + f.key"
+                          v-model="inboundForm.adv[f.key]"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option v-for="o in f.options" :key="o.value" :value="o.value">{{ t(o.desc) }}</option>
+                        </select>
+                        <input
+                          v-else
+                          :id="'adv-' + f.key"
+                          v-model="inboundForm.adv[f.key]"
+                          dir="ltr"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :placeholder="f.key === 'host' ? t('留空使用本机域名') : t('留空自动生成')"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-end gap-2.5 pt-4">
+                <button type="button" @click="closeAddInboundModal" class="cg-btn-secondary h-10 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center cursor-pointer">{{ t('取消') }}</button>
+                <button
+                  type="submit"
+                  :disabled="busyKey === 'add-inbound'"
+                  class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <CgSpinner v-if="busyKey === 'add-inbound'" :size="14" light />{{ busyKey === 'add-inbound' ? t('正在添加…') : t('添加入站节点') }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+  </div>
+</template>

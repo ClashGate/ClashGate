@@ -1,8 +1,11 @@
 """Traffic stats, core updates, and panel self-upgrade. Moved out of panel.py unchanged."""
+import datetime
 import gzip
+import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import socket
@@ -28,6 +31,18 @@ def bind():
 
 # ---------------------------------------------------------------- Traffic stats & Update helpers
 TRAFFIC_LOCK = threading.Lock()
+_CONN_SEEN = {}
+
+
+def _format_bytes(b: int) -> str:
+    b = max(0, int(b))
+    if b >= 1024 ** 3:
+        return f"{b / (1024 ** 3):.2f} GB"
+    if b >= 1024 ** 2:
+        return f"{b / (1024 ** 2):.1f} MB"
+    if b >= 1024:
+        return f"{b / 1024:.0f} KB"
+    return f"{b} B"
 
 
 def format_traffic_gb(total_bytes: int) -> str:
@@ -36,16 +51,7 @@ def format_traffic_gb(total_bytes: int) -> str:
 
 
 def format_traffic_detail(up_bytes: int, down_bytes: int) -> str:
-    def _fmt(b: int) -> str:
-        b = max(0, int(b))
-        if b >= 1024 ** 3:
-            return f"{b / (1024 ** 3):.2f} GB"
-        if b >= 1024 ** 2:
-            return f"{b / (1024 ** 2):.1f} MB"
-        if b >= 1024:
-            return f"{b / 1024:.0f} KB"
-        return f"{b} B"
-    return f"↑ {_fmt(up_bytes)} · ↓ {_fmt(down_bytes)}"
+    return f"↑ {_format_bytes(up_bytes)} · ↓ {_format_bytes(down_bytes)}"
 
 
 def _controller_uses_tls(env: dict = None) -> bool:
@@ -62,44 +68,136 @@ def _controller_uses_tls(env: dict = None) -> bool:
     return True
 
 
-def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
-    """Query Mihomo controller /connections for (uploadTotal, downloadTotal) in bytes."""
+def _fetch_mihomo_connections(env: dict = None) -> tuple:
+    """Query Mihomo controller /connections for (uploadTotal, downloadTotal, connections)."""
     from cg_cluster import _controller
     data = _controller("GET", "/connections", env=env, timeout=1.5)
     if isinstance(data, dict) and ("uploadTotal" in data or "downloadTotal" in data):
         up = max(0, int(data.get("uploadTotal") or 0))
         down = max(0, int(data.get("downloadTotal") or 0))
-        return up, down
-    return None, None
+        conns = data.get("connections")
+        return up, down, conns if isinstance(conns, list) else []
+    return None, None, []
+
+
+def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
+    """Query Mihomo controller /connections for (uploadTotal, downloadTotal) in bytes."""
+    up, down, _ = _fetch_mihomo_connections(env)
+    return up, down
+
+
+def _read_traffic_disk() -> tuple:
+    saved = {"base_up": 0, "base_down": 0, "last_up": 0, "last_down": 0, "updated_at": 0}
+    by_node = {}
+    conn_seen = {}
+    try:
+        with open(TRAFFIC_JSON) as f:
+            d = json.load(f)
+            if isinstance(d, dict):
+                for k in saved:
+                    if k in d:
+                        saved[k] = max(0, int(d[k] or 0))
+                raw_nodes = d.get("by_node")
+                if isinstance(raw_nodes, dict):
+                    for name, slot in raw_nodes.items():
+                        if isinstance(name, str) and name and not name.startswith(CLUSTER_LISTENER_PREFIX) and isinstance(slot, dict):
+                            by_node[name] = {
+                                "up": max(0, int(slot.get("up") or 0)),
+                                "down": max(0, int(slot.get("down") or 0)),
+                            }
+                raw_seen = d.get("conn_seen")
+                if isinstance(raw_seen, dict):
+                    for cid, pair in raw_seen.items():
+                        if isinstance(cid, str) and cid and isinstance(pair, list) and len(pair) == 2:
+                            conn_seen[cid] = (max(0, int(pair[0] or 0)), max(0, int(pair[1] or 0)))
+    except Exception:
+        pass
+    return saved, by_node, conn_seen
+
+
+def _format_node_traffic_view(by_node: dict) -> dict:
+    node_view = {}
+    for name, slot in by_node.items():
+        nu, nd = slot["up"], slot["down"]
+        nt = nu + nd
+        node_view[name] = {
+            "up_bytes": nu,
+            "down_bytes": nd,
+            "total_bytes": nt,
+            "display": _format_bytes(nt),
+            "detail": format_traffic_detail(nu, nd),
+        }
+    return node_view
+
+
+def get_cached_traffic_by_node() -> dict:
+    """Read persisted per-node traffic without polling Mihomo (fast path for cluster peer RPCs)."""
+    _, by_node, _ = _read_traffic_disk()
+    return _format_node_traffic_view(by_node)
 
 
 def get_traffic_stats(env: dict = None) -> dict:
-    """Compute cumulative proxied traffic across Mihomo restarts by snapshotting /connections totals to traffic.json."""
-    with TRAFFIC_LOCK:
-        saved = {"base_up": 0, "base_down": 0, "last_up": 0, "last_down": 0, "updated_at": 0}
-        try:
-            with open(TRAFFIC_JSON) as f:
-                d = json.load(f)
-                if isinstance(d, dict):
-                    for k in saved:
-                        if k in d:
-                            saved[k] = max(0, int(d[k] or 0))
-        except Exception:
-            pass
+    """Compute cumulative proxied traffic (total and per-inbound) across Mihomo restarts."""
+    if env is None:
+        env = read_env()
+    # Controller is disabled in no-cert mode; avoid 6s loopback timeout polls on every request.
+    if (env.get("MODE") or "").strip() == "no-cert" and not is_custom_config_mode():
+        cur_up, cur_down, conns = None, None, []
+    else:
+        # Poll Mihomo controller outside TRAFFIC_LOCK so network latency never stalls other readers.
+        cur_up, cur_down, conns = _fetch_mihomo_connections(env)
 
-        cur_up, cur_down = fetch_mihomo_connections_totals(env)
+    with TRAFFIC_LOCK:
+        saved, by_node, disk_seen = _read_traffic_disk()
+        if not _CONN_SEEN and disk_seen:
+            _CONN_SEEN.update(disk_seen)
+
         if cur_up is not None and cur_down is not None:
             # If Mihomo restarted, current session counters reset below last recorded session counters
             if cur_up < saved["last_up"] or cur_down < saved["last_down"]:
                 saved["base_up"] += saved["last_up"]
                 saved["base_down"] += saved["last_down"]
-            if (cur_up != saved["last_up"] or cur_down != saved["last_down"]
+                _CONN_SEEN.clear()
+
+            # Simple per-inbound delta tracking by active connection ID.
+            next_seen = {}
+            node_dirty = False
+            for c in conns:
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get("id") or "")
+                if not cid:
+                    continue
+                meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
+                name = str(meta.get("inboundName") or "").strip()
+                if name.startswith(CLUSTER_LISTENER_PREFIX):
+                    continue
+                c_up = max(0, int(c.get("upload") or 0))
+                c_down = max(0, int(c.get("download") or 0))
+                prev_up, prev_down = _CONN_SEEN.get(cid, (0, 0))
+                d_up = c_up - prev_up if c_up >= prev_up else c_up
+                d_down = c_down - prev_down if c_down >= prev_down else c_down
+                next_seen[cid] = (c_up, c_down)
+                if name and (d_up > 0 or d_down > 0):
+                    slot = by_node.setdefault(name, {"up": 0, "down": 0})
+                    slot["up"] += d_up
+                    slot["down"] += d_down
+                    node_dirty = True
+            _CONN_SEEN.clear()
+            _CONN_SEEN.update(next_seen)
+
+            if (node_dirty or cur_up != saved["last_up"] or cur_down != saved["last_down"]
                     or int(time.time()) - saved["updated_at"] >= 10):
                 saved["last_up"] = cur_up
                 saved["last_down"] = cur_down
                 saved["updated_at"] = int(time.time())
+                disk = dict(saved)
+                if by_node:
+                    disk["by_node"] = by_node
+                if next_seen:
+                    disk["conn_seen"] = {cid: [u, d] for cid, (u, d) in next_seen.items()}
                 try:
-                    atomic_write(TRAFFIC_JSON, json.dumps(saved, indent=2) + "\n", 0o600)
+                    atomic_write(TRAFFIC_JSON, json.dumps(disk, indent=2, ensure_ascii=False) + "\n", 0o600)
                 except Exception:
                     pass
         total_up = saved["base_up"] + saved["last_up"]
@@ -112,10 +210,11 @@ def get_traffic_stats(env: dict = None) -> dict:
             "total_gb": round(total_bytes / (1024 ** 3), 2),
             "display": format_traffic_gb(total_bytes),
             "detail": format_traffic_detail(total_up, total_down),
+            "by_node": _format_node_traffic_view(by_node),
         }
 
 
-def start_traffic_poller(interval: int = 30):
+def start_traffic_poller(interval: int = 15):
     def _loop():
         while True:
             try:
@@ -740,9 +839,13 @@ def _apply_auto_update():
         save_update_check(data)
         return
     # Mark first: the update restarts this service, so nothing after it would run.
-    data["auto_applied_at"] = int(time.time())
-    save_update_check(data)
-    err = start_upgrade_job(cmd_bin)
+    with LOCK:
+        cur = load_upgrade_status()
+        if cur.get("state") == "running" and time.time() - float(cur.get("started_at") or 0) < 600:
+            return
+        data["auto_applied_at"] = int(time.time())
+        save_update_check(data)
+        err = start_upgrade_job(cmd_bin)
     if err:
         sys.stderr.write(f"auto update failed to start: {err}\n")
         return
@@ -760,6 +863,153 @@ def start_weekly_update_check():
                 sys.stderr.write(f"weekly update check failed: {e}\n")
             time.sleep(3600)
     threading.Thread(target=_loop, name="update-check", daemon=True).start()
+
+
+# ---------------------------------------------------------------- Anonymous telemetry (TelemetryDeck v3)
+_TELEMETRY_APP_ID = "C98312A9-732E-46C9-802B-45C746BBC324"
+_TELEMETRY_ENDPOINT = "https://nom.telemetrydeck.com/v3/com.clsahgate/"
+_TELEMETRY_INTERVAL = 86400   # at most one anonymous heartbeat per 24 hours
+_TELEMETRY_LOCK = threading.Lock()
+
+
+def _telemetry_disabled() -> bool:
+    """True when telemetry is opted out via env vars, preview mode, or panel settings."""
+    if os.environ.get("CLASHGATE_PREVIEW") == "1":
+        return True
+    for var in ("CLASHGATE_NO_TELEMETRY", "DO_NOT_TRACK"):
+        if os.environ.get(var, "").strip().lower() in ("1", "true", "yes", "on"):
+            return True
+    return not load_panel_settings().get("telemetry_enabled", True)
+
+
+def _telemetry_state_path() -> str:
+    return os.path.join(CS_ROOT, "telemetry.json")
+
+
+def _load_telemetry_state() -> dict:
+    """Load local random salt + last_sent timestamp (excluded from backups so installs never share salts)."""
+    path = _telemetry_state_path()
+    salt = ""
+    last_sent = 0
+    try:
+        with open(path) as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            s = str(raw.get("salt") or "").strip()
+            if re.fullmatch(r"[0-9a-f]{32}", s):
+                salt = s
+            last_sent = max(0, int(raw.get("last_sent") or 0))
+    except Exception:
+        pass
+    if not salt:
+        salt = secrets.token_hex(16)
+        try:
+            atomic_write(path, json.dumps({"salt": salt, "last_sent": last_sent}) + "\n", 0o600)
+        except Exception:
+            pass
+    return {"salt": salt, "last_sent": last_sent}
+
+
+def _detect_linux_distro() -> str:
+    """Return generic lowercase distro ID (e.g. debian, ubuntu, alpine) with no version or hostname."""
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("ID="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'").lower()
+                    if re.fullmatch(r"[a-z0-9._-]{1,24}", val):
+                        return val
+    except OSError:
+        pass
+    return "linux"
+
+
+def _telemetry_client_user(salt: str, now_utc: datetime.datetime = None) -> str:
+    """Monthly-rotating SHA-256 anonymous user hash: supports DAU/WAU/MAU without cross-month tracking."""
+    dt = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    return hashlib.sha256(f"{salt}:{dt.strftime('%Y-%m')}".encode("utf-8")).hexdigest()
+
+
+def _build_telemetry_signal(salt: str, now_utc: datetime.datetime = None) -> dict:
+    """Build minimal non-sensitive TelemetryDeck v3 heartbeat payload (no IP, domain, nodes, or traffic)."""
+    dt = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    env = read_env()
+    lang = str(env.get("CLASHGATE_LANG") or "zh").strip().lower()
+    if lang not in ("zh", "en", "ru", "fa"):
+        lang = "zh"
+    try:
+        channel = str(resolve_update_target().get("channel") or "stable")
+    except Exception:
+        channel = "stable"
+    try:
+        arch = detect_cpu_arch()
+    except Exception:
+        arch = "unknown"
+    is_test = os.environ.get("CLASHGATE_TELEMETRY_TEST", "").strip().lower() in ("1", "true", "yes")
+    return {
+        "appID": _TELEMETRY_APP_ID,
+        "clientUser": _telemetry_client_user(salt, dt),
+        "type": "ClashGate.heartbeat",
+        "receivedAt": dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "isTestMode": is_test,
+        "appVersion": VERSION,
+        "TelemetryDeck.AppInfo.version": VERSION,
+        "TelemetryDeck.Device.architecture": arch,
+        "TelemetryDeck.Device.operatingSystem": _detect_linux_distro(),
+        "TelemetryDeck.Device.platform": "linux",
+        "ClashGate.channel": channel,
+        "ClashGate.lang": lang,
+    }
+
+
+def _send_telemetry_heartbeat(force: bool = False) -> bool:
+    """Send at most one silent anonymous heartbeat per 24 h. Failures are ignored silently."""
+    if _telemetry_disabled():
+        return False
+    with _TELEMETRY_LOCK:
+        st = _load_telemetry_state()
+        now = int(time.time())
+        if not force and st["last_sent"] and now - st["last_sent"] < _TELEMETRY_INTERVAL:
+            return False
+        sig = _build_telemetry_signal(st["salt"])
+        body = json.dumps([sig], ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            _TELEMETRY_ENDPOINT,
+            data=body,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "User-Agent": f"ClashGate/{VERSION}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if 200 <= getattr(resp, "status", 200) < 300:
+                    try:
+                        atomic_write(
+                            _telemetry_state_path(),
+                            json.dumps({"salt": st["salt"], "last_sent": now}) + "\n",
+                            0o600,
+                        )
+                    except Exception:
+                        pass
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def _start_telemetry_reporter(initial_delay: float = 180.0):
+    """Background daemon: sends an anonymous daily heartbeat when telemetry is enabled."""
+    def _loop():
+        time.sleep(initial_delay)
+        while True:
+            try:
+                _send_telemetry_heartbeat()
+            except Exception:
+                pass
+            time.sleep(3600)
+    threading.Thread(target=_loop, name="telemetry", daemon=True).start()
 
 
 _CORE_UPDATE_TASK_LOCK = threading.Lock()
@@ -879,6 +1129,33 @@ def update_mihomo_core_direct(swap_lock=None) -> tuple:
         msg = f"Mihomo 内核已更新至 {latest_tag} 并重启生效。"
     record_core_check(latest_tag, latest_tag, False)
     return changed, local_ver, latest_tag, msg
+
+
+def run_sync_core_update() -> str:
+    """Serialize synchronous core update (e.g. MCP) with async UI core updates without holding LOCK across downloads."""
+    with _CORE_UPDATE_TASK_LOCK:
+        if _CORE_UPDATE_TASK["running"]:
+            raise RuntimeError("Mihomo 内核更新正在进行中，请稍候")
+        _CORE_UPDATE_TASK["running"] = True
+        _CORE_UPDATE_TASK["ok"] = None
+        _CORE_UPDATE_TASK["msg"] = "正在检查并更新 Mihomo 内核，请稍候…"
+        _CORE_UPDATE_TASK["started_at"] = time.time()
+        _CORE_UPDATE_TASK["finished_at"] = 0.0
+    ok = False
+    msg = ""
+    try:
+        _, _, _, msg = update_mihomo_core_direct(swap_lock=LOCK)
+        ok = True
+        return msg
+    except Exception as e:
+        msg = f"更新内核失败：{e}"
+        raise
+    finally:
+        with _CORE_UPDATE_TASK_LOCK:
+            _CORE_UPDATE_TASK["running"] = False
+            _CORE_UPDATE_TASK["ok"] = ok
+            _CORE_UPDATE_TASK["msg"] = msg
+            _CORE_UPDATE_TASK["finished_at"] = time.time()
 
 
 def start_background_core_update() -> dict:

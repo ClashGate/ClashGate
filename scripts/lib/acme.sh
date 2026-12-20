@@ -5,7 +5,7 @@
 acme_fetch_install() {
   local home=$1 ver=$2 email=${3:-} tmp opts=()
   tmp=$(mktemp -d)
-  if ! curl -fsSL --retry 3 "https://github.com/acmesh-official/acme.sh/archive/refs/tags/$ver.tar.gz" \
+  if ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 "https://github.com/acmesh-official/acme.sh/archive/refs/tags/$ver.tar.gz" \
       | tar -xz -C "$tmp" --strip-components=1; then
     rm -rf "$tmp"; return 1
   fi

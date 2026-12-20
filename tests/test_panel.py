@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -520,7 +520,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         self.assertEqual((again["kind"], again["client"]), ("vless-xhttp", cli))
         ib = read(os.path.join(REPO, "panel/web/src/composables/useInbounds.js"))
         self.assertIn("customOnly: true", ib[ib.index("value: 'vless-xhttp'"):][:400])
-        page = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+        page = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         self.assertIn('<option v-if="!p.customOnly || state.custom_server_enabled"', page)
 
     def test_no_zero_rtt_and_tls_by_default(self):
@@ -542,7 +542,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
 
     def test_form_shows_the_locked_options_in_custom_mode(self):
         src = os.path.join(REPO, "panel/web/src")
-        page = read(os.path.join(src, "pages/InboundsPage.vue"))
+        page = read(os.path.join(src, "pages/NodesPage.vue"))
         badge = page[:page.index("t('安全默认策略')")][-200:]
         self.assertIn('v-if="!state.custom_server_enabled"', badge)
         self.assertNotIn("lockedNote", page)
@@ -1034,13 +1034,13 @@ class ClusterTest(unittest.TestCase):
         self.assertFalse(P._deferring() or P._STAGED["on"])
 
     def test_join_and_connect_stage_when_asked(self):
-        h = read(os.path.join(REPO, "panel/cg_http.py"))
+        h = read(os.path.join(REPO, "panel/cg_http_cluster.py"))
         for fn in ("def do_cluster_join", "def do_cluster_connect"):
             body = h[h.index(fn):]
             body = body[:body.index("\n    def ", 10)]
             self.assertIn('_CLUSTER_BATCH.defer = 1 if form.get("defer") == "1" else 0', body, fn)
             self.assertIn("_CLUSTER_BATCH.defer = 0", body[body.index("finally:"):], fn)
-        self.assertIn('if path == "/api/cluster/apply":', h)
+        self.assertIn('if path == "/api/cluster/apply":', read(os.path.join(REPO, "panel/cg_http.py")))
         cl = read(os.path.join(REPO, "panel/cg_cluster.py"))
         self.assertIn('**({"defer": "1"} if _deferring() else {})', cl[cl.index("def cluster_pair"):])
         mesh = cl[cl.index("# 3. link members with each other"):]
@@ -1270,7 +1270,7 @@ class ClusterTest(unittest.TestCase):
         self.assertNotEqual(a["uuid"], b["uuid"])
         self.assertEqual(json.loads(read(P.CLUSTER_JSON))["inbound"]["port"], a["port"])
         self.assertIn(a["port"], P.used_ports(P.read_env()))
-        src = read(os.path.join(REPO, "panel/cg_cluster.py")) + read(os.path.join(REPO, "panel/cg_http.py"))
+        src = read(os.path.join(REPO, "panel/cg_cluster.py")) + read(os.path.join(REPO, "panel/cg_http_cluster.py"))
         self.assertEqual(src.count('"in": {"uuid": inb["uuid"]}'), 2)   # cluster_pair and the join handler
         self.assertNotIn('"in": {k: inb[k]', src)
 
@@ -1375,7 +1375,8 @@ class ClusterTest(unittest.TestCase):
             self.assertIn("reload_core(", body, fn)
             self.assertIn("restart=True", body, fn)
             self.assertNotIn('rc, out = run([SYSTEMCTL, "restart", "mihomo"])', body, fn)
-        ref = cfg[cfg.index("def refresh_template_if_flagged"):]
+        pend = read(os.path.join(REPO, "panel/cg_pending.py"))
+        ref = pend[pend.index("def refresh_template_if_flagged"):]
         ref = ref[:ref.index("\ndef ", 10)]
         self.assertIn("reload_core(", ref)
         self.assertNotIn("restart=True", ref)
@@ -1466,7 +1467,7 @@ class ClusterTest(unittest.TestCase):
             self.assertIn(needle, ov)
         cl = read(os.path.join(src, "composables/useCluster.js"))
         self.assertIn("clusterTask.steps.push(clusterTask.stage)", cl)
-        for f in ("App.vue", "pages/ClusterPage.vue", "pages/InboundsPage.vue"):
+        for f in ("App.vue", "pages/ClusterPage.vue", "pages/InboundsPage.vue", "pages/NodesPage.vue"):
             self.assertNotIn('class="cg-spin', read(os.path.join(src, f)), f)
         self.assertIn("@keyframes cg-spinner-dash", read(os.path.join(src, "style.css")))
 
@@ -1503,7 +1504,7 @@ class ClusterTest(unittest.TestCase):
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         self.assertEqual(h.count('"single_config": "" if is_pending else'), 2)
         self.assertEqual(h.count("if not is_pending:\n                all_proxies.append(proxy)"), 2)
-        page = read(os.path.join(REPO, "panel/web/src/pages/InboundsPage.vue"))
+        page = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
         self.assertIn('@click="copyNodeConfig(item)"', page)
         self.assertIn('@click="copyAllNodeConfigs"', page)
         fn = page[page.index("function copyNodeConfig"):page.index("function copyAllNodeConfigs")]
@@ -1565,8 +1566,8 @@ class ClusterTest(unittest.TestCase):
         when there is one) and a row has no status pill: its protocol tag's flowing border shows the
         state, and waiting for 应用配置 wins over running so the counts and the rows agree."""
         src = os.path.join(REPO, "panel/web/src")
-        page = read(os.path.join(src, "pages/InboundsPage.vue"))
-        row = page[page.index('v-for="item in state.inbounds"'):page.index("<!-- Actions:")]
+        page = read(os.path.join(src, "pages/NodesPage.vue"))
+        row = page[page.index('v-for="item in state.inbounds"'):page.index('v-if="item.pending_delete"')]
         self.assertIn('class="cg-node-proto" :class="`is-${nodeState(item)}`"', row)
         self.assertNotIn("rounded-full", row)          # the per-row status pill is gone
         self.assertNotIn("t('运行中')", row)
@@ -1575,8 +1576,11 @@ class ClusterTest(unittest.TestCase):
         self.assertLess(fn.index("item.pending_reload || item.pending_delete"), fn.index("item.listening"))
         head = page[page.index("t('入站节点')"):page.index('v-if="state.inbounds.length === 0"')]
         self.assertIn("nodeCounts.live", head)
-        self.assertIn("nodeCounts.pending", head)
+        self.assertIn('v-if="nodeCounts.pending"', head)
         self.assertIn('v-if="nodeCounts.down"', head)
+        self.assertIn('id="add-node-btn"', head)
+        self.assertIn('id="add-node-modal"', page)
+        self.assertIn("item.traffic_display", page)
         self.assertNotIn("liveNodeCount", page)
         css = read(os.path.join(src, "style.css"))
         # The tag occurs in both a shared colour rule and its own animation rule.
@@ -1597,8 +1601,9 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("t('连接失败')", row)
         self.assertIn("t('互联不完整')", row)
         head = cl[cl.index("t('集群成员')"):cl.index('v-for="m in state.cluster.members"')]
-        for k in ("memberCounts.ok", "memberCounts.bad", 'v-if="memberCounts.waiting"'):
+        for k in ("memberCounts.ok", 'v-if="memberCounts.bad"', 'v-if="memberCounts.waiting"'):
             self.assertIn(k, head)
+        self.assertIn("upgradeClusterMember(m)", row)
         self.assertIn("const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)", cl)
         for f in ("pages/OutboundsPage.vue", "pages/ClusterPage.vue"):
             self.assertNotIn("rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums",
@@ -1627,7 +1632,7 @@ class ClusterTest(unittest.TestCase):
                     self.assertIn('name="check"', btn, (fn, m.group(1)))
                 for bad in ("hover:bg-sky-50", "bg-sky-50 hover:bg-sky-100", "bg-rose-50 hover:bg-rose-100 text-rose-700"):
                     self.assertNotIn(bad, page, (fn, bad))
-        home = read(os.path.join(src, "pages/InboundsPage.vue"))
+        home = read(os.path.join(src, "pages/NodesPage.vue"))
         self.assertNotIn("cg-stack-ghost", home)
         self.assertIn('class="cg-opt-wrap"', home)
 
@@ -1636,11 +1641,13 @@ class ClusterTest(unittest.TestCase):
         cols = home.split('<div class="cg-home-col">')
         self.assertEqual(len(cols), 3)
         self.assertIn('id="sub-card"', cols[1])
-        self.assertIn("cg-home-in", cols[1])
         self.assertIn('id="zashboard-card"', cols[2])
-        self.assertIn("cg-home-add", cols[2])
+        nodes = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        self.assertIn("cg-nodes-list", nodes)
+        self.assertIn("cg-nodes-add", nodes)
         css = read(os.path.join(REPO, "panel/web/src/style.css"))
         self.assertIn(".cg-home-col {", css)
+        self.assertIn(".cg-nodes {", css)
 
     def test_leave_interrupts_a_running_check(self):
         """1.44: 退出集群 during 检查 is not refused: the check stops at its next step and the leave runs."""
@@ -2439,10 +2446,11 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("trap 'record_result $?' EXIT", sh)
         self.assertIn('rm -f "$FAILED_FILE"', sh)
         self.assertIn('line=${line//"$CF_TOKEN"/***}', sh)   # the token never goes into the file
-        # daily timer with back-off: after n failures in a row wait min(n, 3) days; the panel is never held back
-        self.assertIn("OnCalendar=daily", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
+        # 6-hour timer for ARI and ~6-day IP certs; domain certs back off min(n, 3) days, IP certs 6 h
+        self.assertIn("OnCalendar=*-*-* 00,06,12,18:00:00", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
         self.assertIn("ExecStart=/etc/clashgate/scripts/certctl.sh auto", read(os.path.join(REPO, "scripts/init/clashgate-cert.service")))
         self.assertIn("wait_days=$((fails < 3 ? fails : 3))", sh)
+        self.assertIn("6 * 3600 - 1800", sh)
         self.assertIn("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then", sh)
         self.assertLess(sh.index("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then"), sh.index("trap 'record_result $?' EXIT"))
         self.assertIn("builtin echo $((fails + 1))", sh)
@@ -2450,6 +2458,53 @@ class ManualCertTest(unittest.TestCase):
         self.assertGreater(sh.index("trap 'record_result $?' EXIT"), sh.index('if [[ $CERT_MODE == manual ]]; then'))
         page = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
         self.assertIn('v-if="state.cert_failure && certModeValue !== \'manual\'"', page)
+
+    def test_ip_certificate_support(self):
+        from cg_cert import is_ip_addr
+        for ip in ("203.0.113.10", "2001:db8::1", "[2001:db8::1]"):
+            self.assertTrue(is_ip_addr(ip), ip)
+        for bad in ("", "example.com", "999.0.0.1", "*.example.com"):
+            self.assertFalse(is_ip_addr(bad), bad)
+        # IPv6 URLs are bracketed in panel_base_url.
+        self.assertEqual(P.panel_base_url({"DOMAIN": "2001:db8::1", "PANEL_PORT": "8443"}, {}), "https://[2001:db8::1]:8443")
+        self.assertEqual(P.panel_base_url({"DOMAIN": "203.0.113.10", "PANEL_PORT": "443"}, {}), "https://203.0.113.10")
+        # IP failure messages do not tell users to configure DNS / Cloudflare.
+        for out, want in (
+            ("certctl: 80 端口被占用", "IP 证书需要临时使用 80 端口"),
+            ("socat: not found", "IP 证书需要 socat"),
+            ("boom", "IP 证书不支持 Cloudflare DNS"),
+        ):
+            msg = P.cert_failure_message(out, "port", "203.0.113.10")
+            self.assertIn(want, msg, out)
+        # Switching to DNS mode is rejected when DOMAIN is an IP.
+        env_before = read(P.ENV_FILE)
+        h = object.__new__(P.Panel)
+        got = {}
+        h.respond_mutation = lambda s, msg, ok=True, detail="": got.update(ok=ok, msg=msg)
+        try:
+            P.write_env_var("DOMAIN", "203.0.113.10")
+            h.do_cert_mode({}, {"cert_mode": "dns", "cf_token": "tok"})
+            self.assertFalse(got["ok"])
+            self.assertIn("IP 证书不支持 Cloudflare DNS", got["msg"])
+        finally:
+            with open(P.ENV_FILE, "w") as f:
+                f.write(env_before)
+        # Manual cert check uses -checkip for IP SANs.
+        crt, key = self.make(self.store, "ip", "IP:203.0.113.10", cn="IP CA")
+        ip_dir = os.path.join(self.store, "ipdir")
+        os.makedirs(ip_dir, exist_ok=True)
+        shutil.copyfile(crt, os.path.join(ip_dir, "fullchain.pem"))
+        shutil.copyfile(key, os.path.join(ip_dir, "privkey.pem"))
+        self.assertEqual(P.check_manual_cert(ip_dir, "203.0.113.10")["issuer"], "IP CA")
+        with self.assertRaises(P.ManualCertError) as cm:
+            P.check_manual_cert(ip_dir, "203.0.113.99")
+        self.assertIn("证书 IP 不匹配", str(cm.exception))
+        # Short-lived ~6-day IP certs must not trigger the 14-day domain warning.
+        certs_js = read(os.path.join(REPO, "panel/web/src/composables/useCerts.js"))
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs_js)
+        ctl = read(os.path.join(REPO, "scripts/certctl.sh"))
+        self.assertIn("--certificate-profile", ctl)
+        self.assertIn("want_profile=shortlived", ctl)
 
     def test_no_temporary_certificate(self):
         """1.48: no temporary self-signed certificate. A wrong domain record stops the install before
@@ -3004,8 +3059,15 @@ class V121Test(unittest.TestCase):
         page = P.render_spa_html("ClashGate", {"page": "dashboard"})
         ver = g["asset_version"]("assets/app.js")
         self.assertRegex(ver, r"^[0-9a-f]{12}$")
-        self.assertIn(f'<script src="/assets/app.js?v={ver}"></script>', page)
+        self.assertIn(f'<script type="module" src="/assets/app.js?v={ver}"></script>', page)
         self.assertIn('<link rel=stylesheet href="/assets/style.css?v=', page)
+        # Ensure no lazy chunk imports "./app.js" (without ?v=), which would execute the entry twice.
+        assets_dir = os.path.join(REPO, "panel", "dist", "assets")
+        app_js = read(os.path.join(assets_dir, "app.js"))
+        self.assertNotIn("export{", app_js)
+        for fn in os.listdir(assets_dir):
+            if fn.endswith(".js") and fn != "app.js":
+                self.assertNotIn("./app.js", read(os.path.join(assets_dir, fn)), fn)
         self.assertLess(len(page), 20000)   # the bundles are no longer inlined
         h = object.__new__(P.Panel)
         sent = []
@@ -3051,7 +3113,7 @@ class V121Test(unittest.TestCase):
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
         self.assertIn('id="zashboard-card"', home)
         self.assertNotIn('id="zashboard-card"', read(os.path.join(src, "pages/OutboundsPage.vue")))
-        self.assertIn("item.pending_delete", home)
+        self.assertIn("item.pending_delete", read(os.path.join(src, "pages/NodesPage.vue")))
         self.assertIn("moveRoutingGroup(idx, -1)", read(os.path.join(src, "pages/RoutingPage.vue")))
         settings = read(os.path.join(src, "pages/SettingsPage.vue"))
         tpl = settings[settings.index("<template>"):]
@@ -3316,6 +3378,806 @@ class GeoDataTest(unittest.TestCase):
         for base in G["GEO_BASES"]:
             self.assertIn(base, core)
         self.assertIn('target=ensure_geodata', read(os.path.join(REPO, "panel/cg_http.py")))
+
+    def test_parse_mihomo_proxies_indented_yaml(self):
+        sample = (
+            "  - name: TW-Fixed-02\n"
+            "    type: anytls\n"
+            "    server: example.com\n"
+            "    port: 2577\n"
+            "    password: secret\n"
+            "    udp: true\n"
+            "    alpn:\n"
+            "      - h2\n"
+            "      - http/1.1\n"
+            "    skip-cert-verify: true\n"
+        )
+        items = P.parse_mihomo_proxies(sample)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["name"], "TW-Fixed-02")
+        self.assertEqual(items[0]["type"], "anytls")
+        self.assertEqual(items[0]["port"], 2577)
+        self.assertEqual(items[0]["alpn"], ["h2", "http/1.1"])
+        # Also tolerate copy-paste where leading spaces on the first `- name:` line were clipped.
+        self.assertEqual(P.parse_mihomo_proxies(sample.lstrip()), items)
+        # Actual mapping indentation errors still fail.
+        with self.assertRaises(ValueError):
+            P.parse_mihomo_proxies("- name: a\n  type: anytls\n    bad: 1\n")
+        app = read(os.path.join(REPO, "panel/web/src/App.vue"))
+        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="stat-card-pending-reload"', app)
+        self.assertIn(":class=\"{ 'is-3': !(state.pending_reload_count > 0) }\"", app)
+        # Frontend converter must not `.trim()` away leading YAML indentation before posting.
+        conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
+        self.assertNotIn("(converterInput.value || '').trim()", conv)
+
+    def test_backup_export_restore_roundtrip_and_guards(self):
+        import io
+        import tarfile
+        from unittest import mock
+
+        os.makedirs(os.path.join(P.CS_ROOT, "certs"), exist_ok=True)
+        os.makedirs(os.path.join(P.CS_ROOT, "routing"), exist_ok=True)
+        cert_full = os.path.join(P.CS_ROOT, "certs", "fullchain.pem")
+        cert_key = os.path.join(P.CS_ROOT, "certs", "privkey.pem")
+        P.atomic_write(cert_full, "CURRENT-CERT\n", 0o640)
+        P.atomic_write(cert_key, "CURRENT-KEY\n", 0o600)
+        P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n', 0o600)
+        P.atomic_write(P.NODES_TSV, "n1\t20001\tuuid\tpriv\tpub\tsid\texample.com\tdec\tenc\n", 0o640)
+        P.atomic_write(P.SESSIONS_JSON, '{"tok":{"user":"admin"}}\n', 0o600)
+        P.atomic_write(os.path.join(P.CS_ROOT, "routing", "custom.yaml"), "payload: []\n", 0o640)
+
+        data, fname = P.export_backup_tar()
+        self.assertTrue(fname.startswith("clashgate-backup-") and fname.endswith(".tar.gz"))
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            names = set(tf.getnames())
+        self.assertIn("clashgate.env", names)
+        self.assertIn("nodes.tsv", names)
+        self.assertIn("routing/custom.yaml", names)
+        self.assertNotIn("sessions.json", names)
+        self.assertNotIn("certs/fullchain.pem", names)
+        self.assertNotIn("certs/privkey.pem", names)
+
+        # Reject path traversal and symlinks before touching disk.
+        def make_tar(member_fn):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                member_fn(tf)
+            return buf.getvalue()
+
+        def add_bytes(tf, name, body=b"x"):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(body)
+            tf.addfile(ti, io.BytesIO(body))
+
+        bad_trav = make_tar(lambda tf: add_bytes(tf, "../evil.txt", b"no"))
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(bad_trav)
+
+        def add_link(tf):
+            ti = tarfile.TarInfo("clashgate.env")
+            ti.type = tarfile.SYMTYPE
+            ti.linkname = "/etc/passwd"
+            tf.addfile(ti)
+
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(make_tar(add_link))
+
+        # Validation failure rolls back written files cleanly.
+        orig_env = read(P.ENV_FILE)
+        g = P.restore_backup_tar.__globals__
+        bad_cfg_tar = make_tar(lambda tf: add_bytes(tf, "clashgate.env", b'MODE="auto-cert"\nDOMAIN="bad"\n'))
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (1, "invalid yaml"),
+                                 "assemble_config": lambda: "listeners: []\n"}):
+            with self.assertRaises(ValueError):
+                P.restore_backup_tar(bad_cfg_tar)
+        self.assertEqual(read(P.ENV_FILE), orig_env)
+
+        # Successful restore updates files and clears pending reload.
+        P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="changed.example"\n', 0o600)
+        rc_mock = mock.Mock(return_value=(0, ""))
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (0, ""),
+                                 "assemble_config": lambda: "listeners: []\n",
+                                 "sync_client_files": lambda: None,
+                                 "reload_core": rc_mock}):
+            res = P.restore_backup_tar(data)
+        self.assertGreaterEqual(res["restored"], 3)
+        self.assertIn("203.0.113.10", read(P.ENV_FILE))
+        rc_mock.assert_called_once_with(restart=True)
+
+        # Legacy backups containing certs/ still restore cleanly without overwriting current server certs.
+        def add_legacy_with_certs(tf):
+            add_bytes(tf, "clashgate.env", b'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n')
+            add_bytes(tf, "certs/fullchain.pem", b"OLD-BACKUP-CERT\n")
+            add_bytes(tf, "certs/privkey.pem", b"OLD-BACKUP-KEY\n")
+
+        legacy_tar = make_tar(add_legacy_with_certs)
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (0, ""),
+                                 "assemble_config": lambda: "listeners: []\n",
+                                 "sync_client_files": lambda: None,
+                                 "reload_core": lambda restart=True: (0, "")}):
+            res2 = P.restore_backup_tar(legacy_tar)
+        self.assertEqual(res2["restored"], 1)
+        self.assertEqual(read(cert_full), "CURRENT-CERT\n")
+        self.assertEqual(read(cert_key), "CURRENT-KEY\n")
+
+    def test_ipv6_host_bracketing_and_domain_switch_card(self):
+        self.assertEqual(P._http_host_header("2001:db8::1"), "[2001:db8::1]")
+        self.assertEqual(P._http_host_header("[2001:db8::1]"), "[2001:db8::1]")
+        self.assertEqual(P._http_host_header("example.com"), "example.com")
+        certs_vue = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
+        self.assertIn('id="cert-switch-domain-card"', certs_vue)
+        self.assertIn("certSwitchCmd", certs_vue)
+        core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
+        self.assertIn("assemble-config", core_sh)
+        self.assertIn("validate-config", core_sh)
+
+    def test_per_node_traffic_tracking(self):
+        from unittest import mock
+        import cg_update
+        if os.path.exists(P.TRAFFIC_JSON):
+            os.remove(P.TRAFFIC_JSON)
+        cg_update._CONN_SEEN.clear()
+        snaps = [
+            (1000, 2000, [
+                {"id": "c1", "upload": 400, "download": 1000, "metadata": {"inboundName": "NodeA"}},
+                {"id": "c2", "upload": 600, "download": 1000, "metadata": {"inboundName": "NodeB"}},
+            ]),
+            (1500, 3500, [
+                {"id": "c1", "upload": 900, "download": 2500, "metadata": {"inboundName": "NodeA"}},
+            ]),
+        ]
+        with mock.patch.dict(P.get_traffic_stats.__globals__, {"_fetch_mihomo_connections": mock.Mock(side_effect=snaps)}):
+            s1 = P.get_traffic_stats()
+            s2 = P.get_traffic_stats()
+        self.assertEqual(s1["by_node"]["NodeA"]["up_bytes"], 400)
+        self.assertEqual(s1["by_node"]["NodeB"]["down_bytes"], 1000)
+        self.assertEqual(s2["by_node"]["NodeA"]["up_bytes"], 900)
+        self.assertEqual(s2["by_node"]["NodeA"]["down_bytes"], 2500)
+        # Closed connection c2 keeps its accumulated total in traffic.json.
+        self.assertEqual(s2["by_node"]["NodeB"]["total_bytes"], 1600)
+
+    def test_mcp_protocol_and_auth(self):
+        import io
+        # 1. Disabled by default -> 404
+        P.save_panel_settings({"mcp_enabled": False, "mcp_token": ""})
+
+        def make_req(body=b"", auth=""):
+            h = object.__new__(P.Panel)
+            h.cfg = {"sub_token": "tok-sub-1234567890", "username": "admin"}
+            h.cfg_path = ""
+            h.fails = {}
+            h._is_trusted = lambda ip, now: False
+            h._trust = lambda ip, now: None
+            h.client_ip = lambda: "198.51.100.7"
+            h.headers = {"Content-Length": str(len(body))}
+            if auth:
+                h.headers["Authorization"] = auth
+            h.rfile = io.BytesIO(body)
+            out = []
+            h.send = lambda code, data, ctype="", headers=None, cache_key=None: out.append((code, data, headers or {}))
+            h.do_mcp()
+            return out[-1]
+
+        self.assertEqual(make_req()[0], 404)
+
+        # 2. Enabled -> wrong token gets 401 and rate-limits to 429
+        P.save_panel_settings({"mcp_enabled": True, "mcp_token": "secret-mcp-token-xyz"})
+        code, _, hdrs = make_req(b'{"jsonrpc":"2.0","id":1,"method":"ping"}', auth="Bearer wrong")
+        self.assertEqual(code, 401)
+        self.assertEqual(hdrs.get("WWW-Authenticate"), "Bearer")
+
+        # 5 consecutive failures trigger 429
+        h_rl = object.__new__(P.Panel)
+        h_rl.cfg = {}
+        h_rl.cfg_path = ""
+        h_rl.fails = {}
+        h_rl._is_trusted = lambda ip, now: False
+        h_rl._trust = lambda ip, now: None
+        h_rl.client_ip = lambda: "198.51.100.9"
+        h_rl.headers = {"Content-Length": "0", "Authorization": "Bearer bad"}
+        h_rl.rfile = io.BytesIO(b"")
+        codes = []
+        h_rl.send = lambda c, d, ct="", hd=None, ck=None: codes.append(c)
+        for _ in range(6):
+            h_rl.do_mcp()
+        self.assertEqual(codes, [401, 401, 401, 401, 401, 429])
+
+        # 3. Valid token: initialize, notification (202), ping, tools/list, unknown method, tools/call
+        auth = "Bearer secret-mcp-token-xyz"
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                       "params": {"protocolVersion": "2025-03-26"}}).encode(), auth=auth)
+        self.assertEqual(c, 200)
+        self.assertEqual(json.loads(d)["result"]["serverInfo"]["name"], "clashgate")
+
+        c, _, _ = make_req(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(), auth=auth)
+        self.assertEqual(c, 202)
+
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode(), auth=auth)
+        self.assertEqual(c, 200)
+        tool_names = {t["name"] for t in json.loads(d)["result"]["tools"]}
+        for required in ("get_status", "list_nodes", "get_node_config", "get_subscription",
+                         "add_node", "delete_node", "apply_config", "export_backup", "restore_backup"):
+            self.assertIn(required, tool_names)
+
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "no/such"}).encode(), auth=auth)
+        self.assertEqual(json.loads(d)["error"]["code"], -32601)
+
+        # convert_proxies + get_settings (must not leak mcp_token)
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "convert_proxies", "arguments": {"raw": '- {"name":"n1","type":"socks5","server":"1.1.1.1","port":1080}'}},
+        }).encode(), auth=auth)
+        res4 = json.loads(d)["result"]
+        self.assertFalse(res4["isError"])
+        self.assertEqual(json.loads(res4["content"][0]["text"])["count"], 1)
+
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": {"name": "get_settings", "arguments": {}},
+        }).encode(), auth=auth)
+        s_txt = json.loads(json.loads(d)["result"]["content"][0]["text"])
+        self.assertNotIn("mcp_token", s_txt)
+        self.assertTrue(s_txt["mcp_enabled"])
+
+        # Unknown tool -> isError: True
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": {"name": "does_not_exist", "arguments": {}},
+        }).encode(), auth=auth)
+        self.assertTrue(json.loads(d)["result"]["isError"])
+
+        # Reset UI card assertion
+        settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
+        self.assertIn('id="settings-mcp-card"', settings_vue)
+        self.assertIn('id="mcp-copy-config"', settings_vue)
+
+        # 4. Client routing tools (extra_rules prepended before ACL4SSR + custom template + restore)
+        if os.path.exists(P.CLIENT_ROUTING_JSON):
+            os.remove(P.CLIENT_ROUTING_JSON)
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "get_client_routing", "arguments": {}},
+        }).encode(), auth=auth)
+        cr0 = json.loads(json.loads(d)["result"]["content"][0]["text"])
+        self.assertEqual(cr0["extra_rules"], [])
+        self.assertTrue(len(cr0["proxy_groups"]) > 0)
+
+        from unittest import mock
+        with mock.patch.dict(P.cg_mcp.__dict__, {"sync_client_files": lambda *a, **kw: None}):
+            c, d, _ = make_req(json.dumps({
+                "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                "params": {"name": "set_client_rules", "arguments": {
+                    "mode": "prepend",
+                    "rules": ["DOMAIN-SUFFIX,mcp-test-unique.example,🚀 节点选择"],
+                }},
+            }).encode(), auth=auth)
+            self.assertFalse(json.loads(d)["result"]["isError"])
+            sub = P.render_subscription(P.read_env(), live=False)
+            self.assertIn("rules:\n  - DOMAIN-SUFFIX,mcp-test-unique.example,🚀 节点选择\n", sub)
+            # Clear rules back to default
+            c, d, _ = make_req(json.dumps({
+                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": {"name": "set_client_rules", "arguments": {"mode": "replace", "rules": []}},
+            }).encode(), auth=auth)
+            self.assertFalse(json.loads(d)["result"]["isError"])
+            self.assertNotIn("mcp-test-unique.example", P.render_subscription(P.read_env(), live=False))
+
+        # Verify expanded server routing, cluster, cert and update tools are registered
+        for extra in ("import_routing_group", "rename_routing_group", "reorder_routing_groups",
+                      "add_routing_rule_provider", "delete_routing_rule_provider",
+                      "get_client_routing", "set_client_rules", "set_client_template",
+                      "list_cluster_nodes", "add_cluster_node_to_client", "remove_cluster_node_from_client",
+                      "add_cluster_member", "remove_cluster_member", "sync_cluster",
+                      "switch_cert_mode", "update_cf_token", "update_core", "upgrade_panel"):
+            self.assertIn(extra, tool_names)
+
+        # 5. Peer cluster inbounds endpoint uses lightweight _local_inbounds_summary (no build_client_state;
+        # returns live client config without skip-cert-verify, and hides pending nodes' client config)
+        h_ci = object.__new__(P.Panel)
+        h_ci._cluster_link_auth = lambda form: ({"instance": "a" * 32, "name": "peer"}, None)
+        h_ci.build_client_state = mock.Mock(side_effect=AssertionError("must not call heavy build_client_state"))
+        h_ci._local_inbounds_summary = lambda: [{
+            "key": "node:n1", "name": "n1", "kind": "vless-reality", "kind_label": "VLESS Reality",
+            "port": 28443, "listening": True, "pending_reload": False, "pending_delete": False,
+            "traffic_up_bytes": 10, "traffic_down_bytes": 20, "traffic_total_bytes": 30,
+            "traffic_display": "30 B", "traffic_detail": "↑ 10 B · ↓ 20 B",
+            "client": {"name": "n1", "type": "vless", "server": "1.2.3.4", "port": 28443},
+            "single_config": '- {"name": "n1", "type": "vless", "server": "1.2.3.4", "port": 28443}',
+        }]
+        sent = []
+        h_ci._cjson = lambda code, obj: sent.append((code, obj))
+        h_ci.do_cluster_inbounds({})
+        self.assertEqual(sent[0][0], 200)
+        self.assertTrue(sent[0][1]["ok"])
+        node0 = sent[0][1]["nodes"][0]
+        self.assertIn("single_config", node0)
+        self.assertNotIn("skip-cert-verify", node0["client"])
+        self.assertEqual(node0["traffic_display"], "30 B")
+
+        # Verify real _local_inbounds_summary strips skip-cert-verify and withholds pending nodes' config
+        h_real = object.__new__(P.Panel)
+        sample_inbs = [
+            {"id": "live1", "name": "live-ss", "kind": "shadowsocks", "port": 31011,
+             "client": {"name": "live-ss", "type": "ss", "server": "1.2.3.4", "port": 31011, "password": "pw", "skip-cert-verify": True}},
+            {"id": "pend1", "name": "pend-ss", "kind": "shadowsocks", "port": 31012,
+             "client": {"name": "pend-ss", "type": "ss", "server": "1.2.3.4", "port": 31012, "password": "pw"}},
+        ]
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "read_env": lambda: {"SERVER_IP": "1.2.3.4", "DOMAIN": "ex.sslip.io"},
+            "mihomo_status": lambda: {"listening": [31011]},
+            "read_nodes": lambda: [],
+            "load_inbounds": lambda: sample_inbs,
+            "load_pending_reload": lambda: {"items": [{"op": "add", "name": "pend-ss"}]},
+            "get_cached_traffic_by_node": lambda: {},
+        }):
+            summ = h_real._local_inbounds_summary()
+        by_name = {x["name"]: x for x in summ}
+        self.assertEqual(by_name["live-ss"]["client"].get("password"), "pw")
+        self.assertNotIn("skip-cert-verify", by_name["live-ss"]["client"])
+        self.assertTrue(by_name["live-ss"]["single_config"].startswith("- "))
+        self.assertEqual(by_name["pend-ss"]["client"], {})
+        self.assertEqual(by_name["pend-ss"]["single_config"], "")
+
+        nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        cluster_js = read(os.path.join(REPO, "panel/web/src/composables/useCluster.js"))
+        self.assertIn('id="cluster-nodes-section"', nodes_vue)
+        self.assertIn("old_version", nodes_vue)
+        self.assertIn("/api/cluster/nodes", cluster_js)
+
+        # 6. Stale cached version (< 1.60) MUST still probe peer: upgraded peer recovers and updates cluster.json;
+        # truly old peer (HTTP 401/404 without code) reports old_version.
+        h_cn = object.__new__(P.Panel)
+        links = [
+            {"instance": "a" * 32, "id": "1", "name": "upgraded", "url": "https://a.example", "version": "1.54"},
+            {"instance": "b" * 32, "id": "2", "name": "legacy", "url": "https://b.example", "version": "1.54"},
+            {"instance": "c" * 32, "id": "3", "name": "unver", "url": "https://c.example", "version": ""},
+        ]
+        updated = []
+
+        def fake_call(link, path, extra=None, timeout=8):
+            if link["id"] == "1":
+                return {"ok": True, "name": "upgraded", "version": "1.60", "nodes": [{"key": "node:n1", "name": "n1"}]}
+            if link["id"] == "2":
+                raise P.ClusterRemoteError("err", "", "登录会话已过期，请刷新页面重新登录", status=401)
+            raise P.ClusterRemoteError("err (HTTP 404)", "", "", status=404)
+
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "load_cluster": lambda: {"links": links},
+            "cluster_call": fake_call,
+            "_update_link": lambda inst, **kw: updated.append((inst, kw)),
+        }):
+            out_m = h_cn.fetch_cluster_member_nodes()
+        self.assertTrue(out_m[0]["ok"])
+        self.assertEqual(out_m[0]["version"], "1.60")
+        self.assertEqual(len(out_m[0]["nodes"]), 1)
+        self.assertTrue(any(inst == "a" * 32 and kw.get("version") == "1.60" for inst, kw in updated))
+        self.assertEqual([m["reason"] for m in out_m[1:]], ["old_version", "old_version"])
+        self.assertIn("v1.60", out_m[1]["error"])
+        self.assertNotIn("登录会话已过期", out_m[2]["error"])
+
+        # 7. Cluster member upgrade probes peer even when cached version < 1.60; maps legacy 401/404 to old_version
+        muts = []
+        h_cn.respond_mutation = lambda s, msg, ok, detail="": muts.append((ok, msg))
+
+        def fake_up(link, path, extra=None, timeout=20):
+            if link["id"] == "old1":
+                raise P.ClusterRemoteError("err", "", "登录会话已过期", status=401)
+            return {"ok": True, "msg": "已开始升级"}
+
+        with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            "load_cluster": lambda: {"links": [
+                {"instance": "a" * 32, "id": "old1", "name": "old-node", "url": "https://a.example", "version": "1.54"},
+                {"instance": "b" * 32, "id": "new1", "name": "new-node", "url": "https://b.example", "version": "1.54"},
+            ]},
+            "cluster_call": fake_up,
+        }):
+            h_cn.do_cluster_upgrade_member({}, {"id": "old1"})
+            h_cn.do_cluster_upgrade_member({}, {"id": "new1"})
+        self.assertFalse(muts[0][0])
+        self.assertIn("v1.60", muts[0][1])
+        self.assertTrue(muts[1][0])
+        self.assertIn("已开始升级", muts[1][1])
+
+    def test_code_review_regressions(self):
+        """Regression tests for backup rollback/gzip-bomb, settings node_name combo, blank-name add, client rules YAML, dual-stack IPv6 bind."""
+        import gzip
+        import io
+        import tarfile
+        from unittest import mock
+
+        # 1. Dual-stack IPv6 IP cert: ipv6_bind True, ipv6_only False
+        self.assertFalse(P.ipv6_only({"SERVER_IP": "1.2.3.4", "DOMAIN": "2001:db8::1"}))
+        self.assertTrue(P.ipv6_bind({"SERVER_IP": "1.2.3.4", "DOMAIN": "2001:db8::1"}))
+        self.assertTrue(P.ipv6_only({"SERVER_IP": "2001:db8::1", "DOMAIN": "example.com"}))
+        self.assertTrue(P.ipv6_bind({"SERVER_IP": "2001:db8::1", "DOMAIN": "example.com"}))
+
+        # 2. Client routing rules: quotes YAML-unsafe characters and handles `rules: []` without duplicate key
+        try:
+            P.save_client_routing(
+                extra_rules=["DOMAIN-SUFFIX,foo: bar,DIRECT", "DOMAIN-SUFFIX,ok.example,DIRECT"],
+                custom_yaml="proxies:\n@@PROXIES@@\nrules: []\n",
+            )
+            sub = P.render_subscription(P.read_env(), live=False)
+            self.assertEqual(sub.count("rules:"), 1)
+            self.assertIn('  - "DOMAIN-SUFFIX,foo: bar,DIRECT"\n', sub)
+            self.assertIn("  - DOMAIN-SUFFIX,ok.example,DIRECT\n", sub)
+        finally:
+            if os.path.exists(P.CLIENT_ROUTING_JSON):
+                os.remove(P.CLIENT_ROUTING_JSON)
+
+        # 3. Backup restore rejects oversized decompressed payload (gzip-bomb bound) and rolls back on ValueError
+        bomb_buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=bomb_buf, mode="wb") as gz:
+            gz.write(b"\x00" * (P.BACKUP_MAX_RAW_BYTES + 2 * 1024 * 1024))
+        with self.assertRaises(ValueError):
+            P.restore_backup_tar(bomb_buf.getvalue())
+
+        # Rollback on ValueError raised during assemble_config()
+        good_tar = io.BytesIO()
+        with tarfile.open(fileobj=good_tar, mode="w:gz") as tf:
+            env_b = b'MODE="auto-cert"\nSERVER_IP="1.2.3.4"\nDOMAIN="bak.example"\n'
+            ti = tarfile.TarInfo("clashgate.env")
+            ti.size = len(env_b)
+            tf.addfile(ti, io.BytesIO(env_b))
+        orig_env = read(P.ENV_FILE) if os.path.exists(P.ENV_FILE) else ""
+        with mock.patch.dict(P.cg_backup.__dict__, {"assemble_config": mock.Mock(side_effect=ValueError("boom"))}):
+            with self.assertRaises(ValueError):
+                P.restore_backup_tar(good_tar.getvalue())
+        self.assertEqual(read(P.ENV_FILE) if os.path.exists(P.ENV_FILE) else "", orig_env)
+
+        # 4. do_settings applies node_name together with other fields (no early return)
+        h = object.__new__(P.Panel)
+        res = []
+        h.respond_mutation = lambda s, msg, ok=True, detail="": res.append((ok, msg))
+        saved_raw = read(P.PANEL_SETTINGS) if os.path.exists(P.PANEL_SETTINGS) else None
+        try:
+            with mock.patch.dict(P.cg_http.__dict__, {"load_cluster": lambda: {"links": []}}):
+                h.do_settings({}, {"node_name": "combo-node", "auto_update": "1"})
+            self.assertTrue(res and res[-1][0])
+            st_after = P.load_panel_settings()
+            self.assertEqual(st_after["node_name"], "combo-node")
+            self.assertTrue(st_after["auto_update"])
+        finally:
+            if saved_raw is None:
+                if os.path.exists(P.PANEL_SETTINGS):
+                    os.remove(P.PANEL_SETTINGS)
+            else:
+                P.atomic_write(P.PANEL_SETTINGS, saved_raw, 0o600)
+
+        # 5. do_add allows blank name on second inbound (auto-numbering via build_inbound)
+        h_add = object.__new__(P.Panel)
+        add_res = []
+        h_add.respond_mutation = lambda s, msg, ok=True, detail="": add_res.append((ok, msg))
+        env = P.read_env()
+        old_inbs = P.load_inbounds()
+        try:
+            inb1 = P.build_inbound("shadowsocks", {"name": "Shadowsocks", "port": "31551"}, env)
+            P.atomic_write(P.INBOUNDS, json.dumps([inb1]), 0o600)
+            with mock.patch.dict(P.cg_http.__dict__, {
+                "save_inbounds": lambda items: None,
+                "record_pending_reload": lambda **kw: None,
+            }):
+                h_add.do_add({}, {"kind": "shadowsocks", "name": "", "port": "31552"})
+            self.assertTrue(add_res and add_res[-1][0], add_res)
+            self.assertIn("Shadowsocks-31552", add_res[-1][1])
+        finally:
+            P.atomic_write(P.INBOUNDS, json.dumps(old_inbs), 0o600)
+
+    def test_cluster_client_nodes_copy_and_import(self):
+        """1.61: copy cluster member node configs and add/remove them in this server's client subscription."""
+        from unittest import mock
+
+        # 1. Proxy naming & deduplication + skip-cert-verify stripping
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "VlessReality"), "Tokyo-VlessReality")
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "Tokyo-VlessReality"), "Tokyo-VlessReality")
+        self.assertEqual(P._cluster_client_proxy_name("Tokyo", "Tokyo"), "Tokyo")
+        merged = P._merge_client_proxies(
+            [{"name": "Tokyo-ss1", "type": "ss", "server": "1.1.1.1", "port": 1000, "skip-cert-verify": True}],
+            [
+                {"id": "a:inb:1", "instance": "a" * 32, "member_name": "Tokyo", "node_key": "inb:1",
+                 "node_name": "ss1", "name": "Tokyo-ss1", "port": 31001,
+                 "client": {"name": "ss1", "type": "ss", "server": "2.2.2.2", "port": 31001, "password": "p1", "skip-cert-verify": True}},
+                {"id": "b:inb:2", "instance": "b" * 32, "member_name": "Tokyo", "node_key": "inb:2",
+                 "node_name": "ss1", "name": "Tokyo-ss1", "port": 31001,
+                 "client": {"name": "ss1", "type": "ss", "server": "3.3.3.3", "port": 31001, "password": "p2"}},
+            ],
+        )
+        self.assertEqual([p["name"] for p in merged], ["Tokyo-ss1", "Tokyo-ss1-31001", "Tokyo-ss1-2"])
+        for p in merged:
+            self.assertNotIn("skip-cert-verify", p)
+
+        # 2. Add, render subscription, auto-refresh rotated credentials, reject v1.60/pending, and remove
+        saved_cr = read(P.CLIENT_ROUTING_JSON) if os.path.exists(P.CLIENT_ROUTING_JSON) else None
+        if os.path.exists(P.CLIENT_ROUTING_JSON):
+            os.remove(P.CLIENT_ROUTING_JSON)
+        try:
+            inst_a = "a" * 32
+            inst_old = "b" * 32
+            links = [
+                {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                {"instance": inst_old, "id": "m2", "name": "Legacy60", "url": "https://old.example:8443", "version": "1.60"},
+            ]
+            peer_state = {"pw": "secret-v1"}
+
+            def fake_call(link, path, extra=None, timeout=8):
+                if link["instance"] == inst_old:
+                    return {"ok": True, "name": "Legacy60", "version": "1.60",
+                            "nodes": [{"key": "node:n1", "name": "n1", "kind": "vless-reality", "port": 28443}]}
+                return {
+                    "ok": True, "name": "Tokyo", "version": "1.61",
+                    "nodes": [
+                        {
+                            "key": "inb:ss1", "name": "ss1", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                            "port": 31001, "listening": True, "pending_reload": False, "pending_delete": False,
+                            "client": {"name": "ss1", "type": "ss", "server": "tokyo.example", "port": 31001,
+                                       "cipher": "aes-256-gcm", "password": peer_state["pw"], "skip-cert-verify": True},
+                        },
+                        {
+                            "key": "inb:pend", "name": "pend", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                            "port": 31002, "listening": False, "pending_reload": True, "pending_delete": False,
+                            "client": {},
+                        },
+                    ],
+                }
+
+            h = object.__new__(P.Panel)
+            muts = []
+            h.respond_mutation = lambda s, msg, ok=True, detail="": muts.append((ok, msg))
+            sync_calls = []
+
+            with mock.patch.dict(P.cg_http_cluster.__dict__, {
+                "load_cluster": lambda: {"links": links},
+                "cluster_call": fake_call,
+                "sync_client_files": lambda live=True: sync_calls.append(live),
+            }):
+                # Reject v1.60 peer lacking client config
+                h.do_cluster_client_node_add({}, {"instance": inst_old, "node_key": "node:n1"})
+                self.assertFalse(muts[-1][0])
+                self.assertIn("v1.61", muts[-1][1])
+
+                # Reject pending node
+                h.do_cluster_client_node_add({}, {"instance": inst_a, "node_key": "inb:pend"})
+                self.assertFalse(muts[-1][0])
+                self.assertIn("应用配置", muts[-1][1])
+
+                # Happy path add
+                h.do_cluster_client_node_add({}, {"instance": inst_a, "node_key": "inb:ss1"})
+                self.assertTrue(muts[-1][0], muts[-1])
+                self.assertIn("Tokyo-ss1", muts[-1][1])
+                self.assertEqual(len(sync_calls), 1)
+
+                sub1 = P.render_subscription(P.read_env(), live=False)
+                self.assertIn('"name": "Tokyo-ss1"', sub1)
+                self.assertIn('"password": "secret-v1"', sub1)
+                self.assertIn('      - "Tokyo-ss1"\n', sub1)
+                self.assertNotIn("skip-cert-verify", sub1)
+
+                # Rotate credential on remote peer -> fetch_cluster_member_nodes auto-refreshes saved node
+                peer_state["pw"] = "secret-v2"
+                members = h.fetch_cluster_member_nodes()
+                self.assertTrue(members[0]["ok"])
+                self.assertTrue(members[0]["nodes"][0]["has_client_config"])
+                self.assertIn("secret-v2", members[0]["nodes"][0]["single_config"])
+                self.assertNotIn("_client", members[0]["nodes"][0])
+                self.assertFalse(members[1]["nodes"][0]["has_client_config"])
+                sub2 = P.render_subscription(P.read_env(), live=False)
+                self.assertIn('"password": "secret-v2"', sub2)
+                self.assertNotIn('"password": "secret-v1"', sub2)
+
+                # Remove from client subscription
+                h.do_cluster_client_node_remove({}, {"id": f"{inst_a}:inb:ss1"})
+                self.assertTrue(muts[-1][0], muts[-1])
+                self.assertIn("Tokyo-ss1", muts[-1][1])
+                sub3 = P.render_subscription(P.read_env(), live=False)
+                self.assertNotIn("Tokyo-ss1", sub3)
+
+                # 2b. Auto-pruning rules:
+                #   - offline peer -> PRESERVE imported node
+                #   - online peer pending_delete (draft not yet applied) -> PRESERVE imported node
+                #   - online peer actually deletes node -> AUTO-DELETE imported node
+                #   - peer leaves cluster (_drop_links or bad_token) -> AUTO-DELETE imported node
+                inst_c = "c" * 32
+                links_3 = [
+                    {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                    {"instance": inst_c, "id": "m3", "name": "OfflinePeer", "url": "https://off.example:8443", "version": "1.61"},
+                ]
+                remote_mode = {"tokyo_nodes": "live", "off_err": "offline"}
+
+                def fake_call_prune(link, path, extra=None, timeout=8):
+                    if link["instance"] == inst_c:
+                        if remote_mode["off_err"] == "bad_token":
+                            raise P.ClusterRemoteError("bad token", "bad_token", "集群连接凭据无效", status=403)
+                        raise P.ClusterError("连接对方面板超时")
+                    if remote_mode["tokyo_nodes"] == "pending_delete":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": [
+                            {"key": "gone:ss1", "name": "ss1", "kind": "shadowsocks", "port": 31001,
+                             "listening": True, "pending_reload": True, "pending_delete": True, "client": {}},
+                        ]}
+                    if remote_mode["tokyo_nodes"] == "deleted":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": []}
+                    return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": [
+                        {"key": "inb:ss1", "name": "ss1", "kind": "shadowsocks", "kind_label": "Shadowsocks",
+                         "port": 31001, "listening": True, "pending_reload": False, "pending_delete": False,
+                         "client": {"name": "ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    ]}
+
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+                with mock.patch.dict(P.cg_http_cluster.__dict__, {
+                    "load_cluster": lambda: {"links": links_3},
+                    "cluster_call": fake_call_prune,
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    # Peer offline + Tokyo pending_delete -> BOTH preserved
+                    remote_mode["tokyo_nodes"] = "pending_delete"
+                    h.fetch_cluster_member_nodes()
+                    ids_after_pd = [x["id"] for x in P.load_client_routing()["cluster_nodes"]]
+                    self.assertEqual(ids_after_pd, [f"{inst_a}:inb:ss1", f"{inst_c}:inb:ss9"])
+
+                    # Tokyo applies deletion (nodes: []) -> Tokyo-ss1 auto-deleted; OfflinePeer-ss9 STILL preserved!
+                    remote_mode["tokyo_nodes"] = "deleted"
+                    _, sm = h.fetch_cluster_member_nodes(with_sync_meta=True)
+                    self.assertEqual(sm["pruned"], 1)
+                    ids_after_del = [x["id"] for x in P.load_client_routing()["cluster_nodes"]]
+                    self.assertEqual(ids_after_del, [f"{inst_c}:inb:ss9"])
+
+                    # OfflinePeer comes back with bad_token (it left the cluster) -> OfflinePeer-ss9 auto-deleted!
+                    remote_mode["off_err"] = "bad_token"
+                    _, sm2 = h.fetch_cluster_member_nodes(with_sync_meta=True)
+                    self.assertEqual(sm2["pruned"], 1)
+                    self.assertEqual(P.load_client_routing()["cluster_nodes"], [])
+
+                # _drop_links also prunes imported client nodes for dropped members immediately
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+                with mock.patch.dict(P.cg_cluster.__dict__, {
+                    "load_cluster": lambda: {"links": []},
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    P.cg_cluster._drop_links({inst_a})
+                self.assertEqual([x["id"] for x in P.load_client_routing()["cluster_nodes"]], [f"{inst_c}:inb:ss9"])
+
+                # cluster_watch_once prunes deleted node on online peer while keeping offline peer's node
+                P.save_client_routing(cluster_nodes=[
+                    {"id": f"{inst_a}:inb:ss1", "instance": inst_a, "member_name": "Tokyo", "node_key": "inb:ss1",
+                     "node_name": "ss1", "name": "Tokyo-ss1", "kind": "shadowsocks", "port": 31001,
+                     "client": {"name": "Tokyo-ss1", "type": "ss", "server": "tokyo.example", "port": 31001, "password": "p1"}},
+                    {"id": f"{inst_c}:inb:ss9", "instance": inst_c, "member_name": "OfflinePeer", "node_key": "inb:ss9",
+                     "node_name": "ss9", "name": "OfflinePeer-ss9", "kind": "shadowsocks", "port": 31009,
+                     "client": {"name": "OfflinePeer-ss9", "type": "ss", "server": "off.example", "port": 31009, "password": "p9"}},
+                ])
+
+                def fake_watch_call(link, path, extra=None, timeout=15):
+                    if link["instance"] == inst_c:
+                        raise P.ClusterError("timeout")
+                    if path == "/api/cluster/status":
+                        return {"ok": True, "name": "Tokyo", "version": "1.61"}
+                    return {"ok": True, "name": "Tokyo", "version": "1.61", "nodes": []}
+
+                with mock.patch.dict(P.cg_cluster.__dict__, {
+                    "refresh_cluster_fragments": lambda: None,
+                    "load_cluster": lambda: {"links": links_3},
+                    "cluster_call": fake_watch_call,
+                    "_update_link": lambda *a, **k: None,
+                }), mock.patch.dict(P.cg_config.__dict__, {
+                    "sync_client_files": lambda live=True: sync_calls.append(live),
+                }):
+                    P.cg_cluster.cluster_watch_once()
+                self.assertEqual([x["id"] for x in P.load_client_routing()["cluster_nodes"]], [f"{inst_c}:inb:ss9"])
+        finally:
+            if saved_cr is None:
+                if os.path.exists(P.CLIENT_ROUTING_JSON):
+                    os.remove(P.CLIENT_ROUTING_JSON)
+            else:
+                P.atomic_write(P.CLIENT_ROUTING_JSON, saved_cr, 0o600)
+
+        # 3. UI & shell invariants
+        nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        self.assertIn('id="cluster-client-orphans"', nodes_vue)
+        self.assertIn("addClusterNodeToClient", nodes_vue)
+        self.assertIn("removeClusterNodeFromClient", nodes_vue)
+        core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
+        self.assertIn("client_routing.json", core_sh)
+        self.assertIn(".cluster_nodes", core_sh)
+
+    def test_anonymous_telemetry(self):
+        """Privacy-first server-side TelemetryDeck v3 heartbeat: rotating hash, no PII, 24h cap, opt-out."""
+        import datetime
+        import tarfile
+        from unittest import mock
+
+        saved_ps = read(P.PANEL_SETTINGS) if os.path.exists(P.PANEL_SETTINGS) else None
+        tpath = os.path.join(P.CS_ROOT, "telemetry.json")
+        if os.path.exists(tpath):
+            os.remove(tpath)
+        try:
+            P.save_panel_settings({"telemetry_enabled": True})
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CLASHGATE_NO_TELEMETRY", None)
+                os.environ.pop("DO_NOT_TRACK", None)
+                os.environ.pop("CLASHGATE_PREVIEW", None)
+                self.assertFalse(P._telemetry_disabled())
+
+                # Monthly rotating SHA-256 hash: same within month, different across months
+                m1 = datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+                m1b = datetime.datetime(2026, 12, 21, 12, 0, tzinfo=datetime.timezone.utc)
+                m2 = datetime.datetime(2027, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+                s1 = P._build_telemetry_signal("a" * 32, now_utc=m1)
+                s1b = P._build_telemetry_signal("a" * 32, now_utc=m1b)
+                s2 = P._build_telemetry_signal("a" * 32, now_utc=m2)
+                self.assertEqual(s1["appID"], "C98312A9-732E-46C9-802B-45C746BBC324")
+                self.assertEqual(s1["type"], "ClashGate.heartbeat")
+                self.assertEqual(s1["receivedAt"], "2026-12-01T00:00:00Z")
+                self.assertEqual(s1["clientUser"], s1b["clientUser"])
+                self.assertNotEqual(s1["clientUser"], s2["clientUser"])
+                self.assertEqual(len(s1["clientUser"]), 64)
+                # Ensure no sensitive host/domain/IP/secret leaks into the payload
+                raw_sig = json.dumps(s1)
+                for forbidden in ("ex.sslip.io", "1.2.3.4", "test-secret", "password", "nodes", "domain"):
+                    self.assertNotIn(forbidden, raw_sig)
+
+                # Sends once, then throttled for 24h; failures fail silently
+                calls = []
+
+                class _Resp:
+                    status = 200
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+
+                def fake_open(req, timeout=5):
+                    calls.append((req.full_url, json.loads(req.data.decode("utf-8"))))
+                    return _Resp()
+
+                with mock.patch.object(P.cg_update.urllib.request, "urlopen", side_effect=fake_open):
+                    self.assertTrue(P._send_telemetry_heartbeat())
+                    self.assertFalse(P._send_telemetry_heartbeat())  # within 24h window
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][0], "https://nom.telemetrydeck.com/v3/com.clsahgate/")
+                self.assertEqual(calls[0][1][0]["appID"], "C98312A9-732E-46C9-802B-45C746BBC324")
+
+                # Backup must NEVER include telemetry.json (no salt cloning across servers)
+                tar_bytes, _ = P.export_backup_tar()
+                with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tf:
+                    self.assertNotIn("telemetry.json", tf.getnames())
+
+                # Opt-out via panel settings
+                P.save_panel_settings({"telemetry_enabled": False})
+                self.assertTrue(P._telemetry_disabled())
+                self.assertFalse(P._send_telemetry_heartbeat(force=True))
+
+                # Opt-out via CLASHGATE_NO_TELEMETRY / DO_NOT_TRACK
+                P.save_panel_settings({"telemetry_enabled": True})
+                with mock.patch.dict(os.environ, {"CLASHGATE_NO_TELEMETRY": "1"}):
+                    self.assertTrue(P._telemetry_disabled())
+                with mock.patch.dict(os.environ, {"DO_NOT_TRACK": "1"}):
+                    self.assertTrue(P._telemetry_disabled())
+        finally:
+            if os.path.exists(tpath):
+                os.remove(tpath)
+            if saved_ps is None:
+                if os.path.exists(P.PANEL_SETTINGS):
+                    os.remove(P.PANEL_SETTINGS)
+            else:
+                P.atomic_write(P.PANEL_SETTINGS, saved_ps, 0o600)
+
+        # Settings UI switch exists and CSP stays strictly 'self' (zero frontend beacons)
+        settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
+        self.assertIn('id="settings-telemetry-toggle"', settings_vue)
+        self.assertNotIn("telemetrydeck", P.Panel.send.__globals__["CSP"])
 
 
 if __name__ == "__main__":

@@ -5,10 +5,20 @@ import { usePanel } from '../composables/usePanel.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
 import { vCgRadioGroup } from '../radio-group.js'
+import { vCgDialog } from '../dialog.js'
 
 const {
   state,
+  showMcpModal,
+  openMcpModal,
+  closeMcpModal,
   openPasswordModal,
+  restoreInputEl,
+  mcpTokenRevealed,
+  mcpTokenEl,
+  revealMcpToken,
+  copiedKey,
+  copyRaw,
   coreUpdate,
   coreHasUpdate,
   versionLabel,
@@ -17,14 +27,21 @@ const {
   selectTab,
   toggleCustomServer,
   toggleAutoUpdate,
+  toggleTelemetry,
   setUpdateChannel,
   confirmUpdateCore,
+  downloadBackup,
+  triggerRestoreBackup,
+  onRestoreFileChange,
+  toggleMcp,
+  resetMcpToken,
+  mcpConfigJson,
 } = usePanel()
 </script>
 
 <template>
-<div id="settings-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section id="settings-password-card" class="cg-surface rounded-2xl flex">
+<div id="settings-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          <section id="settings-password-card" class="cg-surface rounded-2xl flex min-h-[96px]">
             <button
               type="button"
               class="w-full p-5 sm:p-6 text-start rounded-2xl hover:bg-[#f7f9fc] transition cursor-pointer flex items-center justify-between gap-4"
@@ -41,7 +58,7 @@ const {
             </button>
           </section>
 
-          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
+          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('更新通道') }}</h2>
@@ -72,7 +89,7 @@ const {
             </div>
           </section>
 
-          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
+          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex items-center justify-between gap-4">
               <div>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('自动更新') }}</h2>
@@ -95,7 +112,7 @@ const {
             </div>
           </section>
 
-          <section id="settings-core-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
+          <section id="settings-core-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('内核版本') }}</h2>
@@ -119,7 +136,7 @@ const {
             </div>
           </section>
 
-          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
+          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('皮肤') }}</h2>
@@ -162,7 +179,7 @@ const {
             </div>
           </section>
 
-          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center">
+          <section class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
             <div class="flex items-center justify-between gap-4">
               <div>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('自定义服务端') }}</h2>
@@ -185,8 +202,108 @@ const {
             </div>
           </section>
 
+          <!-- MCP 接口 -->
+          <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
+            <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('让 AI 客户端通过 /mcp 管理 ClashGate。') }}
+                </p>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                <button
+                  v-if="state.mcp_enabled && state.mcp_token"
+                  id="mcp-open-config"
+                  type="button"
+                  class="cg-btn-sm cg-btn-secondary"
+                  @click="openMcpModal"
+                >
+                  {{ t('查看配置') }}
+                </button>
+                <button
+                  id="settings-mcp-toggle"
+                  type="button"
+                  role="switch"
+                  :aria-label="t('MCP 接口')"
+                  :aria-checked="state.mcp_enabled ? 'true' : 'false'"
+                  :disabled="busyKey === 'mcp-toggle'"
+                  @click="toggleMcp"
+                  class="cg-switch shrink-0"
+                  :class="{ 'is-on': state.mcp_enabled }"
+                >
+                  <span></span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 备份与恢复 -->
+          <section id="settings-backup-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
+            <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('导出或恢复节点、分流与集群配置（不含证书）。') }}
+                </p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <input
+                  ref="restoreInputEl"
+                  type="file"
+                  accept=".tar.gz,.tgz,application/gzip"
+                  class="hidden"
+                  @change="onRestoreFileChange"
+                />
+                <button
+                  id="settings-backup-export"
+                  type="button"
+                  :disabled="!!busyKey"
+                  @click="downloadBackup"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgSpinner v-if="busyKey === 'backup-export'" :size="13" />{{ busyKey === 'backup-export' ? t('导出中…') : t('导出备份') }}
+                </button>
+                <button
+                  id="settings-backup-restore"
+                  type="button"
+                  :disabled="!!busyKey"
+                  @click="triggerRestoreBackup"
+                  class="cg-btn-sm cg-btn-secondary"
+                >
+                  <CgSpinner v-if="busyKey === 'backup-restore'" :size="13" />{{ busyKey === 'backup-restore' ? t('恢复中…') : t('恢复备份') }}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 匿名统计 -->
+          <section id="settings-telemetry-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('匿名统计') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。') }}
+                </p>
+              </div>
+              <button
+                id="settings-telemetry-toggle"
+                type="button"
+                role="switch"
+                :aria-label="t('匿名统计')"
+                :aria-checked="state.telemetry_enabled ? 'true' : 'false'"
+                :disabled="busyKey === 'telemetry-toggle'"
+                @click="toggleTelemetry"
+                class="cg-switch shrink-0"
+                :class="{ 'is-on': state.telemetry_enabled }"
+              >
+                <span></span>
+              </button>
+            </div>
+          </section>
+
           <!-- 1.44: 关于 (version, recent changes, credits) -->
-          <section id="settings-about-card" class="cg-surface rounded-2xl flex lg:col-span-2">
+          <section id="settings-about-card" class="cg-surface rounded-2xl flex min-h-[96px]">
             <button
               type="button"
               class="w-full p-5 sm:p-6 text-start rounded-2xl hover:bg-[#f7f9fc] transition cursor-pointer flex items-center justify-between gap-4"
@@ -203,4 +320,101 @@ const {
             </button>
           </section>
         </div>
+
+        <!-- MCP 连接配置弹框 -->
+        <Teleport to="body">
+          <Transition name="cg-modal">
+            <div
+              v-if="showMcpModal && state.mcp_enabled && state.mcp_token"
+              id="mcp-config-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
+              @click.self="closeMcpModal"
+            >
+              <div
+                v-cg-dialog
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="mcp-dialog-title"
+                tabindex="-1"
+                class="cg-modal-panel w-full max-w-lg bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
+                @keydown.esc="closeMcpModal"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <h3 id="mcp-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h3>
+                  <button
+                    type="button"
+                    @click="closeMcpModal"
+                    class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer shrink-0"
+                    :aria-label="t('关闭')"
+                  >✕</button>
+                </div>
+
+                <div class="space-y-3">
+                  <div>
+                    <div class="text-xs font-medium text-slate-500 mb-1.5">{{ t('接口地址：') }}</div>
+                    <div class="flex items-center gap-2">
+                      <code id="mcp-url" dir="ltr" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 font-mono text-xs break-all">{{ state.mcp_url }}</code>
+                      <button
+                        type="button"
+                        class="cg-btn-sm cg-btn-secondary shrink-0"
+                        @click="copyRaw(state.mcp_url, 'mcp-url')"
+                      >
+                        <CgIcon v-if="copiedKey === 'mcp-url'" name="check" :size="13" />{{ copiedKey === 'mcp-url' ? t('已复制') : t('复制地址') }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="text-xs font-medium text-slate-500 mb-1.5">Token：</div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <code
+                        id="mcp-token"
+                        ref="mcpTokenEl"
+                        tabindex="0"
+                        role="button"
+                        :aria-expanded="mcpTokenRevealed ? 'true' : 'false'"
+                        @click="revealMcpToken"
+                        @keydown.enter.prevent="mcpTokenRevealed = !mcpTokenRevealed"
+                        @keydown.space.prevent="mcpTokenRevealed = !mcpTokenRevealed"
+                        @blur="mcpTokenRevealed = false"
+                        class="cg-input flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50/60 font-mono text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
+                        :class="mcpTokenRevealed ? 'text-slate-800 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
+                      >
+                        <span class="min-w-0" :class="mcpTokenRevealed ? '' : 'truncate'">{{ mcpTokenRevealed ? state.mcp_token : '••••••••••••••••••••••••' }}</span>
+                        <CgIcon :name="mcpTokenRevealed ? 'eyeOff' : 'eye'" :size="13" class="text-slate-400 shrink-0" />
+                      </code>
+                      <button
+                        type="button"
+                        class="cg-btn-sm cg-btn-secondary shrink-0"
+                        @click="copyRaw(state.mcp_token, 'mcp-token')"
+                      >
+                        <CgIcon v-if="copiedKey === 'mcp-token'" name="check" :size="13" />{{ copiedKey === 'mcp-token' ? t('已复制') : t('复制 Token') }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
+                  <button
+                    id="mcp-reset-token"
+                    type="button"
+                    :disabled="busyKey === 'mcp-reset'"
+                    class="cg-btn-sm cg-btn-secondary"
+                    @click="resetMcpToken"
+                  >
+                    <CgSpinner v-if="busyKey === 'mcp-reset'" :size="13" />{{ busyKey === 'mcp-reset' ? t('重置中…') : t('重置 Token') }}
+                  </button>
+                  <button
+                    id="mcp-copy-config"
+                    type="button"
+                    class="cg-btn-sm cg-btn-primary"
+                    @click="copyRaw(mcpConfigJson(), 'mcp-cfg')"
+                  >
+                    <CgIcon v-if="copiedKey === 'mcp-cfg'" name="check" :size="13" />{{ copiedKey === 'mcp-cfg' ? t('已复制') : t('复制配置 JSON') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </Transition>
+        </Teleport>
 </template>

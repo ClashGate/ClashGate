@@ -13,6 +13,12 @@ const {
   certRegenLock,
   certTaskElapsed,
   certModeValue,
+  certIsIp,
+  certWarnDays,
+  certSwitchDomain,
+  certSwitchCmd,
+  copiedKey,
+  copyRaw,
   certModeLabel,
   certDomainDisplay,
   certIssuerDisplay,
@@ -38,7 +44,7 @@ const {
                   :class="
                     !state.certs_present || !state.status.cert_expires
                       ? 'bg-slate-400'
-                      : certIsTemp || (certDaysValue !== null && certDaysValue < 14)
+                      : certIsTemp || (certDaysValue !== null && certDaysValue < certWarnDays)
                         ? 'bg-amber-500'
                         : 'bg-emerald-500'
                   "
@@ -51,7 +57,7 @@ const {
                       ? 'bg-slate-50 text-slate-600 border-slate-200/80'
                       : certIsTemp
                         ? 'bg-amber-50 text-amber-700 border-amber-200/80'
-                        : certDaysValue !== null && certDaysValue < 14
+                        : certDaysValue !== null && certDaysValue < certWarnDays
                           ? 'bg-amber-50 text-amber-700 border-amber-200/80'
                           : 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
                   "
@@ -61,7 +67,7 @@ const {
                       ? t('未检测到证书')
                       : certIsTemp
                         ? t('临时自签证书')
-                        : certDaysValue !== null && certDaysValue < 14
+                        : certDaysValue !== null && certDaysValue < certWarnDays
                           ? t('即将过期')
                           : t('有效')
                   }}
@@ -116,7 +122,7 @@ const {
             <!-- 证书信息字段网格 -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
               <div class="rounded-xl bg-[#f7f9fc] border border-slate-200/80 p-3.5">
-                <div class="text-xs font-medium text-slate-500">{{ t('域名') }}</div>
+                <div class="text-xs font-medium text-slate-500">{{ certIsIp ? t('IP 地址') : t('域名') }}</div>
                 <div id="cert-domain" dir="ltr" class="mt-1.5 text-sm font-bold text-slate-900 font-mono break-all text-start">
                   {{ certDomainDisplay }}
                 </div>
@@ -144,23 +150,23 @@ const {
               </div>
 
               <div
-                class="rounded-xl border p-3.5"
+                class="rounded-xl border p-3.5 sm:col-span-2 lg:col-span-1"
                 :class="
-                  certDaysValue !== null && certDaysValue < 14
+                  certDaysValue !== null && certDaysValue < certWarnDays
                     ? 'bg-amber-50/80 border-amber-200/90'
                     : 'bg-[#f7f9fc] border-slate-200/80'
                 "
               >
                 <div
                   class="text-xs font-medium"
-                  :class="certDaysValue !== null && certDaysValue < 14 ? 'text-amber-800' : 'text-slate-500'"
+                  :class="certDaysValue !== null && certDaysValue < certWarnDays ? 'text-amber-800' : 'text-slate-500'"
                 >
                   {{ t('剩余天数') }}
                 </div>
                 <div
                   id="cert-days"
                   class="mt-1.5 text-sm font-bold tabular-nums"
-                  :class="certDaysValue !== null && certDaysValue < 14 ? 'text-amber-900' : 'text-slate-900'"
+                  :class="certDaysValue !== null && certDaysValue < certWarnDays ? 'text-amber-900' : 'text-slate-900'"
                 >
                   {{ certDaysValue !== null ? t('{n} 天', { n: certDaysValue }) : '—' }}
                 </div>
@@ -192,8 +198,8 @@ const {
                     name="cert_mode"
                     class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                   >
-                    <option value="dns">{{ t('Cloudflare DNS（推荐，免 80 端口）') }}</option>
-                    <option value="port">{{ t('端口模式') }}</option>
+                    <option v-if="!certIsIp" value="dns">{{ t('Cloudflare DNS（推荐，免 80 端口）') }}</option>
+                    <option value="port">{{ certIsIp ? t('IP 证书（端口模式，约 6 天自动续期）') : t('端口模式') }}</option>
                     <option value="manual">{{ t('手动证书（使用自己的证书文件）') }}</option>
                   </select>
                 </div>
@@ -287,9 +293,14 @@ const {
               class="lg:col-span-6 cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5"
             >
               <div class="flex items-center gap-2.5">
-                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('端口模式需要准备什么') }}</h2>
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ certIsIp ? t('IP 证书需要准备什么') : t('端口模式需要准备什么') }}</h2>
               </div>
-              <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+              <ol v-if="certIsIp" class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: certDomainDisplay }) }}</li>
+                <li>{{ t('证书有效期约 6 天，系统每 6 小时自动检查并通过 ARI 续期。') }}</li>
+                <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
+              </ol>
+              <ol v-else class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
                 <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: certDomainDisplay }) }}</li>
                 <li>{{ t('Cloudflare 解析请设为灰云（DNS only）。') }}</li>
                 <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
@@ -326,5 +337,44 @@ const {
               </div>
             </section>
           </div>
+
+          <!-- IP 证书模式下引导切换到域名证书 -->
+          <section v-if="certIsIp" id="cert-switch-domain-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换到域名证书') }}</h2>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                {{ t("绑定域名后可获得 90 天 Let's Encrypt 证书并支持 Cloudflare DNS。切换会在服务器上重新生成节点与订阅链接，请在 SSH 中执行以下命令：") }}
+              </p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div class="sm:col-span-5">
+                <label for="cert-switch-domain" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('目标域名（可选）') }}</label>
+                <input
+                  id="cert-switch-domain"
+                  v-model="certSwitchDomain"
+                  dir="ltr"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="example.com"
+                  class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 font-mono"
+                />
+              </div>
+              <div class="sm:col-span-7 flex items-center gap-2">
+                <code
+                  id="cert-switch-cmd"
+                  dir="ltr"
+                  class="flex-1 min-w-0 h-10 px-3 rounded-xl bg-slate-100 border border-slate-200/80 text-xs text-slate-800 font-mono flex items-center overflow-x-auto whitespace-nowrap"
+                >{{ certSwitchCmd }}</code>
+                <button
+                  id="cert-switch-copy"
+                  type="button"
+                  class="cg-btn-secondary h-10 px-3.5 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  @click="copyRaw(certSwitchCmd, 'cert-switch-cmd')"
+                >
+                  <CgIcon v-if="copiedKey === 'cert-switch-cmd'" name="check" :size="13" />{{ copiedKey === 'cert-switch-cmd' ? t('已复制') : t('复制命令') }}
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
 </template>

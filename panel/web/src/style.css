@@ -33,6 +33,7 @@ html:not(.cg-ready) #app {
 
 @layer base {
   html {
+    scrollbar-gutter: stable;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -396,7 +397,8 @@ html[lang="fa"] textarea.font-mono {
     linear-gradient(#ffffff, #ffffff);
 }
 
-.cg-home {
+.cg-home,
+.cg-nodes {
   display: grid;
   gap: 16px;
 }
@@ -406,8 +408,8 @@ html[lang="fa"] textarea.font-mono {
 }
 .cg-home-sub { order: 1; }
 .cg-home-zb { order: 2; }
-.cg-home-add { order: 3; }
-.cg-home-in { order: 4; }
+.cg-nodes-list { order: 1; }
+.cg-nodes-add { order: 2; }
 
 /* Home status rail: four cells of the same shape (label row, one large value, one detail line).
    1px gaps on a divider-coloured grid draw the separators for any column count:
@@ -429,9 +431,18 @@ html[lang="fa"] textarea.font-mono {
   }
 }
 
+@media (min-width: 480px) and (max-width: 1023px) {
+  .cg-rail.is-3 > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 1024px) {
   .cg-rail {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+  }
+  .cg-rail.is-3 {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
   }
 }
 
@@ -986,6 +997,12 @@ html[lang="fa"] textarea.font-mono {
   color: #1d6fe0;
   background: #fff;
 }
+@media (max-width: 639px) {
+  .cg-about-back {
+    position: static;
+    margin-top: 14px;
+  }
+}
 .cg-about-tag {
   padding: 1px 8px;
   border-radius: 999px;
@@ -1237,13 +1254,14 @@ html[lang="fa"] textarea.font-mono {
     display: none;
   }
 
-  .cg-home {
+  .cg-home,
+  .cg-nodes {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 20px;
     align-items: start;
   }
 
-  /* Independent left (sub + node list) and right (Zashboard + add node) stacks:
+  /* Independent left (sub) and right (Zashboard) stacks:
      each card takes its natural height without forcing gaps on the opposite column. */
   .cg-home-col {
     display: flex;
@@ -1253,8 +1271,8 @@ html[lang="fa"] textarea.font-mono {
   }
   .cg-home-sub,
   .cg-home-zb,
-  .cg-home-add,
-  .cg-home-in {
+  .cg-nodes-list,
+  .cg-nodes-add {
     order: 0;
   }
 }
@@ -1554,6 +1572,8 @@ textarea.cg-input:focus {
 /* Smooth height wrapper for protocol-specific fields in the add-node card. */
 .cg-opt-wrap {
   overflow: hidden;
+  margin-inline: -4px;
+  padding-inline: 4px;
   transition: height 200ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: height;
 }

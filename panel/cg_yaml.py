@@ -180,6 +180,13 @@ def parse_yaml_lines(lines: list, idx: int = 0, min_indent: int = 0):
                     while idx < len(lines) and lines[idx][0] >= item_indent:
                         virtual.append(lines[idx])
                         idx += 1
+                    # Tolerate copy-paste where leading spaces before `- key: val` were clipped
+                    # while sibling keys on following lines kept their original indentation.
+                    if (v and v not in ("|", "|-", "|+", ">", ">-", ">+")
+                            and len(virtual) >= 2 and virtual[1][0] > item_indent
+                            and not (virtual[1][1] == "-" or virtual[1][1].startswith("- "))):
+                        item_indent = virtual[1][0]
+                        virtual[0] = (item_indent, rest)
                     sub, _ = parse_yaml_lines(virtual, 0, item_indent)
                     arr.append(sub)
                 else:
@@ -228,7 +235,8 @@ def parse_yaml_lines(lines: list, idx: int = 0, min_indent: int = 0):
 
 def parse_mihomo_proxies(raw: str) -> list:
     """Parse single-line JSON/flow or multi-line YAML mihomo node configs; supports easytier/tailscale/etc."""
-    s = (raw or "").strip()
+    raw_text = raw or ""
+    s = raw_text.strip()
     if not s:
         raise ValueError("请输入 Mihomo 节点配置（单行 JSON 或多行 YAML）")
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", s):
@@ -245,7 +253,7 @@ def parse_mihomo_proxies(raw: str) -> list:
                     parsed = None
     if parsed is None:
         lines = []
-        for raw_line in s.splitlines():
+        for raw_line in raw_text.splitlines():
             cleaned = strip_yaml_comment(raw_line.expandtabs(2))
             if not cleaned.strip():
                 continue

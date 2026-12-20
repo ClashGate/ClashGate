@@ -3,24 +3,44 @@
 
 # ------------------------------------------------------------ cert mode
 preflight_cert() {
-  [[ -n $DOMAIN ]] || die "证书模式需要域名"
+  if [[ -z $DOMAIN && ${USE_IP_CERT:-0} == 1 ]]; then
+    DOMAIN=$SERVER_IP
+    DOMAIN_SET=1
+  fi
+  [[ -n $DOMAIN ]] || die "证书模式需要域名或公网 IP"
+  DOMAIN=${DOMAIN#"${DOMAIN%%[![:space:]]*}"}
+  DOMAIN=${DOMAIN%"${DOMAIN##*[![:space:]]}"}
+  if [[ $DOMAIN == \[*\] ]]; then
+    local _inner=${DOMAIN#[}; _inner=${_inner%]}
+    [[ $_inner == *:* ]] && DOMAIN=$_inner
+  fi
   DOMAIN=${DOMAIN,,}
+  if is_ip "$DOMAIN" && command -v python3 >/dev/null 2>&1; then
+    DOMAIN=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$DOMAIN" 2>/dev/null || printf '%s' "$DOMAIN")
+  fi
   [[ -n ${PANEL_PORT:-} ]] || PANEL_PORT=$(rand_port)
   [[ -n ${CONTROLLER_PORT:-} ]] || CONTROLLER_PORT=$(rand_port)
-  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((PANEL_PORT >= 1 && PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
-  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((CONTROLLER_PORT >= 1 && CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
+  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((10#$PANEL_PORT >= 1 && 10#$PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
+  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((10#$CONTROLLER_PORT >= 1 && 10#$CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
   [[ $PANEL_PORT != "$CONTROLLER_PORT" ]] || die "管理面板端口不能与 Mihomo 控制端口（$CONTROLLER_PORT）相同"
   local busy
   busy=$(ss -Hltnp "sport = :$PANEL_PORT or sport = :$CONTROLLER_PORT" 2>/dev/null || true)
   [[ -z $busy ]] || die "端口 $PANEL_PORT / $CONTROLLER_PORT 已被占用，请先停止占用程序：" "$busy"
   if [[ ${CERT_MODE:-port} == manual ]]; then
-    [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]] || die "域名格式不正确：$DOMAIN"
+    is_ip "$DOMAIN" || [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]] || die "域名或 IP 格式不正确：$DOMAIN"
   elif [[ ${CERT_MODE:-port} == dns ]]; then
+    if is_ip "$DOMAIN"; then die "IP 证书不支持「DNS API 模式」，请改用「IP 证书模式」或「手动证书模式」"; fi
     [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]] || die "域名格式不正确：$DOMAIN"
     [[ $TLS == internal || -n ${CF_TOKEN:-} ]] || die "DNS API 模式需要提供 Cloudflare API Token"
   else
     [[ $DOMAIN != \*.* ]] || die "通配符域名（$DOMAIN）仅支持「DNS API 模式」或「手动证书模式」"
-    [[ $DOMAIN =~ $DOMAIN_RE ]] || die "域名格式不正确：$DOMAIN"
+    if is_ip "$DOMAIN"; then
+      if [[ $TLS != internal && -z ${CS_ACME_SERVER:-} ]] && ! is_public_ip "$DOMAIN"; then
+        die "IP 证书需要公网 IP（不支持内网 / 保留地址）：$DOMAIN"
+      fi
+    else
+      [[ $DOMAIN =~ $DOMAIN_RE ]] || die "域名格式不正确：$DOMAIN"
+    fi
     busy=$(ss -Hltnp 'sport = :80' 2>/dev/null || true)
     [[ -z $busy ]] || die "80 端口已被其他程序占用（端口模式申请证书需要临时占用 80 端口），请先停止占用程序或改用「DNS API 模式」/「手动证书模式」：" "$busy"
   fi
@@ -29,6 +49,20 @@ preflight_cert() {
 check_dns() {
   # 开发自签模式、DNS API 模式或手动证书模式无需检查本机 A/AAAA 记录
   [[ $TLS == internal || ${CERT_MODE:-port} == dns || ${CERT_MODE:-port} == manual ]] && return 0
+  if is_ip "$DOMAIN"; then
+    local mine=""
+    if [[ $DOMAIN == *:* ]]; then
+      mine=$(ip -6 addr show scope global 2>/dev/null | awk '/inet6/{sub(/\/.*/, "", $2); print tolower($2)}' || true)
+    else
+      mine=$(ip -4 addr show scope global 2>/dev/null | awk '/inet /{sub(/\/.*/, "", $2); print $2}' || true)
+    fi
+    if [[ -n ${CS_ACME_SERVER:-} || ${DOMAIN,,} == "${SERVER_IP,,}" ]] || grep -qxF "${DOMAIN,,}" <<<"$mine"; then
+      info "IP 地址确认：$DOMAIN"
+      return 0
+    fi
+    warn "IP $DOMAIN 不是本机公网地址（本机探测：$SERVER_IP）"
+    die "安装已停止：IP 证书只能为本机公网 IP 申请（本机：$SERVER_IP）"
+  fi
   local ips v6 mine6 a bad6=""
   ips=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)
   # AAAA：Let's Encrypt 优先走 IPv6 验证，AAAA 指向别处（或本机没有该 IPv6）会导致申请失败
@@ -90,7 +124,7 @@ check_manual_cert_files() {
   chown root:mihomo "$crt" "$key" 2>/dev/null || true
   chmod 640 "$crt" "$key"
   if id mihomo >/dev/null 2>&1; then
-    su -s /bin/sh mihomo -c "test -r $key" || { printf 'mihomo 用户无法读取证书私钥：%s\n' "$key" >&2; return 1; }
+    su -s /bin/sh mihomo -c 'test -r "$1"' _ "$key" || { printf 'mihomo 用户无法读取证书私钥：%s\n' "$key" >&2; return 1; }
   fi
   return 0
 }
@@ -101,12 +135,19 @@ cert_pair_ok() { # cert_pair_ok <证书> <私钥> <域名>：未过期、包含�
     printf '证书无效或已过期：%s\n' "$crt" >&2
     return 1
   fi
-  if [[ -n $dom ]] && ! openssl x509 -noout -checkhost "$dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
-    printf '证书不包含域名 %s（请检查证书与所填域名是否一致）：%s\n' "$dom" "$crt" >&2
-    return 1
+  if [[ -n $dom ]]; then
+    if is_ip "$dom"; then
+      if ! openssl x509 -noout -checkip "$dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
+        printf '证书不包含 IP %s（请检查证书与所填 IP 是否一致）：%s\n' "$dom" "$crt" >&2
+        return 1
+      fi
+    elif ! openssl x509 -noout -checkhost "$dom" -in "$crt" 2>/dev/null | grep -q 'does match'; then
+      printf '证书不包含域名 %s（请检查证书与所填域名是否一致）：%s\n' "$dom" "$crt" >&2
+      return 1
+    fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
-  b=$(openssl pkey -in "$key" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  b=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
   if [[ -z $a || $a != "$b" ]]; then
     printf '证书与私钥不匹配：%s 与 %s\n' "$crt" "$key" >&2
     return 1
@@ -160,16 +201,16 @@ issue_cert() {
   systemctl daemon-reload
   local out rc=0
   out=$("$LIB_DIR/scripts/certctl.sh" issue 2>&1) || rc=$?
-  ( umask 077; printf '%s\n' "$out" > "$CS_ETC/cert-install.log" )
+  ( umask 077; builtin printf '%s\n' "$out" > "$CS_ETC/cert-install.log" )
   if ((rc != 0)); then
     # Keep the actual diagnostic even when it does not contain "error" (e.g. key-length rejection).
-    printf '%s\n' "$out" | tail -n 12 >&2
+    builtin printf '%s\n' "$out" | tail -n 12 >&2
     # 1.48: no temporary self-signed certificate: stop. Nodes are not generated yet (do_install issues the
     # certificate first), so running the install command again after the fix is a clean install.
     die "证书申请失败，安装已停止。请根据上方错误修复后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
   fi
   info "证书已就绪：$CONF_DIR/certs/（$(cert_issuer)，到期 $(cert_enddate)；Mihomo 与面板共用）"
-  su -s /bin/sh mihomo -c "test -r $CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
+  su -s /bin/sh mihomo -c 'test -r "$1"' _ "$CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
   systemctl enable --now clashgate-cert.timer >/dev/null 2>&1
 }
 

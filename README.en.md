@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Ubuntu%20%7C%20Debian%20%7C%20Rocky%20%7C%20Alma%20%7C%20Fedora%20%7C%20CentOS-blue" />
   <img alt="Init: systemd" src="https://img.shields.io/badge/init-systemd-blue" />
-  <img alt="Version: v1.57" src="https://img.shields.io/badge/version-v1.57-1d6fe0" />
+  <img alt="Version: v1.62" src="https://img.shields.io/badge/version-v1.62-1d6fe0" />
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" /></a>
 </p>
 
@@ -16,8 +16,8 @@
 - **One command to a working server**: deploy a Mihomo server on a common Linux VPS; the installer prints a ready-to-use client config.
 - **Two install modes**:
   - No-certificate mode: just a server; VLESS Reality nodes are generated for you. The quickest start.
-  - Auto-certificate mode: add a domain and get a Let's Encrypt certificate that renews itself, plus an HTTPS admin panel and a subscription link.
-- **Three ways to get the certificate**: port mode (validated over port 80), Cloudflare DNS (no port 80 needed), or upload your own. Switch any time in the panel.
+  - Auto-certificate mode: use a domain, or your server's public IP directly (no domain or Cloudflare; ~6-day short-lived Let's Encrypt cert auto-renewed via ARI), plus an HTTPS admin panel and a subscription link.
+- **Four ways to get the certificate**: port mode (validated over port 80), IP certificate (public IP validated over port 80), Cloudflare DNS (no port 80 needed), or upload your own. Switch in the panel.
 - **Many protocols**: VLESS Reality, VLESS Encryption, Shadowsocks, Hysteria2, Snell v6, AnyTLS, TUIC, TrustTunnel, ShadowQUIC, Mieru and Sudoku, added in a few clicks.
 - **Subscription link**: import it into Mihomo / Clash clients; when nodes change, clients just refresh the subscription.
 - **Server-side routing**: send different sites through different exits with rules in the panel; advanced users can swap in their own server config.
@@ -78,6 +78,14 @@ Everything is under `/etc/clashgate/`:
 - `certs/`: `fullchain.pem` and `privkey.pem`
 - `client/`: client subscription snippets
 - `panel/`: the admin panel
+
+## Anonymous Telemetry
+
+The panel server sends at most one anonymous heartbeat per day to privacy-first analytics service [TelemetryDeck](https://telemetrydeck.com) to measure active installs and version distribution:
+
+- **Sent**: panel version, CPU architecture, Linux distro name, update channel, default language, and a monthly-rotating SHA-256 anonymous hash (cannot correlate the same install across months).
+- **Never sent**: IPs, domains, node protocols/counts, traffic, credentials, cluster members, or any browser-side tracking (zero frontend beacons).
+- **Opt out anytime**: toggle off in **Settings → Anonymous telemetry**, or set `CLASHGATE_NO_TELEMETRY=1` / `DO_NOT_TRACK=1`.
 
 ## Acknowledgements
 

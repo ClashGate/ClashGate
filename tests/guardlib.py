@@ -84,7 +84,7 @@ def _read(path):
 def panel_names(P):
     out = []
     for name, obj in vars(P).items():
-        if name.startswith("__") or inspect.ismodule(obj):
+        if name.startswith("_") or inspect.ismodule(obj):
             continue
         out.append(name)
     return sorted(out)

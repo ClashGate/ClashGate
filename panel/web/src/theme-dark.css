@@ -17,7 +17,7 @@ html[data-theme="dark"] {
   --color-slate-100: #1e2127;
   --color-slate-200: #232830;
   --color-slate-300: #2d3540;
-  --color-slate-400: #596574;
+  --color-slate-400: #8b98aa;
   --color-slate-500: #778497;
   --color-slate-600: #8d9bad;
   --color-slate-700: #a3b1c1;
@@ -31,7 +31,7 @@ html[data-theme="dark"] {
   --color-amber-400: oklch(82.8% 0.189 84.429);
   --color-amber-500: oklch(76.9% 0.188 70.080);
   --color-amber-600: oklch(66.6% 0.179 58.318);
-  --color-amber-700: oklch(60.6% 0.163 48.998);
+  --color-amber-700: oklch(78.0% 0.155 72.0);
   --color-amber-800: oklch(67.9% 0.137 46.201);
   --color-amber-900: oklch(73.2% 0.112 45.904);
   --color-amber-950: oklch(85.2% 0.077 45.635);
@@ -42,7 +42,7 @@ html[data-theme="dark"] {
   --color-rose-300: oklch(81.0% 0.117 11.638);
   --color-rose-500: oklch(64.5% 0.246 16.439);
   --color-rose-600: oklch(58.6% 0.253 17.585);
-  --color-rose-700: oklch(64.3% 0.222 16.935);
+  --color-rose-700: oklch(75.0% 0.170 16.5);
   --color-rose-950: oklch(85.9% 0.105 12.094);
   --color-sky-50: oklch(23.0% 0.017 236.620);
   --color-sky-100: oklch(25.4% 0.034 236.824);
@@ -56,14 +56,17 @@ html[data-theme="dark"] {
   --color-violet-200: oklch(30.4% 0.057 293.283);
   --color-violet-700: oklch(66.3% 0.270 292.581);
 }
-html[data-theme="dark"] .bg-\[\#f5f8fd\] { background-color: #1a1d23; }
-html[data-theme="dark"] .bg-\[\#f7f9fc\] { background-color: #181c22; }
-html[data-theme="dark"] .bg-slate-900\/25 { background-color: rgba(0, 0, 0, 0.55); }
-html[data-theme="dark"] .bg-white { background-color: #15191e; }
-html[data-theme="dark"] .bg-white\/95 { background-color: rgba(21, 25, 30, 0.95); }
-html[data-theme="dark"] .focus\:bg-white:focus { background-color: #15191e; }
-html[data-theme="dark"] .hover\:bg-\[\#f7f9fc\]:hover { background-color: #181c22; }
-html[data-theme="dark"] .text-\[\#1a2330\] { color: #cad7e8; }
+@layer utilities {
+  :where(html[data-theme="dark"]) .bg-\[\#f5f8fd\] { background-color: #1a1d23; }
+  :where(html[data-theme="dark"]) .bg-\[\#f7f9fc\] { background-color: #181c22; }
+  :where(html[data-theme="dark"]) .bg-slate-900\/25 { background-color: rgba(0, 0, 0, 0.55); }
+  :where(html[data-theme="dark"]) .bg-white { background-color: #15191e; }
+  :where(html[data-theme="dark"]) .bg-white\/95 { background-color: rgba(21, 25, 30, 0.95); }
+  :where(html[data-theme="dark"]) .focus\:bg-white:focus { background-color: #15191e; }
+  :where(html[data-theme="dark"]) .hover\:bg-\[\#f7f9fc\]:hover { background-color: #181c22; }
+  :where(html[data-theme="dark"]) .text-\[\#1a2330\] { color: #cad7e8; }
+  :where(html[data-theme="dark"]) .text-rose-600 { color: oklch(72.0% 0.185 16.5); }
+}
 html[data-theme="dark"] body {
   background-color: #1b1e24;
   background-image: radial-gradient(1100px 520px at 100% -10%, rgba(29, 111, 224, 0.06), transparent 62%),
@@ -488,4 +491,28 @@ html[data-theme="dark"] body {
 }
 html[data-theme="dark"] .cg-qr-box {
   background-color: #ffffff;
+}
+html[data-theme="dark"] .cg-switch span {
+  background-color: #eef2f8;
+}
+html[data-theme="dark"] .cg-spinner.is-light {
+  color: #ffffff;
+}
+html[data-theme="dark"] .cg-spinner.is-inherit {
+  color: inherit;
+}
+html[data-theme="dark"] .cg-nav.is-active,
+html[data-theme="dark"] .cg-mobile-nav .cg-nav.is-active {
+  color: #ffffff;
+  background: #1d6fe0;
+  border-color: #1d6fe0;
+}
+html[data-theme="dark"] .cg-nav.is-locked:hover {
+  background: transparent;
+  color: var(--color-slate-400);
+}
+html[data-theme="dark"] .cg-about-pill.is-main {
+  color: #ffffff;
+  background: #1d6fe0;
+  border-color: #1d6fe0;
 }

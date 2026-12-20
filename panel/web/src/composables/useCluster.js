@@ -1,12 +1,12 @@
 // Panel state and actions for the cluster page and this server's name.
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { t, lang } from '../i18n.js'
 import { getJson, postForm } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
-  const { applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, state } = p
+  const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, refreshServerStateSilent, showToast, state } = p
 
   // Cluster operations run on the server in the background. Only the first 添加到集群 shows a
   // blocking overlay with the current step (it waits for both cores); 检查 / 重试 / 移除 / 退出 run
@@ -191,6 +191,16 @@ export function useCluster(p) {
     })
   }
 
+  function upgradeClusterMember(m) {
+    openConfirmDialog({
+      title: t('更新成员面板'),
+      message: t('确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。', { name: m.name }),
+      confirmText: t('确认更新'),
+      tone: 'amber',
+      onConfirm: () => postAction('/cluster/upgrade', { id: m.id }, `cl-up-${m.id}`),
+    })
+  }
+
   const listSep = computed(() => ({ zh: '、', fa: '، ' })[lang.value] || ', ')
 
   // 检查. Also with no members: another panel may have added this one since the page was loaded.
@@ -246,6 +256,95 @@ export function useCluster(p) {
     })
   }
 
+  // Read-only overview of inbound nodes on connected cluster members (cached across tab switches).
+  const clusterNodes = ref([])
+  const clusterNodesLoading = ref(false)
+  const clusterNodesError = ref('')
+  let clusterNodesSeq = 0
+  const clusterMemberCount = computed(() => (
+    state.cluster && Array.isArray(state.cluster.members) ? state.cluster.members.length : 0
+  ))
+  const clusterMemberSig = computed(() => (
+    state.cluster && Array.isArray(state.cluster.members)
+      ? state.cluster.members.map((m) => `${m.id || ''}:${m.name || ''}:${m.ok !== false ? '1' : '0'}:${m.version || ''}`).join('|')
+      : ''
+  ))
+
+  async function loadClusterNodes() {
+    const seq = ++clusterNodesSeq
+    if (!clusterMemberCount.value) {
+      clusterNodes.value = []
+      clusterNodesError.value = ''
+      clusterNodesLoading.value = false
+      return
+    }
+    clusterNodesLoading.value = true
+    clusterNodesError.value = ''
+    try {
+      const { data, error, unauthorized } = await getJson('/api/cluster/nodes')
+      if (unauthorized || seq !== clusterNodesSeq) return
+      if (data && data.ok && Array.isArray(data.members)) {
+        clusterNodes.value = data.members
+        if (Array.isArray(data.cluster_client_nodes)) {
+          state.cluster_client_nodes = data.cluster_client_nodes
+        }
+        if (data.client_nodes_changed && typeof refreshServerStateSilent === 'function') {
+          refreshServerStateSilent()
+        }
+      } else {
+        clusterNodesError.value = (data && data.msg) || (error && error.msg) || t('加载集群节点失败')
+      }
+    } catch {
+      if (seq === clusterNodesSeq) clusterNodesError.value = t('加载集群节点失败')
+    } finally {
+      if (seq === clusterNodesSeq) clusterNodesLoading.value = false
+    }
+  }
+
+  watch(clusterMemberSig, (sig, prev) => {
+    if (!sig) {
+      clusterNodesSeq += 1
+      clusterNodes.value = []
+      clusterNodesError.value = ''
+      clusterNodesLoading.value = false
+      return
+    }
+    if (sig !== prev && activeTab.value === 'nodes') {
+      loadClusterNodes()
+    }
+  })
+
+  const addedClusterNodeIds = computed(() => new Set((state.cluster_client_nodes || []).map((n) => n.id)))
+
+  function isClusterNodeAdded(member, item) {
+    if (!member || !item || !member.instance || !item.key) return false
+    return addedClusterNodeIds.value.has(`${member.instance}:${item.key}`)
+  }
+
+  async function addClusterNodeToClient(member, item) {
+    if (guardBusy()) return
+    if (!member || !item || !member.instance || !item.key) return
+    if (item.pending_reload || item.pending_delete) {
+      showToast(t('该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加'), false)
+      return
+    }
+    if (!item.has_client_config && !item.single_config) {
+      showToast(t('对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置'), false)
+      return
+    }
+    const id = `${member.instance}:${item.key}`
+    await postAction('/cluster/client-nodes/add', { instance: member.instance, node_key: item.key }, `cl-add-${id}`)
+  }
+
+  async function removeClusterNodeFromClient(memberOrEntry, item = null) {
+    if (guardBusy()) return
+    const id = item
+      ? `${memberOrEntry.instance}:${item.key}`
+      : String((memberOrEntry && memberOrEntry.id) || '')
+    if (!id) return
+    await postAction('/cluster/client-nodes/remove', { id }, `cl-del-${id}`)
+  }
+
   return {
     nodeNameInput,
     nodeNameSaved,
@@ -259,6 +358,7 @@ export function useCluster(p) {
     clusterPwErr,
     submitAddCluster,
     removeClusterMember,
+    upgradeClusterMember,
     listSep,
     syncCluster,
     leaveCluster,
@@ -269,5 +369,14 @@ export function useCluster(p) {
     dismissPending,
     retryClusterMember,
     autoCheckCluster,
+    clusterNodes,
+    clusterNodesLoading,
+    clusterNodesError,
+    clusterMemberCount,
+    loadClusterNodes,
+    addedClusterNodeIds,
+    isClusterNodeAdded,
+    addClusterNodeToClient,
+    removeClusterNodeFromClient,
   }
 }

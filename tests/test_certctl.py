@@ -16,7 +16,7 @@ mkdir -p "$cs/scripts/lib" "$cs/acme.sh" "$work/bin"
 cp "$repo/scripts/lib/"{acme.sh,i18n.sh,i18n.en.tsv,i18n.ru.tsv} "$cs/scripts/lib/"
 for f in "$cs/scripts/lib/"*; do sed -i 's/\r$//' "$f"; done
 sed "s|^LOCK_FILE=.*|LOCK_FILE=$work/cert.lock|" "$repo/scripts/certctl.sh" > "$cs/scripts/certctl.sh"
-printf 'DOMAIN="example.test"\nTLS="production"\nCERT_MODE="%s"\nCF_TOKEN="test-token-private"\nCS_DNS_HOOK="dns_test"\n' "$TEST_MODE" > "$cs/clashgate.env"
+printf 'DOMAIN="%s"\nSERVER_IP="%s"\nTLS="production"\nCERT_MODE="%s"\nCF_TOKEN="test-token-private"\nCS_DNS_HOOK="dns_test"\n' "${TEST_DOMAIN:-example.test}" "${TEST_SERVER_IP:-}" "$TEST_MODE" > "$cs/clashgate.env"
 export CLASHGATE_LANG=en ACME_ARGS=$work/acme.args
 cat > "$cs/acme.sh/acme.sh" <<'SH'
 #!/usr/bin/env bash
@@ -46,7 +46,7 @@ bash "$cs/scripts/certctl.sh" "$action" > "$work/out" 2>&1 || rc=$?
 cat "$work/out"
 echo "RESULT=$rc"
 echo 'ARGS:'
-cat "$ACME_ARGS"
+[[ -f $ACME_ARGS ]] && cat "$ACME_ARGS"
 if [[ -f $cs/cert-failed ]]; then
   echo 'FAILURE:'
   cat "$cs/cert-failed"
@@ -55,10 +55,10 @@ fi
 
 
 class CertctlTest(unittest.TestCase):
-    def run_ctl(self, mode="port", action="issue"):
+    def run_ctl(self, mode="port", action="issue", domain="example.test", server_ip=""):
         result = subprocess.run(
             ["bash", "-s"], input=HARNESS, cwd=REPO,
-            env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action),
+            env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action, TEST_DOMAIN=domain, TEST_SERVER_IP=server_ip),
             capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -95,6 +95,32 @@ class CertctlTest(unittest.TestCase):
                 args = self.run_ctl(action=action).split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
                 self.assertIn("--force", args)
                 self.assertEqual(args[args.index("-k") + 1], "ec-384")
+
+    def test_ip_certificate_uses_shortlived_profile_and_rejects_dns(self):
+        out = self.run_ctl(mode="port", action="issue", domain="203.0.113.10")
+        args = out.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+        self.assertIn("--issue", args)
+        self.assertIn("--standalone", args)
+        self.assertIn("--listen-v4", args)
+        self.assertNotIn("--listen-v6", args)
+        self.assertEqual(args[args.index("--certificate-profile") + 1], "shortlived")
+        self.assertEqual(args[args.index("-d") + 1], "203.0.113.10")
+        self.assertNotIn("--force", args)
+        out_v6 = self.run_ctl(mode="port", action="issue", domain="[2001:DB8::1]")
+        args_v6 = out_v6.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+        self.assertIn("--listen-v6", args_v6)
+        self.assertNotIn("--listen-v4", args_v6)
+        self.assertEqual(args_v6[args_v6.index("-d") + 1], "2001:db8::1")
+        out_dns = self.run_ctl(mode="dns", action="issue", domain="203.0.113.10")
+        self.assertIn("RESULT=1", out_dns)
+        self.assertIn("DNS API", out_dns)
+
+    def test_ipv6_only_domain_uses_listen_v6(self):
+        out = self.run_ctl(mode="port", action="issue", domain="v6.example.test", server_ip="2001:db8::10")
+        args = out.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+        self.assertIn("--standalone", args)
+        self.assertIn("--listen-v6", args)
+        self.assertNotIn("--certificate-profile", args)
 
 
 if __name__ == "__main__":
