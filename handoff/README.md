@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.61**. Next version number: **1.62**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.62**. Next version number: **1.63**. Public repository: https://github.com/ClashGate/ClashGate
 
 ---
 
@@ -79,7 +79,7 @@ Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsock
 | `panel/cg_qr.py` | QR codes |
 | `panel/routing_mgr.py` | Server-side routing: `/etc/clashgate/routing/` + `routing.json`, assembled into the template |
 | `panel/i18n_en.py` | English translations of server API messages (source strings stay Chinese) |
-| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.61.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
+| `panel/web/` | Vue 3 + Tailwind frontend source (`package.json` version is `1.62.0`). `src/composables/usePanel.js` holds the shared core (boot data, toast, dialogs, `postAction`, server-state sync, tabs); each page's state and actions are in `src/composables/use*.js` and receive the core through one `shared` object |
 | `panel/dist/` | **Committed build output.** After frontend changes, run `cd panel/web && npm ci && npm run build` and commit the `panel/dist` updates (CI checks `git diff --exit-code -- panel/dist`) |
 | `resources/server.yaml.tpl`, `resources/client.yaml.tpl` | Server / client config templates |
 | `resources/routing/` | Default routing groups (节点选择 / node select, 漏网之鱼 / final / unmatched) |
@@ -270,8 +270,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.59 | Fixed the 1.58 blank-page regression caused by loading Vite's code-split ES module entry without `type="module"` in `render_spa_html()`; split shared code into `shared-[hash].js` via Rolldown `codeSplitting.groups` so lazy page chunks never re-import `./app.js` (without `?v=<hash>`) and double-mount Vue. |
 | 1.60 | Added built-in Streamable HTTP MCP API (`POST /mcp`, 50 tools including full server/client routing via `client_routing.json`), backup/restore modal, add-node modal, lightweight per-node traffic tracking, hidden empty pending UI, unified `SettingsPage` card heights (MCP details in modal), read-only cluster member nodes on `NodesPage` (version badge hidden, `< 1.60` members report outdated version cleanly), hidden zero `异常` pill on `ClusterPage`, and one-click remote cluster member upgrade (`POST /api/cluster/upgrade` + `POST /cluster/upgrade`). |
 | 1.61 | Cluster member nodes on `NodesPage` now support copying node configs and one-click import/removal into this server's client subscription (`client_routing.json` `cluster_nodes`, auto-deduped `<member>-<node>` naming, auto-refreshing credentials on sync, `POST /cluster/client-nodes/{add,remove}`, MCP tools `add_cluster_node_to_client` / `remove_cluster_node_from_client`, and `core.sh` `render_client()` support); fixed stale `cluster.json` version blocking upgraded peers plus full-stack audit fixes across backend backup/concurrency/traffic/IPv6, shell certs/update, and frontend modals/themes (Dark/Glass/Christmas). |
+| 1.62 | Imported cluster client nodes now auto-prune when a member leaves the cluster (`_drop_links` / `bad_token`) or deletes a node on an online peer (`fetch_cluster_member_nodes` / `cluster_watch_once`), while preserving offline peers and pending-delete drafts; backup export & restore now exclude HTTPS certificates (`certs/*` skipped on legacy archive restore so existing server certs stay intact); added privacy-first server-side daily anonymous heartbeat via TelemetryDeck Ingest API v3 (monthly-rotating SHA-256 hash, zero PII/frontend beacons, Settings toggle + `CLASHGATE_NO_TELEMETRY=1`/`DO_NOT_TRACK=1` opt-out, balanced 5×2 Settings grid). |
 
-Next version: **1.62**.
+Next version: **1.63**.
 
 ---
 

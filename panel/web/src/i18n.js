@@ -498,7 +498,6 @@ export const EN = {
  "，证书位于": ", with certificates at",
  "（绝对路径": "(absolute path",
  "保存时若检测到其他证书路径，会自动询问是否替换为本项目证书。": "On save, if other certificate paths are detected, you'll be asked before replacing them.",
- "登录会话改为 14 天自动滑动续期与 SameSite=Lax，已登录访问登录页自动跳回首页；登录框新增密码显隐与防连点，编辑器支持 Ctrl+S 快捷保存与未保存离开提醒，切回前台自动刷新状态": "Sessions now use 14-day sliding renewal with SameSite=Lax and redirect signed-in visits to /login; added login password toggle & submit spinner, Ctrl+S save & unsaved-changes guard on editors, and instant refresh when returning to the tab",
  "入站节点和集群成员改为在标题旁汇总各状态数量，不再逐行显示状态（入站节点看协议标签的流动边框颜色，集群只标出有问题的成员）；修复首次加入集群失败的问题": "The inbound list and the cluster members now sum up their states next to the title instead of a status label on every row (an inbound node shows its state by the flowing border colour of its protocol tag; only cluster members with a problem are marked); fixed joining a cluster for the first time failing",
  "正常": "OK",
  "异常": "Problem",
@@ -569,7 +568,8 @@ export const EN = {
  "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute).",
  "集群成员节点支持一键复制配置与添加到本机客户端订阅（支持自动同步最新凭证与随时移出）；修复升级 1.60 后集群缓存旧版本导致节点不可见，以及备份回滚、IPv6 证书、弹框层级与深色/玻璃/圣诞主题等多处问题": "Cluster member nodes now support one-click config copy and importing into this server's client subscription (with auto credential sync and removal); fixed stale cached peer versions hiding nodes after upgrading to 1.60, plus backup rollback, IPv6 certs, modal stacking, and dark/glass/Christmas theme fixes",
  "匿名统计": "Anonymous telemetry",
- "每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。": "Sends a daily anonymous heartbeat (version and OS) to count active installs; never includes IPs, domains, or node data."
+ "每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。": "Sends a daily anonymous heartbeat (version and OS) to count active installs; never includes IPs, domains, or node data.",
+ "已加入客户端的集群节点在对方退群或删节点后自动清理（离线成员仍保留）；备份与恢复不再包含 HTTPS 证书并兼容旧备份；新增隐私优先的服务端匿名统计（TelemetryDeck，不含敏感信息，可在设置页一键关闭）": "Imported cluster client nodes now auto-prune when a peer leaves the cluster or deletes a node (while keeping offline peers); backup & restore now exclude HTTPS certificates while staying compatible with legacy archives; added privacy-first server-side anonymous telemetry (TelemetryDeck, no sensitive data, opt-out toggle in Settings)"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']
