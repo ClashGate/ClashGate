@@ -182,7 +182,6 @@ export function usePanel() {
     }
   }
 
-  const showPendingDiff = ref(false)
   const showVersionPanel = ref(false)
   const showTrafficDetail = ref(false)
   const showSubQrModal = ref(false)
@@ -574,10 +573,6 @@ export function usePanel() {
     return state.inbounds.filter((i) => !i.pending_reload || i.pending_delete).length
   })
 
-  function togglePendingDiff() {
-    if (state.pending_reload_count > 0) showPendingDiff.value = !showPendingDiff.value
-  }
-
   let statePollTimer = null
   let statePollInFlight = false
   let stateGen = 0
@@ -675,7 +670,6 @@ export function usePanel() {
     }
     if (newState.pending_reload_count !== undefined) {
       state.pending_reload_count = Number(newState.pending_reload_count || 0)
-      if (state.pending_reload_count === 0) showPendingDiff.value = false
     }
     if (Array.isArray(newState.pending_reload_items)) {
       state.pending_reload_items = newState.pending_reload_items
@@ -957,7 +951,6 @@ export function usePanel() {
     isXmas,
     state,
     normalizeCluster,
-    showPendingDiff,
     showVersionPanel,
     showTrafficDetail,
     showSubQrModal,
@@ -1015,7 +1008,6 @@ export function usePanel() {
     nodesOnlineText,
     uptimeText,
     liveNodeCount,
-    togglePendingDiff,
     toggleToastDetail,
     closeToast,
     statePollTimer,

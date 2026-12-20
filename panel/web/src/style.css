@@ -426,18 +426,15 @@ html[lang="fa"] textarea.font-mono {
 }
 
 @media (min-width: 480px) and (max-width: 1023px) {
-  .cg-rail.is-3 > :last-child {
+  .cg-rail > :last-child {
     grid-column: 1 / -1;
   }
 }
 
 @media (min-width: 1024px) {
   .cg-rail {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 1.15fr) minmax(0, 1.1fr);
-    gap: 14px;
-  }
-  .cg-rail.is-3 {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 1.05fr);
+    gap: 14px;
   }
 }
 
@@ -470,28 +467,6 @@ html[lang="fa"] textarea.font-mono {
   background: linear-gradient(180deg, #fff9f9 0%, #fff4f5 100%);
   border-color: #f2c4c8;
   box-shadow: inset 0 2px 0 #d36363, 0 1px 2px rgba(16, 24, 40, 0.04);
-}
-
-.cg-rail-cell.is-action {
-  cursor: pointer;
-}
-
-.cg-rail-cell.is-action:hover {
-  transform: translateY(-1px);
-  border-color: #e2b866;
-  background: linear-gradient(180deg, #fff9eb 0%, #fdf3dc 100%);
-  box-shadow: inset 0 2px 0 #e0a43a, 0 8px 20px -16px rgba(180, 118, 18, 0.35);
-}
-
-.cg-rail-cell.is-action:focus-visible {
-  outline: 2px solid #1d6fe0;
-  outline-offset: 2px;
-}
-
-.cg-rail-cell.is-pending {
-  background: linear-gradient(180deg, #fffcf3 0%, #fff7e6 100%);
-  border-color: #efd49a;
-  box-shadow: inset 0 2px 0 #e0a43a, 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
 .cg-rail-head {
@@ -599,16 +574,6 @@ html[lang="fa"] textarea.font-mono {
   font-weight: 700;
 }
 
-.cg-rail-cell.is-pending .cg-rail-big {
-  color: #8a5a12;
-}
-
-.cg-rail-unit {
-  font-size: 13px;
-  font-weight: 500;
-  color: #8a6a3a;
-}
-
 .cg-rail-sub {
   display: flex;
   align-items: center;
@@ -676,32 +641,6 @@ html[lang="fa"] textarea.font-mono {
 @keyframes cg-live-ring {
   0% { transform: scale(1); opacity: 0.45; }
   70%, 100% { transform: scale(2.6); opacity: 0; }
-}
-
-.cg-rail-okmark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background: #e8f6ee;
-  color: var(--color-green-600, #16a34a);
-}
-
-.cg-rail-chev {
-  display: inline-flex;
-  color: #a07a3c;
-  transition: transform 150ms ease;
-}
-
-.cg-rail-chev.is-open {
-  transform: rotate(90deg);
-}
-
-[dir="rtl"] .cg-rail-chev:not(.is-open) {
-  transform: rotate(180deg);
 }
 
 .cg-rail-rate {

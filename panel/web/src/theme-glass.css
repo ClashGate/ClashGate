@@ -110,8 +110,6 @@ html[data-theme="glass"] .cg-rail-cell {
   transition: transform 220ms var(--cgg-spring), background-color 220ms var(--cgg-spring), box-shadow 220ms var(--cgg-spring);
 }
 html[data-theme="glass"] .cg-rail-cell.tone-bad { background-color: rgba(255, 232, 235, 0.62); }
-html[data-theme="glass"] .cg-rail-cell.is-pending { background-color: rgba(255, 244, 220, 0.66); }
-html[data-theme="glass"] .cg-rail-cell.is-action:hover { background-color: rgba(255, 240, 206, 0.8); }
 html[data-theme="glass"] .cg-rail-chip,
 html[data-theme="glass"] .cg-ver-row,
 html[data-theme="glass"] .cg-host-row {

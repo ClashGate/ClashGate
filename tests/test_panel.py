@@ -3409,8 +3409,8 @@ class GeoDataTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             P.parse_mihomo_proxies("- name: a\n  type: anytls\n    bad: 1\n")
         app = read(os.path.join(REPO, "panel/web/src/App.vue"))
-        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="stat-card-pending-reload"', app)
-        self.assertIn(":class=\"{ 'is-3': !(state.pending_reload_count > 0) }\"", app)
+        self.assertNotIn('id="stat-card-pending-reload"', app)
+        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="pending-reload-diff-panel"', app)
         # Frontend converter must not `.trim()` away leading YAML indentation before posting.
         conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
         self.assertNotIn("(converterInput.value || '').trim()", conv)
