@@ -623,7 +623,7 @@ const navItems = computed(() => [
     <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6 flex-1">
       <!-- Status strip: homepage only -->
       <div v-show="activeTab === 'inbounds'" class="space-y-3">
-        <div class="cg-rail">
+        <div class="cg-rail" :class="{ 'is-3': !(state.pending_reload_count > 0) }">
           <!-- 运行状态: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
             <div class="cg-rail-head">
@@ -644,40 +644,30 @@ const navItems = computed(() => [
             </div>
           </div>
 
-          <!-- 待应用: saved drafts that are not live yet -->
+          <!-- 待应用: hidden when empty; shown only when drafts are waiting to be applied -->
           <article
+            v-if="state.pending_reload_count > 0"
             id="stat-card-pending-reload"
-            :role="state.pending_reload_count > 0 ? 'button' : undefined"
-            :tabindex="state.pending_reload_count > 0 ? 0 : undefined"
+            role="button"
+            tabindex="0"
             @click="togglePendingDiff"
             @keydown.enter.prevent="togglePendingDiff"
             @keydown.space.prevent="togglePendingDiff"
-            class="cg-rail-cell"
-            :class="{ 'is-pending is-action': state.pending_reload_count > 0 }"
-            :aria-expanded="state.pending_reload_count > 0 ? (showPendingDiff ? 'true' : 'false') : undefined"
+            class="cg-rail-cell is-pending is-action"
+            :aria-expanded="showPendingDiff ? 'true' : 'false'"
           >
             <div class="cg-rail-head">
               <span class="cg-rail-label">{{ t('待应用') }}</span>
-              <span v-if="state.pending_reload_count > 0" class="cg-rail-chev" :class="{ 'is-open': showPendingDiff }">
+              <span class="cg-rail-chev" :class="{ 'is-open': showPendingDiff }">
                 <CgIcon name="chevron" :size="14" />
               </span>
             </div>
             <div class="cg-rail-main">
-              <template v-if="state.pending_reload_count > 0">
-                <span id="pending-reload-count" class="cg-rail-big tabular-nums">{{ state.pending_reload_count }}</span>
-                <span class="cg-rail-unit">{{ t('项修改') }}</span>
-              </template>
-              <template v-else>
-                <span class="cg-rail-okmark"><CgIcon name="check" :size="13" /></span>
-                <span class="cg-rail-big">{{ t('已全部生效') }}</span>
-              </template>
+              <span id="pending-reload-count" class="cg-rail-big tabular-nums">{{ state.pending_reload_count }}</span>
+              <span class="cg-rail-unit">{{ t('项修改') }}</span>
             </div>
             <div class="cg-rail-sub">
-              <span class="truncate">{{
-                state.pending_reload_count > 0
-                  ? (showPendingDiff ? t('收起明细') : t('点开查看，点顶部「应用配置」生效'))
-                  : t('没有待应用的修改')
-              }}</span>
+              <span class="truncate">{{ showPendingDiff ? t('收起明细') : t('点开查看，点顶部「应用配置」生效') }}</span>
             </div>
           </article>
 
@@ -749,7 +739,7 @@ const navItems = computed(() => [
 
         <Transition name="cg-collapse">
           <div
-            v-if="showPendingDiff"
+            v-if="showPendingDiff && state.pending_reload_count > 0"
             id="pending-reload-diff-panel"
             class="rounded-2xl border px-4 py-3.5 text-xs space-y-2.5"
             :class="

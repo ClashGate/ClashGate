@@ -219,6 +219,49 @@ export function useSettings(p) {
     })
   }
 
+  async function toggleMcp() {
+    const next = !state.mcp_enabled
+    if (next) {
+      openConfirmDialog({
+        title: t('开启 MCP 接口'),
+        message: t('开启后，持有 Token 的 AI 客户端可完整管理节点、分流、配置与备份。确定开启？'),
+        confirmText: t('确认开启'),
+        tone: 'amber',
+        onConfirm: async () => {
+          await postAction('/action/settings', { mcp_enabled: '1' }, 'mcp-toggle')
+        },
+      })
+      return
+    }
+    await postAction('/action/settings', { mcp_enabled: '0' }, 'mcp-toggle')
+  }
+
+  function resetMcpToken() {
+    openConfirmDialog({
+      title: t('重置 MCP Token'),
+      message: t('重置后旧 Token 立即失效，需要更新 AI 客户端配置。确定重置？'),
+      confirmText: t('确认重置'),
+      tone: 'amber',
+      onConfirm: async () => {
+        await postAction('/action/mcp-reset-token', {}, 'mcp-reset')
+      },
+    })
+  }
+
+  function mcpConfigJson() {
+    return JSON.stringify({
+      mcpServers: {
+        clashgate: {
+          type: 'http',
+          url: state.mcp_url || `${window.location.origin}/mcp`,
+          headers: {
+            Authorization: `Bearer ${state.mcp_token}`,
+          },
+        },
+      },
+    }, null, 2)
+  }
+
   return {
     showPasswordModal,
     passwordForm,
@@ -234,5 +277,8 @@ export function useSettings(p) {
     downloadBackup,
     triggerRestoreBackup,
     onRestoreFileChange,
+    toggleMcp,
+    resetMcpToken,
+    mcpConfigJson,
   }
 }

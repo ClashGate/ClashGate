@@ -214,9 +214,10 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
 
 from cg_http_cluster import ClusterRoutesMixin
 from cg_http_certs import CertRoutesMixin, _CERT_TASK, _CERT_TASK_LOCK
+from cg_mcp import McpRoutesMixin
 
 
-class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
+class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequestHandler):
     server_version = "clashgate/" + VERSION
     cfg: dict = {}
     cfg_path: str = ""
@@ -371,11 +372,16 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             if it.get("op") in ("add", "reset-password") and it.get("name")
         }
 
+        traffic = get_traffic_stats(env)
+        node_traffic = traffic.get("by_node") or {}
+        empty_nt = {"up_bytes": 0, "down_bytes": 0, "total_bytes": 0, "display": "0 B", "detail": "↑ 0 B · ↓ 0 B"}
+
         inbound_items = []
         all_proxies = []
         for n in nodes:
             proxy = reality_client(n, env)
             is_pending = n["name"] in pending_node_names
+            nt = node_traffic.get(n["name"]) or empty_nt
             if not is_pending:
                 all_proxies.append(proxy)
             inbound_items.append({
@@ -389,6 +395,11 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
                 "can_reset_password": True,
                 "reset_url": f"/nodes/{quote(n['name'])}/reset-password",
                 "delete_url": f"/nodes/{quote(n['name'])}/delete",
+                "traffic_up_bytes": nt["up_bytes"],
+                "traffic_down_bytes": nt["down_bytes"],
+                "traffic_total_bytes": nt["total_bytes"],
+                "traffic_display": nt["display"],
+                "traffic_detail": nt["detail"],
                 # 1.47: a node not applied yet is not served: no config to copy (the page asks to apply)
                 "single_config": "" if is_pending else "- " + json.dumps(proxy, ensure_ascii=False),
                 "readable_config": "" if is_pending else "\n".join(dump_yaml_map(proxy, indent=2, first_dash=True)),
@@ -397,6 +408,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             proxy = i["client"]
             can_reset = can_reset_inbound_password(i)
             is_pending = i["name"] in pending_node_names
+            nt = node_traffic.get(i["name"]) or empty_nt
             if not is_pending:
                 all_proxies.append(proxy)
             inbound_items.append({
@@ -410,6 +422,11 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
                 "can_reset_password": can_reset,
                 "reset_url": f"/inbounds/{i['id']}/reset-password" if can_reset else "",
                 "delete_url": f"/inbounds/{i['id']}/delete",
+                "traffic_up_bytes": nt["up_bytes"],
+                "traffic_down_bytes": nt["down_bytes"],
+                "traffic_total_bytes": nt["total_bytes"],
+                "traffic_display": nt["display"],
+                "traffic_detail": nt["detail"],
                 "single_config": "" if is_pending else "- " + json.dumps(proxy, ensure_ascii=False),
                 "readable_config": "" if is_pending else "\n".join(dump_yaml_map(proxy, indent=2, first_dash=True)),
             })
@@ -466,7 +483,6 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
         editor_cfg = strip_cluster_entries(cur_cfg, cluster_proxy_names())
 
         cport = get_controller_port(env)
-        traffic = get_traffic_stats(env)
         mver = get_mihomo_version_num(st)
         cur_sub_url = self.sub_url()
         req_lang = self.lang()
@@ -488,6 +504,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
         cert_expires = cert.get("expires", "")
         cert_days = cert.get("days")
         cert_hours = cert.get("hours")
+        panel_settings = load_panel_settings()
         return {
             "version": VERSION,
             "mihomo_version": mver,
@@ -511,8 +528,11 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             "cert_hours": cert_hours,
             "custom_config_mode": custom_active,
             "custom_config_saved": custom_saved,
-            "custom_server_enabled": bool(load_panel_settings().get("custom_server_enabled")),
-            "auto_update": bool(load_panel_settings().get("auto_update")),
+            "custom_server_enabled": bool(panel_settings.get("custom_server_enabled")),
+            "auto_update": bool(panel_settings.get("auto_update")),
+            "mcp_enabled": bool(panel_settings.get("mcp_enabled")),
+            "mcp_token": str(panel_settings.get("mcp_token") or "") if panel_settings.get("mcp_enabled") else "",
+            "mcp_url": f"{panel_base_url(env, self.cfg)}/mcp" if panel_base_url(env, self.cfg) else "",
             **(lambda t: {"update_channel": t["channel"], "update_channel_label": t["label"]})(resolve_update_target()),
             "custom_config_raw": editor_cfg,
             "masque": _localize_fields(load_masque_state(), ("error",), req_lang),
@@ -711,6 +731,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             return self.do_sub(path)
         if path == "/api/cluster/hello":
             return self.do_cluster_hello()
+        if path == "/mcp":
+            return self.send(405, json.dumps({"error": "method not allowed"}), "application/json; charset=utf-8", {"Allow": "POST"})
         tok, s = self.session()
         if not s:
             if path.startswith("/api/") or self.is_ajax():
@@ -765,6 +787,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             return self.cert_task_status(s)
         if path == "/api/cluster-task-status":
             return self.cluster_task_status(s)
+        if path == "/api/cluster/nodes":
+            return self.do_cluster_nodes_ui(s)
         if path == "/api/update-core-status":
             with _CORE_UPDATE_TASK_LOCK:
                 tstate = dict(_CORE_UPDATE_TASK)
@@ -808,6 +832,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/mcp":
+            return self.do_mcp()
         max_bytes = 16 * 1024 * 1024 if path == "/api/backup/restore" else 8 * 1024 * 1024
         try:
             form = self.form(max_bytes=max_bytes)
@@ -835,6 +861,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             return self.do_cluster_apply(form)
         if path == "/api/cluster/node":
             return self.do_cluster_node(form)
+        if path == "/api/cluster/inbounds":
+            return self.do_cluster_inbounds(form)
         tok, s = self.session()
         if not s:
             if self.is_ajax():
@@ -864,6 +892,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             return self.do_check_update(s)
         if path == "/action/upgrade-self":
             return self.do_upgrade_self(s)
+        if path == "/action/mcp-reset-token":
+            return self.do_mcp_reset_token(s)
         if path == "/api/backup/restore":
             return self.do_backup_restore(s, form)
         if path == "/action/cert":
@@ -1051,7 +1081,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
             return self.respond_mutation(s, f"本机名称已保存为「{name}」", True)
         updates = {}
         channel_raw = (form.get("update_channel") or "").strip()
-        for key in ("custom_server_enabled", "auto_update"):
+        for key in ("custom_server_enabled", "auto_update", "mcp_enabled"):
             if key not in form:
                 continue
             raw = (form.get(key) or "").strip().lower()
@@ -1082,14 +1112,18 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, BaseHTTPRequestHandler):
                     if used == "reset-all":
                         return self.respond_mutation(s, "已关闭自定义服务端。默认模式配置无法使用，已恢复默认服务端模板并生成新的 VlessReality 节点，请在客户端更新订阅。", True)
                     return self.respond_mutation(s, "已关闭自定义服务端，默认模式已恢复成开启自定义服务端之前的样子。", True)
+            if updates.get("mcp_enabled") and not load_panel_settings().get("mcp_token"):
+                updates["mcp_token"] = secrets.token_urlsafe(32)
             if "update_channel" in updates:
                 apply_update_channel_env(updates["update_channel"])
                 # Keep other toggles if sent together.
-                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update") if k in updates}
+                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token") if k in updates}
                 if other:
                     save_panel_settings(other)
             else:
                 save_panel_settings(updates)
+        if "mcp_enabled" in updates and len(updates) in (1, 2) and set(updates) <= {"mcp_enabled", "mcp_token"}:
+            return self.respond_mutation(s, "已开启 MCP 接口，请在下方复制地址与 Token。" if updates["mcp_enabled"] else "已关闭 MCP 接口。", True)
         if "update_channel" in updates and len(updates) == 1:
             if updates["update_channel"] == "test":
                 msg = "已切换到测试通道，请点「检查更新」。"

@@ -1576,8 +1576,11 @@ class ClusterTest(unittest.TestCase):
         self.assertLess(fn.index("item.pending_reload || item.pending_delete"), fn.index("item.listening"))
         head = page[page.index("t('入站节点')"):page.index('v-if="state.inbounds.length === 0"')]
         self.assertIn("nodeCounts.live", head)
-        self.assertIn("nodeCounts.pending", head)
+        self.assertIn('v-if="nodeCounts.pending"', head)
         self.assertIn('v-if="nodeCounts.down"', head)
+        self.assertIn('id="add-node-btn"', head)
+        self.assertIn('id="add-node-modal"', page)
+        self.assertIn("item.traffic_display", page)
         self.assertNotIn("liveNodeCount", page)
         css = read(os.path.join(src, "style.css"))
         # The tag occurs in both a shared colour rule and its own animation rule.
@@ -3399,6 +3402,9 @@ class GeoDataTest(unittest.TestCase):
         # Actual mapping indentation errors still fail.
         with self.assertRaises(ValueError):
             P.parse_mihomo_proxies("- name: a\n  type: anytls\n    bad: 1\n")
+        app = read(os.path.join(REPO, "panel/web/src/App.vue"))
+        self.assertIn('v-if="state.pending_reload_count > 0"\n            id="stat-card-pending-reload"', app)
+        self.assertIn(":class=\"{ 'is-3': !(state.pending_reload_count > 0) }\"", app)
         # Frontend converter must not `.trim()` away leading YAML indentation before posting.
         conv = read(os.path.join(REPO, "panel/web/src/composables/useConverter.js"))
         self.assertNotIn("(converterInput.value || '').trim()", conv)
@@ -3481,6 +3487,189 @@ class GeoDataTest(unittest.TestCase):
         core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
         self.assertIn("assemble-config", core_sh)
         self.assertIn("validate-config", core_sh)
+
+    def test_per_node_traffic_tracking(self):
+        from unittest import mock
+        import cg_update
+        if os.path.exists(P.TRAFFIC_JSON):
+            os.remove(P.TRAFFIC_JSON)
+        cg_update._CONN_SEEN.clear()
+        snaps = [
+            (1000, 2000, [
+                {"id": "c1", "upload": 400, "download": 1000, "metadata": {"inboundName": "NodeA"}},
+                {"id": "c2", "upload": 600, "download": 1000, "metadata": {"inboundName": "NodeB"}},
+            ]),
+            (1500, 3500, [
+                {"id": "c1", "upload": 900, "download": 2500, "metadata": {"inboundName": "NodeA"}},
+            ]),
+        ]
+        with mock.patch.dict(P.get_traffic_stats.__globals__, {"_fetch_mihomo_connections": mock.Mock(side_effect=snaps)}):
+            s1 = P.get_traffic_stats()
+            s2 = P.get_traffic_stats()
+        self.assertEqual(s1["by_node"]["NodeA"]["up_bytes"], 400)
+        self.assertEqual(s1["by_node"]["NodeB"]["down_bytes"], 1000)
+        self.assertEqual(s2["by_node"]["NodeA"]["up_bytes"], 900)
+        self.assertEqual(s2["by_node"]["NodeA"]["down_bytes"], 2500)
+        # Closed connection c2 keeps its accumulated total in traffic.json.
+        self.assertEqual(s2["by_node"]["NodeB"]["total_bytes"], 1600)
+
+    def test_mcp_protocol_and_auth(self):
+        import io
+        # 1. Disabled by default -> 404
+        P.save_panel_settings({"mcp_enabled": False, "mcp_token": ""})
+
+        def make_req(body=b"", auth=""):
+            h = object.__new__(P.Panel)
+            h.cfg = {"sub_token": "tok-sub-1234567890", "username": "admin"}
+            h.cfg_path = ""
+            h.fails = {}
+            h._is_trusted = lambda ip, now: False
+            h._trust = lambda ip, now: None
+            h.client_ip = lambda: "198.51.100.7"
+            h.headers = {"Content-Length": str(len(body))}
+            if auth:
+                h.headers["Authorization"] = auth
+            h.rfile = io.BytesIO(body)
+            out = []
+            h.send = lambda code, data, ctype="", headers=None, cache_key=None: out.append((code, data, headers or {}))
+            h.do_mcp()
+            return out[-1]
+
+        self.assertEqual(make_req()[0], 404)
+
+        # 2. Enabled -> wrong token gets 401 and rate-limits to 429
+        P.save_panel_settings({"mcp_enabled": True, "mcp_token": "secret-mcp-token-xyz"})
+        code, _, hdrs = make_req(b'{"jsonrpc":"2.0","id":1,"method":"ping"}', auth="Bearer wrong")
+        self.assertEqual(code, 401)
+        self.assertEqual(hdrs.get("WWW-Authenticate"), "Bearer")
+
+        # 5 consecutive failures trigger 429
+        h_rl = object.__new__(P.Panel)
+        h_rl.cfg = {}
+        h_rl.cfg_path = ""
+        h_rl.fails = {}
+        h_rl._is_trusted = lambda ip, now: False
+        h_rl._trust = lambda ip, now: None
+        h_rl.client_ip = lambda: "198.51.100.9"
+        h_rl.headers = {"Content-Length": "0", "Authorization": "Bearer bad"}
+        h_rl.rfile = io.BytesIO(b"")
+        codes = []
+        h_rl.send = lambda c, d, ct="", hd=None, ck=None: codes.append(c)
+        for _ in range(6):
+            h_rl.do_mcp()
+        self.assertEqual(codes, [401, 401, 401, 401, 401, 429])
+
+        # 3. Valid token: initialize, notification (202), ping, tools/list, unknown method, tools/call
+        auth = "Bearer secret-mcp-token-xyz"
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                       "params": {"protocolVersion": "2025-03-26"}}).encode(), auth=auth)
+        self.assertEqual(c, 200)
+        self.assertEqual(json.loads(d)["result"]["serverInfo"]["name"], "clashgate")
+
+        c, _, _ = make_req(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(), auth=auth)
+        self.assertEqual(c, 202)
+
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode(), auth=auth)
+        self.assertEqual(c, 200)
+        tool_names = {t["name"] for t in json.loads(d)["result"]["tools"]}
+        for required in ("get_status", "list_nodes", "get_node_config", "get_subscription",
+                         "add_node", "delete_node", "apply_config", "export_backup", "restore_backup"):
+            self.assertIn(required, tool_names)
+
+        c, d, _ = make_req(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "no/such"}).encode(), auth=auth)
+        self.assertEqual(json.loads(d)["error"]["code"], -32601)
+
+        # convert_proxies + get_settings (must not leak mcp_token)
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "convert_proxies", "arguments": {"raw": '- {"name":"n1","type":"socks5","server":"1.1.1.1","port":1080}'}},
+        }).encode(), auth=auth)
+        res4 = json.loads(d)["result"]
+        self.assertFalse(res4["isError"])
+        self.assertEqual(json.loads(res4["content"][0]["text"])["count"], 1)
+
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": {"name": "get_settings", "arguments": {}},
+        }).encode(), auth=auth)
+        s_txt = json.loads(json.loads(d)["result"]["content"][0]["text"])
+        self.assertNotIn("mcp_token", s_txt)
+        self.assertTrue(s_txt["mcp_enabled"])
+
+        # Unknown tool -> isError: True
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": {"name": "does_not_exist", "arguments": {}},
+        }).encode(), auth=auth)
+        self.assertTrue(json.loads(d)["result"]["isError"])
+
+        # Reset UI card assertion
+        settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
+        self.assertIn('id="settings-mcp-card"', settings_vue)
+        self.assertIn('id="mcp-copy-config"', settings_vue)
+
+        # 4. Client routing tools (extra_rules prepended before ACL4SSR + custom template + restore)
+        if os.path.exists(P.CLIENT_ROUTING_JSON):
+            os.remove(P.CLIENT_ROUTING_JSON)
+        c, d, _ = make_req(json.dumps({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "get_client_routing", "arguments": {}},
+        }).encode(), auth=auth)
+        cr0 = json.loads(json.loads(d)["result"]["content"][0]["text"])
+        self.assertEqual(cr0["extra_rules"], [])
+        self.assertTrue(len(cr0["proxy_groups"]) > 0)
+
+        from unittest import mock
+        with mock.patch.dict(P.cg_mcp.__dict__, {"sync_client_files": lambda: None}):
+            c, d, _ = make_req(json.dumps({
+                "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                "params": {"name": "set_client_rules", "arguments": {
+                    "mode": "prepend",
+                    "rules": ["DOMAIN-SUFFIX,mcp-test-unique.example,🚀 节点选择"],
+                }},
+            }).encode(), auth=auth)
+            self.assertFalse(json.loads(d)["result"]["isError"])
+            sub = P.render_subscription(P.read_env(), live=False)
+            self.assertIn("rules:\n  - DOMAIN-SUFFIX,mcp-test-unique.example,🚀 节点选择\n", sub)
+            # Clear rules back to default
+            c, d, _ = make_req(json.dumps({
+                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": {"name": "set_client_rules", "arguments": {"mode": "replace", "rules": []}},
+            }).encode(), auth=auth)
+            self.assertFalse(json.loads(d)["result"]["isError"])
+            self.assertNotIn("mcp-test-unique.example", P.render_subscription(P.read_env(), live=False))
+
+        # Verify expanded server routing, cluster, cert and update tools are registered
+        for extra in ("import_routing_group", "rename_routing_group", "reorder_routing_groups",
+                      "add_routing_rule_provider", "delete_routing_rule_provider",
+                      "get_client_routing", "set_client_rules", "set_client_template",
+                      "list_cluster_nodes", "add_cluster_member", "remove_cluster_member", "sync_cluster",
+                      "switch_cert_mode", "update_cf_token", "update_core", "upgrade_panel"):
+            self.assertIn(extra, tool_names)
+
+        # 5. Peer cluster inbounds endpoint returns safe metadata without secrets
+        h_ci = object.__new__(P.Panel)
+        h_ci._cluster_link_auth = lambda form: ({"instance": "a" * 32, "name": "peer"}, None)
+        h_ci.build_client_state = lambda s: {"inbounds": [{
+            "key": "node:n1", "name": "n1", "kind": "vless-reality", "kind_label": "VLESS Reality",
+            "port": 28443, "listening": True, "pending_reload": False, "pending_delete": False,
+            "single_config": "SECRET_CFG", "readable_config": "SECRET_YAML",
+            "traffic_up_bytes": 10, "traffic_down_bytes": 20, "traffic_total_bytes": 30,
+            "traffic_display": "30 B", "traffic_detail": "↑ 10 B · ↓ 20 B",
+        }]}
+        sent = []
+        h_ci._cjson = lambda code, obj: sent.append((code, obj))
+        h_ci.do_cluster_inbounds({})
+        self.assertEqual(sent[0][0], 200)
+        self.assertTrue(sent[0][1]["ok"])
+        node0 = sent[0][1]["nodes"][0]
+        self.assertNotIn("single_config", node0)
+        self.assertNotIn("readable_config", node0)
+        self.assertEqual(node0["traffic_display"], "30 B")
+
+        nodes_vue = read(os.path.join(REPO, "panel/web/src/pages/NodesPage.vue"))
+        self.assertIn('id="cluster-nodes-section"', nodes_vue)
+        self.assertIn("/api/cluster/nodes", nodes_vue)
 
 
 if __name__ == "__main__":

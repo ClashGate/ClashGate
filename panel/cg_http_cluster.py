@@ -1,4 +1,5 @@
 """Cluster HTTP routes mixin for Panel."""
+import concurrent.futures
 import json
 import sys
 import threading
@@ -168,6 +169,71 @@ class ClusterRoutesMixin:
         _update_link(link["instance"], **fields, **({"name": name} if name else {}))
         return self._cjson(200, {"ok": True, "version": VERSION, "name": local_node_name(),
                                  "members": cluster_members_view(load_cluster(), skip=link["instance"])})
+
+    def do_cluster_inbounds(self, form):
+        """Peer-authenticated read-only list of this server's inbound nodes (metadata & traffic only)."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        try:
+            st = self.build_client_state({"csrf": ""})
+            nodes = []
+            for it in st.get("inbounds") or []:
+                nodes.append({
+                    "key": it.get("key", ""),
+                    "name": it.get("name", ""),
+                    "kind": it.get("kind", ""),
+                    "kind_label": it.get("kind_label", ""),
+                    "port": it.get("port", 0),
+                    "listening": bool(it.get("listening")),
+                    "pending_reload": bool(it.get("pending_reload")),
+                    "pending_delete": bool(it.get("pending_delete")),
+                    "traffic_up_bytes": int(it.get("traffic_up_bytes") or 0),
+                    "traffic_down_bytes": int(it.get("traffic_down_bytes") or 0),
+                    "traffic_total_bytes": int(it.get("traffic_total_bytes") or 0),
+                    "traffic_display": it.get("traffic_display") or "0 B",
+                    "traffic_detail": it.get("traffic_detail") or "",
+                })
+            return self._cjson(200, {"ok": True, "name": local_node_name(), "version": VERSION, "nodes": nodes})
+        except Exception as e:
+            return self._cjson(500, {"ok": False, "code": "error", "msg": str(e)[:200]})
+
+    def fetch_cluster_member_nodes(self) -> list:
+        """Query all linked cluster members in parallel for read-only inbound node lists."""
+        links = list(load_cluster().get("links") or [])
+        if not links:
+            return []
+
+        def _one(link):
+            base = {
+                "instance": link.get("instance", ""),
+                "id": link.get("id", ""),
+                "name": link.get("name", ""),
+                "url": link.get("url", ""),
+                "version": link.get("version", ""),
+            }
+            try:
+                resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=4)
+                return {
+                    **base,
+                    "ok": True,
+                    "version": str(resp.get("version") or base["version"]),
+                    "name": str(resp.get("name") or base["name"]),
+                    "nodes": resp.get("nodes") if isinstance(resp.get("nodes"), list) else [],
+                    "error": "",
+                }
+            except ClusterError as e:
+                return {**base, "ok": False, "nodes": [], "error": str(e)}
+            except Exception as e:
+                return {**base, "ok": False, "nodes": [], "error": str(e)[:200]}
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
+            return list(pool.map(_one, links))
+
+    def do_cluster_nodes_ui(self, s):
+        members = self.fetch_cluster_member_nodes()
+        return self.send(200, json.dumps({"ok": True, "members": members}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
 
     def do_cluster_expect(self, form):
         """A member vouches for another panel: accept one pairing from it with this ticket."""

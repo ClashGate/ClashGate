@@ -13,6 +13,7 @@ CF_TOKEN_BAD
 CF_ZONE_MISSING
 CLASHGATE_BIN
 CLIENT_DIR
+CLIENT_ROUTING_JSON
 CLUSTER_FLOW
 CLUSTER_JSON
 CLUSTER_LISTENER_PREFIX
@@ -63,6 +64,9 @@ LOGIN_MAX_FAILS_TOTAL
 LOGIN_WINDOW
 MASQUE_JSON
 MASQUE_NAME
+MCP_MAX_BODY_BYTES
+MCP_PROTOCOL_VERSIONS
+MCP_TOOLS
 MIHOMO_DIR
 MIHOMO_REPO_API
 ManualCertError
@@ -197,8 +201,10 @@ ipv6_listen
 ipv6_only
 is_cluster_outbound
 is_custom_config_mode
+list_client_proxy_groups
 listener_to_inbound
 live_nodes_and_inbounds
+load_client_routing
 load_cluster
 load_dist_asset
 load_inbounds
@@ -212,6 +218,7 @@ load_upgrade_status
 local_cluster_url
 local_node_name
 main
+mcp_handle_rpc
 migrate_snell_to_v6
 mihomo_status
 mihomo_supports_snell_v6
@@ -279,6 +286,7 @@ rotate_inbound_credentials
 run
 run_snell_migration
 sanitize_doh_url_line
+save_client_routing
 save_cluster
 save_inbounds
 save_masque_state

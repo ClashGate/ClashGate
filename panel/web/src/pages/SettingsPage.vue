@@ -10,6 +10,11 @@ const {
   state,
   openPasswordModal,
   restoreInputEl,
+  mcpTokenRevealed,
+  mcpTokenEl,
+  revealMcpToken,
+  copiedKey,
+  copyRaw,
   coreUpdate,
   coreHasUpdate,
   versionLabel,
@@ -23,6 +28,9 @@ const {
   downloadBackup,
   triggerRestoreBackup,
   onRestoreFileChange,
+  toggleMcp,
+  resetMcpToken,
+  mcpConfigJson,
 } = usePanel()
 </script>
 
@@ -186,6 +194,97 @@ const {
               >
                 <span></span>
               </button>
+            </div>
+          </section>
+
+          <!-- MCP 接口 -->
+          <section id="settings-mcp-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4 lg:col-span-2">
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('MCP 接口') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed max-w-2xl">
+                  {{ t('通过 Streamable HTTP（POST /mcp）让 AI 客户端管理 ClashGate。拥有完整读写与配置权限，请妥善保管 Token。') }}
+                </p>
+              </div>
+              <button
+                id="settings-mcp-toggle"
+                type="button"
+                role="switch"
+                :aria-label="t('MCP 接口')"
+                :aria-checked="state.mcp_enabled ? 'true' : 'false'"
+                :disabled="busyKey === 'mcp-toggle'"
+                @click="toggleMcp"
+                class="cg-switch shrink-0"
+                :class="{ 'is-on': state.mcp_enabled }"
+              >
+                <span></span>
+              </button>
+            </div>
+
+            <div v-if="state.mcp_enabled && state.mcp_token" class="space-y-3 pt-1 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-xs font-medium text-slate-500 shrink-0">{{ t('接口地址：') }}</span>
+                  <code id="mcp-url" dir="ltr" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs break-all">{{ state.mcp_url }}</code>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    class="cg-btn-sm cg-btn-secondary"
+                    @click="copyRaw(state.mcp_url, 'mcp-url')"
+                  >
+                    <CgIcon v-if="copiedKey === 'mcp-url'" name="check" :size="13" />{{ copiedKey === 'mcp-url' ? t('已复制') : t('复制地址') }}
+                  </button>
+                  <button
+                    id="mcp-copy-config"
+                    type="button"
+                    class="cg-btn-sm cg-btn-primary"
+                    @click="copyRaw(mcpConfigJson(), 'mcp-cfg')"
+                  >
+                    <CgIcon v-if="copiedKey === 'mcp-cfg'" name="check" :size="13" />{{ copiedKey === 'mcp-cfg' ? t('已复制') : t('复制配置 JSON') }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-xs font-medium text-slate-500 shrink-0">Token：</span>
+                  <code
+                    id="mcp-token"
+                    ref="mcpTokenEl"
+                    tabindex="0"
+                    role="button"
+                    :aria-expanded="mcpTokenRevealed ? 'true' : 'false'"
+                    @click="revealMcpToken"
+                    @keydown.enter.prevent="mcpTokenRevealed = !mcpTokenRevealed"
+                    @keydown.space.prevent="mcpTokenRevealed = !mcpTokenRevealed"
+                    @blur="mcpTokenRevealed = false"
+                    class="cg-input px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50/60 font-mono text-xs transition cursor-pointer inline-flex items-center gap-2"
+                    :class="mcpTokenRevealed ? 'text-slate-800 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
+                  >
+                    <span>{{ mcpTokenRevealed ? state.mcp_token : '••••••••••••••••••••••••' }}</span>
+                    <CgIcon :name="mcpTokenRevealed ? 'eyeOff' : 'eye'" :size="13" class="text-slate-400" />
+                  </code>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    class="cg-btn-sm cg-btn-secondary"
+                    @click="copyRaw(state.mcp_token, 'mcp-token')"
+                  >
+                    <CgIcon v-if="copiedKey === 'mcp-token'" name="check" :size="13" />{{ copiedKey === 'mcp-token' ? t('已复制') : t('复制 Token') }}
+                  </button>
+                  <button
+                    id="mcp-reset-token"
+                    type="button"
+                    :disabled="busyKey === 'mcp-reset'"
+                    class="cg-btn-sm cg-btn-secondary"
+                    @click="resetMcpToken"
+                  >
+                    <CgSpinner v-if="busyKey === 'mcp-reset'" :size="13" />{{ busyKey === 'mcp-reset' ? t('重置中…') : t('重置 Token') }}
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 

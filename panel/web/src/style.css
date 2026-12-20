@@ -434,6 +434,9 @@ html[lang="fa"] textarea.font-mono {
   .cg-rail {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
   }
+  .cg-rail.is-3 {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+  }
 }
 
 .cg-rail-cell {

@@ -311,6 +311,7 @@ FRAG_EXTRA = MIHOMO_DIR + "/listeners.extra.yaml"
 FRAG_PROXIES = MIHOMO_DIR + "/proxies.extra.yaml"
 FRAG_PROVIDERS = MIHOMO_DIR + "/providers.extra.yaml"
 ROUTING_JSON = CS_ROOT + "/routing.json"
+CLIENT_ROUTING_JSON = CS_ROOT + "/client_routing.json"
 ROUTING_DIR = CS_ROOT + "/routing"
 FRAG_RULE_PROVIDERS = MIHOMO_DIR + "/routing.rule-providers.yaml"
 FRAG_PROXY_GROUPS = MIHOMO_DIR + "/routing.proxy-groups.yaml"
@@ -519,6 +520,9 @@ from cg_config import (  # noqa: E402
     _write_template_state,
     disable_custom_config,
     reset_to_template_config,
+    load_client_routing,
+    save_client_routing,
+    list_client_proxy_groups,
     sanitize_doh_url_line,
     render_subscription,
     mihomo_status,
@@ -579,6 +583,13 @@ from cg_backup import (  # noqa: E402
     export_backup_tar,
     restore_backup_tar,
 )
+import cg_mcp  # noqa: E402
+from cg_mcp import (  # noqa: E402
+    MCP_PROTOCOL_VERSIONS,
+    MCP_MAX_BODY_BYTES,
+    MCP_TOOLS,
+    mcp_handle_rpc,
+)
 import cg_http_cluster  # noqa: E402
 import cg_http_certs  # noqa: E402
 import cg_http  # noqa: E402
@@ -595,6 +606,7 @@ from cg_http import (  # noqa: E402
     main,
 )
 cg_cluster.bind()
+cg_mcp.bind()
 cg_http_cluster.bind()
 cg_http_certs.bind()
 cg_http.bind()

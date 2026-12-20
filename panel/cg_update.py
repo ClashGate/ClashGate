@@ -28,6 +28,18 @@ def bind():
 
 # ---------------------------------------------------------------- Traffic stats & Update helpers
 TRAFFIC_LOCK = threading.Lock()
+_CONN_SEEN = {}
+
+
+def _format_bytes(b: int) -> str:
+    b = max(0, int(b))
+    if b >= 1024 ** 3:
+        return f"{b / (1024 ** 3):.2f} GB"
+    if b >= 1024 ** 2:
+        return f"{b / (1024 ** 2):.1f} MB"
+    if b >= 1024:
+        return f"{b / 1024:.0f} KB"
+    return f"{b} B"
 
 
 def format_traffic_gb(total_bytes: int) -> str:
@@ -36,16 +48,7 @@ def format_traffic_gb(total_bytes: int) -> str:
 
 
 def format_traffic_detail(up_bytes: int, down_bytes: int) -> str:
-    def _fmt(b: int) -> str:
-        b = max(0, int(b))
-        if b >= 1024 ** 3:
-            return f"{b / (1024 ** 3):.2f} GB"
-        if b >= 1024 ** 2:
-            return f"{b / (1024 ** 2):.1f} MB"
-        if b >= 1024:
-            return f"{b / 1024:.0f} KB"
-        return f"{b} B"
-    return f"↑ {_fmt(up_bytes)} · ↓ {_fmt(down_bytes)}"
+    return f"↑ {_format_bytes(up_bytes)} · ↓ {_format_bytes(down_bytes)}"
 
 
 def _controller_uses_tls(env: dict = None) -> bool:
@@ -62,21 +65,29 @@ def _controller_uses_tls(env: dict = None) -> bool:
     return True
 
 
-def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
-    """Query Mihomo controller /connections for (uploadTotal, downloadTotal) in bytes."""
+def _fetch_mihomo_connections(env: dict = None) -> tuple:
+    """Query Mihomo controller /connections for (uploadTotal, downloadTotal, connections)."""
     from cg_cluster import _controller
     data = _controller("GET", "/connections", env=env, timeout=1.5)
     if isinstance(data, dict) and ("uploadTotal" in data or "downloadTotal" in data):
         up = max(0, int(data.get("uploadTotal") or 0))
         down = max(0, int(data.get("downloadTotal") or 0))
-        return up, down
-    return None, None
+        conns = data.get("connections")
+        return up, down, conns if isinstance(conns, list) else []
+    return None, None, []
+
+
+def fetch_mihomo_connections_totals(env: dict = None) -> tuple:
+    """Query Mihomo controller /connections for (uploadTotal, downloadTotal) in bytes."""
+    up, down, _ = _fetch_mihomo_connections(env)
+    return up, down
 
 
 def get_traffic_stats(env: dict = None) -> dict:
-    """Compute cumulative proxied traffic across Mihomo restarts by snapshotting /connections totals to traffic.json."""
+    """Compute cumulative proxied traffic (total and per-inbound) across Mihomo restarts."""
     with TRAFFIC_LOCK:
         saved = {"base_up": 0, "base_down": 0, "last_up": 0, "last_down": 0, "updated_at": 0}
+        by_node = {}
         try:
             with open(TRAFFIC_JSON) as f:
                 d = json.load(f)
@@ -84,27 +95,76 @@ def get_traffic_stats(env: dict = None) -> dict:
                     for k in saved:
                         if k in d:
                             saved[k] = max(0, int(d[k] or 0))
+                    raw_nodes = d.get("by_node")
+                    if isinstance(raw_nodes, dict):
+                        for name, slot in raw_nodes.items():
+                            if isinstance(name, str) and name and isinstance(slot, dict):
+                                by_node[name] = {
+                                    "up": max(0, int(slot.get("up") or 0)),
+                                    "down": max(0, int(slot.get("down") or 0)),
+                                }
         except Exception:
             pass
 
-        cur_up, cur_down = fetch_mihomo_connections_totals(env)
+        cur_up, cur_down, conns = _fetch_mihomo_connections(env)
         if cur_up is not None and cur_down is not None:
             # If Mihomo restarted, current session counters reset below last recorded session counters
             if cur_up < saved["last_up"] or cur_down < saved["last_down"]:
                 saved["base_up"] += saved["last_up"]
                 saved["base_down"] += saved["last_down"]
-            if (cur_up != saved["last_up"] or cur_down != saved["last_down"]
+                _CONN_SEEN.clear()
+
+            # Simple per-inbound delta tracking by active connection ID.
+            next_seen = {}
+            node_dirty = False
+            for c in conns:
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get("id") or "")
+                if not cid:
+                    continue
+                meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
+                name = str(meta.get("inboundName") or "").strip()
+                c_up = max(0, int(c.get("upload") or 0))
+                c_down = max(0, int(c.get("download") or 0))
+                prev_up, prev_down = _CONN_SEEN.get(cid, (0, 0))
+                d_up = c_up - prev_up if c_up >= prev_up else c_up
+                d_down = c_down - prev_down if c_down >= prev_down else c_down
+                next_seen[cid] = (c_up, c_down)
+                if name and (d_up > 0 or d_down > 0):
+                    slot = by_node.setdefault(name, {"up": 0, "down": 0})
+                    slot["up"] += d_up
+                    slot["down"] += d_down
+                    node_dirty = True
+            _CONN_SEEN.clear()
+            _CONN_SEEN.update(next_seen)
+
+            if (node_dirty or cur_up != saved["last_up"] or cur_down != saved["last_down"]
                     or int(time.time()) - saved["updated_at"] >= 10):
                 saved["last_up"] = cur_up
                 saved["last_down"] = cur_down
                 saved["updated_at"] = int(time.time())
+                disk = dict(saved)
+                if by_node:
+                    disk["by_node"] = by_node
                 try:
-                    atomic_write(TRAFFIC_JSON, json.dumps(saved, indent=2) + "\n", 0o600)
+                    atomic_write(TRAFFIC_JSON, json.dumps(disk, indent=2, ensure_ascii=False) + "\n", 0o600)
                 except Exception:
                     pass
         total_up = saved["base_up"] + saved["last_up"]
         total_down = saved["base_down"] + saved["last_down"]
         total_bytes = total_up + total_down
+        node_view = {}
+        for name, slot in by_node.items():
+            nu, nd = slot["up"], slot["down"]
+            nt = nu + nd
+            node_view[name] = {
+                "up_bytes": nu,
+                "down_bytes": nd,
+                "total_bytes": nt,
+                "display": _format_bytes(nt),
+                "detail": format_traffic_detail(nu, nd),
+            }
         return {
             "up_bytes": total_up,
             "down_bytes": total_down,
@@ -112,10 +172,11 @@ def get_traffic_stats(env: dict = None) -> dict:
             "total_gb": round(total_bytes / (1024 ** 3), 2),
             "display": format_traffic_gb(total_bytes),
             "detail": format_traffic_detail(total_up, total_down),
+            "by_node": node_view,
         }
 
 
-def start_traffic_poller(interval: int = 30):
+def start_traffic_poller(interval: int = 15):
     def _loop():
         while True:
             try:

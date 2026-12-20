@@ -922,13 +922,24 @@ def local_node_name() -> str:
 
 
 def load_panel_settings() -> dict:
-    out = {"custom_server_enabled": False, "auto_update": False, "update_channel": "", "node_name": ""}
+    out = {
+        "custom_server_enabled": False,
+        "auto_update": False,
+        "update_channel": "",
+        "node_name": "",
+        "mcp_enabled": False,
+        "mcp_token": "",
+    }
     try:
         with open(PANEL_SETTINGS) as f:
             raw = json.load(f)
         if isinstance(raw, dict):
             out["custom_server_enabled"] = bool(raw.get("custom_server_enabled"))
             out["auto_update"] = bool(raw.get("auto_update"))
+            out["mcp_enabled"] = bool(raw.get("mcp_enabled"))
+            tok = str(raw.get("mcp_token") or "").strip()
+            if tok:
+                out["mcp_token"] = tok
             ch = str(raw.get("update_channel") or "").strip().lower()
             if ch in ("stable", "test"):
                 out["update_channel"] = ch
@@ -944,9 +955,11 @@ def load_panel_settings() -> dict:
 
 def save_panel_settings(updates: dict):
     cur = load_panel_settings()
-    for key in ("custom_server_enabled", "auto_update"):
+    for key in ("custom_server_enabled", "auto_update", "mcp_enabled"):
         if key in updates:
             cur[key] = bool(updates[key])
+    if "mcp_token" in updates:
+        cur["mcp_token"] = str(updates.get("mcp_token") or "").strip()
     if "update_channel" in updates:
         ch = str(updates.get("update_channel") or "").strip().lower()
         if ch in ("stable", "test"):
@@ -1862,6 +1875,68 @@ def sanitize_doh_url_line(line: str) -> str:
     return re.sub(r'(https?://[^\s"\'#]+/dns-query)#[^\s"\']*', r'\1', line)
 
 
+def load_client_routing() -> dict:
+    out = {"extra_rules": [], "custom_yaml": ""}
+    try:
+        with open(CLIENT_ROUTING_JSON) as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            rules = raw.get("extra_rules")
+            if isinstance(rules, list):
+                out["extra_rules"] = [str(r).strip() for r in rules if str(r).strip()]
+            cy = raw.get("custom_yaml")
+            if isinstance(cy, str):
+                out["custom_yaml"] = cy
+    except Exception:
+        pass
+    return out
+
+
+def save_client_routing(extra_rules=None, custom_yaml=None) -> dict:
+    cur = load_client_routing()
+    if extra_rules is not None:
+        cleaned = []
+        for r in extra_rules:
+            line = str(r or "").strip()
+            if line.startswith("- "):
+                line = line[2:].strip()
+            if not line:
+                continue
+            if "\n" in line or "\r" in line:
+                raise ValueError("单条客户端分流规则不能包含换行")
+            cleaned.append(line)
+        cur["extra_rules"] = cleaned
+    if custom_yaml is not None:
+        cur["custom_yaml"] = str(custom_yaml)
+    atomic_write(CLIENT_ROUTING_JSON, json.dumps(cur, indent=2, ensure_ascii=False) + "\n", 0o600)
+    return cur
+
+
+def list_client_proxy_groups() -> list:
+    """Return proxy-group names defined in the active client template."""
+    cr = load_client_routing()
+    text = cr["custom_yaml"] if cr["custom_yaml"].strip() else ""
+    if not text:
+        try:
+            with open(resolve_template_path("resources/client.yaml.tpl")) as f:
+                text = f.read()
+        except OSError:
+            return []
+    groups = []
+    in_pg = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[0].isspace():
+            in_pg = line.startswith("proxy-groups:")
+            continue
+        if in_pg:
+            m = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", line)
+            if m:
+                groups.append(m.group(1).strip().strip("'\""))
+    return groups
+
+
 def render_subscription(env: dict, live: bool = True) -> str:
     """Full mihomo client config: install Reality nodes + panel/custom inbounds, via client.yaml.tpl.
 
@@ -1871,17 +1946,34 @@ def render_subscription(env: dict, live: bool = True) -> str:
     proxies = [{k: v for k, v in p.items() if k != "skip-cert-verify"} for p in raw_proxies]
     p_lines = "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in proxies) if proxies else "  []"
     n_lines = "\n".join("      - " + json.dumps(p["name"], ensure_ascii=False) for p in proxies) if proxies else '      - "DIRECT"'
+    cr = load_client_routing()
+    extra_rules = cr.get("extra_rules") or []
+    custom_yaml = cr.get("custom_yaml") or ""
+    if custom_yaml.strip():
+        src_lines = custom_yaml.splitlines(keepends=True)
+    else:
+        tpl_path = resolve_template_path("resources/client.yaml.tpl")
+        with open(tpl_path) as f:
+            src_lines = f.readlines()
     out = []
-    tpl_path = resolve_template_path("resources/client.yaml.tpl")
-    with open(tpl_path) as f:
-        for line in f:
-            key = line.rstrip("\n")
-            if key == "@@PROXIES@@":
-                out.append(p_lines + "\n")
-            elif key == "@@PROXY_NAMES@@":
-                out.append(n_lines + "\n")
-            else:
-                out.append(sanitize_doh_url_line(line.replace("@@VERSION@@", VERSION)))
+    rules_injected = False
+    for line in src_lines:
+        key = line.rstrip("\r\n")
+        if key == "@@PROXIES@@":
+            out.append(p_lines + "\n")
+        elif key == "@@PROXY_NAMES@@":
+            out.append(n_lines + "\n")
+        elif extra_rules and not rules_injected and key == "rules:":
+            out.append(line if line.endswith("\n") else line + "\n")
+            for r in extra_rules:
+                out.append(f"  - {r}\n")
+            rules_injected = True
+        else:
+            out.append(sanitize_doh_url_line(line.replace("@@VERSION@@", VERSION)))
+    if extra_rules and not rules_injected:
+        out.append("\nrules:\n")
+        for r in extra_rules:
+            out.append(f"  - {r}\n")
     return "".join(out)
 
 

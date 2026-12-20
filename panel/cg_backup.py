@@ -20,6 +20,7 @@ BACKUP_FIXED_FILES = (
     "proxies.json",
     "providers.json",
     "routing.json",
+    "client_routing.json",
     "cluster.json",
     "config.yaml",
     "custom_config.yaml",

@@ -134,6 +134,9 @@ export function usePanel() {
     cluster: normalizeCluster(boot.cluster),
     custom_server_enabled: !!boot.custom_server_enabled,
     auto_update: !!boot.auto_update,
+    mcp_enabled: !!boot.mcp_enabled,
+    mcp_token: boot.mcp_token || '',
+    mcp_url: boot.mcp_url || '',
     update_channel: boot.update_channel === 'test' ? 'test' : 'stable',
     update_channel_label: boot.update_channel_label || (boot.update_channel === 'test' ? '测试' : '正式'),
     masque: {
@@ -185,10 +188,12 @@ export function usePanel() {
   const zbSecretRevealed = ref(false)
   const subUrlRevealed = ref(false)
   const cfTokenRevealed = ref(false)
+  const mcpTokenRevealed = ref(false)
   const zbUrlEl = ref(null)
   const zbSecretEl = ref(null)
   const subUrlEl = ref(null)
   const cfTokenEl = ref(null)
+  const mcpTokenEl = ref(null)
 
   function revealField(flagRef, elRef, hasValue = true) {
     if (!hasValue) return
@@ -209,12 +214,14 @@ export function usePanel() {
   const revealZbSecret = () => revealField(zbSecretRevealed, zbSecretEl, !!state.mihomo_secret)
   const revealSubUrl = () => revealField(subUrlRevealed, subUrlEl, !!state.sub_url)
   const revealCfToken = () => revealField(cfTokenRevealed, cfTokenEl, true)
+  const revealMcpToken = () => revealField(mcpTokenRevealed, mcpTokenEl, !!state.mcp_token)
 
   function maskAllSensitive() {
     zbUrlRevealed.value = false
     zbSecretRevealed.value = false
     subUrlRevealed.value = false
     cfTokenRevealed.value = false
+    mcpTokenRevealed.value = false
   }
 
   function handleDocumentPointerDown(ev) {
@@ -230,6 +237,9 @@ export function usePanel() {
     }
     if (cfTokenRevealed.value && target && target.closest && !target.closest('#cf-token-wrap')) {
       cfTokenRevealed.value = false
+    }
+    if (mcpTokenRevealed.value && mcpTokenEl.value && target && !mcpTokenEl.value.contains(target)) {
+      mcpTokenRevealed.value = false
     }
     if (langOpen.value && target && target.closest && !target.closest('.cg-lang, .cg-lang-menu')) {
       langOpen.value = false
@@ -628,6 +638,12 @@ export function usePanel() {
     if (newState.custom_config_saved !== undefined) state.custom_config_saved = !!newState.custom_config_saved
     if (newState.custom_server_enabled !== undefined) state.custom_server_enabled = !!newState.custom_server_enabled
     if (newState.auto_update !== undefined) state.auto_update = !!newState.auto_update
+    if (newState.mcp_enabled !== undefined) state.mcp_enabled = !!newState.mcp_enabled
+    if (newState.mcp_token !== undefined) {
+      if (newState.mcp_token !== state.mcp_token) mcpTokenRevealed.value = false
+      state.mcp_token = newState.mcp_token
+    }
+    if (newState.mcp_url !== undefined) state.mcp_url = newState.mcp_url
     if (newState.update_channel !== undefined) state.update_channel = newState.update_channel === 'test' ? 'test' : 'stable'
     if (newState.update_channel_label !== undefined) {
       state.update_channel_label = newState.update_channel_label || state.update_channel_label
@@ -936,14 +952,17 @@ export function usePanel() {
     zbSecretRevealed,
     subUrlRevealed,
     cfTokenRevealed,
+    mcpTokenRevealed,
     zbUrlEl,
     zbSecretEl,
     subUrlEl,
     cfTokenEl,
+    mcpTokenEl,
     revealZbUrl,
     revealZbSecret,
     revealSubUrl,
     revealCfToken,
+    revealMcpToken,
     maskAllSensitive,
     handleDocumentPointerDown,
     handleKeydown,
