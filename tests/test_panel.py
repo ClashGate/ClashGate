@@ -399,7 +399,8 @@ console.log(JSON.stringify(out))
         self.assertNotRegex(vue, r"(?:v-if|:class|:title)=\"[^\"]*(?:panelUpdate|coreUpdate)\.has_update")
         self.assertIn("'is-update': panelHasUpdate", vue)
         self.assertIn("'is-update': coreHasUpdate", vue)
-        body = vue[vue.index("async function reloadPanelAfterUpgrade"):vue.index("const createRoutingForm")]
+        start = vue.index("async function reloadPanelAfterUpgrade")
+        body = vue[start:vue.index("\n  return {", start)]   # the function lives in useUpdates.js
         self.assertIn("if (!reloading) upgradeInProgress.value = false", body)
         for m in re.finditer(r"window\.location\.reload\(\)", body):
             self.assertIn("reloading = true", body[max(0, m.start() - 400):m.start()], "reload without keeping the upgrading state")
@@ -657,7 +658,8 @@ class ClusterTest(unittest.TestCase):
     def test_old_member_names_are_renamed_once(self):
         """1.49: a cluster.json written before keeps names_v 1; the first start renames the member
         outbounds once, with the user's groups and rules (same outbound, same meaning)."""
-        st, a, _ = self._state()
+        st, _, _ = self._state()
+        a = st["links"][0]
         raw = {"instance": st["instance"], "links": st["links"], "pending": [], "removed": {}}
         with open(P.CLUSTER_JSON, "w") as f:
             json.dump(raw, f)
@@ -786,7 +788,8 @@ class ClusterTest(unittest.TestCase):
         cluster inbound; after leaving the cluster, loading it again put the old members back into proxies:. It is
         now saved without cluster entries, and applying a config with stale ones drops them."""
         st, a, b = self._two_members()
-        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x", "encryption": "e"}
+        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x",
+                         "encryption": "mlkem768x25519plus.native.0rtt.y"}
         P.save_cluster(st)
         own = {"name": "my-out", "type": "socks5", "server": "9.9.9.9", "port": 1080}
         conf = ("listeners:\n" + P.dump_yaml_proxies(
@@ -813,7 +816,8 @@ class ClusterTest(unittest.TestCase):
         "|Cluster" member outbounds): the user cannot edit them, saving puts the current ones back, and
         a node of the user's on the hidden cluster port is refused with a clear message."""
         st, a, b = self._two_members()
-        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x", "encryption": "e"}
+        st["inbound"] = {"port": 31050, "decryption": "mlkem768x25519plus.native.600s.x",
+                         "encryption": "mlkem768x25519plus.native.0rtt.y"}
         P.save_cluster(st)
         own = {"name": "my-out", "type": "socks5", "server": "9.9.9.9", "port": 1080}
         conf = ("listeners:\n" + P.dump_yaml_proxies(
@@ -2097,7 +2101,11 @@ class ClusterTest(unittest.TestCase):
         rc, out = P.validate_config()
         self.assertEqual(rc, 0, out)
         P.save_cluster({**st, "links": []})
-        self.assertFalse(P.refresh_cluster_fragments())   # no links: nothing to do
+        # 1.49: no links, but the live config still has the member entries: they are dropped once
+        with mock.patch.dict(g, {"_wait_cluster_ports": lambda want, timeout=8.0: True}):
+            self.assertTrue(P.refresh_cluster_fragments())
+        self.assertFalse(P.has_cluster_entries(read(P.CONF)))
+        self.assertFalse(P.refresh_cluster_fragments())   # nothing left to do
 
     def test_custom_mode_old_cluster_inbound_gets_direct(self):
         """A 1.37 custom config (cluster inbound without proxy: DIRECT) is fixed on the first start,
@@ -3045,7 +3053,7 @@ class V121Test(unittest.TestCase):
                 f.write(env_before.replace('SERVER_IP="1.2.3.4"', 'SERVER_IP="2001:db8::10"'))
             v6 = P.assemble_config()
             self.assertIn('listen: "::"', v6)
-            self.assertIn('"listen": "::"', v6)
+            self.assertNotIn('"listen":', v6)
             self.assertIn('external-controller-tls: "[::]:', v6)
             self.assertNotIn("listen: 0.0.0.0", v6)
             self.assertIn(P.DNS_IPV6_ONLY, v6)
@@ -3404,8 +3412,9 @@ ss() { builtin printf '%s\n' \
         certs = read(os.path.join(src, "composables/useCerts.js"))
         body = certs[certs.index("const certAlert = computed"):]
         body = body[:body.index("\n  })\n")]
-        for cond in ("state.mode === 'no-cert'", "certs_present === false", "certIsTemp.value", "d < 0", "d < 14"):
+        for cond in ("state.mode === 'no-cert'", "certs_present === false", "certIsTemp.value", "d < 0", "d < certWarnDays.value"):
             self.assertIn(cond, body)
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs)
 
     def test_uninstall_leaves_cluster_first(self):
         un = read(os.path.join(REPO, "scripts/cmd/clashgate.sh"))
@@ -3532,6 +3541,29 @@ class GeoDataTest(unittest.TestCase):
         self.assertNotIn("(converterInput.value || '').trim()", conv)
 
     def test_backup_export_restore_roundtrip_and_guards(self):
+        import io
+        import tarfile
+        from unittest import mock
+
+        saved = {}
+        for dp, _, fns in os.walk(P.CS_ROOT):
+            for fn in fns:
+                with open(os.path.join(dp, fn), "rb") as f:
+                    saved[os.path.join(dp, fn)] = f.read()
+        try:
+            self._backup_roundtrip()
+        finally:
+            for dp, dirs, fns in os.walk(P.CS_ROOT, topdown=False):
+                for fn in fns:
+                    p = os.path.join(dp, fn)
+                    if p not in saved:
+                        os.remove(p)
+            for p, data in saved.items():
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(data)
+
+    def _backup_roundtrip(self):
         import io
         import tarfile
         from unittest import mock
@@ -4307,6 +4339,8 @@ class GeoDataTest(unittest.TestCase):
         saved_sessions = dict(P.Panel.sessions)
         saved_cfg = dict(P.Panel.cfg)
         saved_cfg_path = P.Panel.cfg_path
+        frags = (P.FRAG_CLUSTER_LISTENERS, P.FRAG_CLUSTER_PROXIES, P.CONF)
+        saved_frags = {p: read(p) if os.path.exists(p) else None for p in frags}
         try:
             # 1. Cluster SSO token lifecycle + leave revocation
             link = {
@@ -4452,6 +4486,12 @@ class GeoDataTest(unittest.TestCase):
                     os.remove(P.CLUSTER_JSON)
             else:
                 P.atomic_write(P.CLUSTER_JSON, saved_cluster, 0o600)
+            for p, data in saved_frags.items():
+                if data is None:
+                    if os.path.exists(p):
+                        os.remove(p)
+                else:
+                    P.atomic_write(p, data, 0o640)
             P._reset_cluster_cache()
 
 

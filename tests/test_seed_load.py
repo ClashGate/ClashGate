@@ -434,7 +434,7 @@ class CertCommandTest(unittest.TestCase):
         dns_env = open(env_path).read()
         r = self._run(prefix, cs, 1, answers=["1", "new.example.com", "y"])
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("请输入 [1/2/3]（回车沿用当前：DNS API 模式）：", r.stderr)
+        self.assertIn("请输入 [1/2/3/4]（回车沿用当前：DNS API 模式）：", r.stderr)
         self.assertEqual(open(env_path).read(), dns_env)   # restored: still DNS API mode
         r = self._run(prefix, cs, 0, answers=["1", "new.example.com", "y"])
         self.assertEqual(r.returncode, 0, "stdout:\n%s\nstderr:\n%s" % (r.stdout, r.stderr))

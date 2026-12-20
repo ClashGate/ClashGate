@@ -146,7 +146,7 @@ cert_pair_ok() { # cert_pair_ok <cert> <key> <domain>: check expiry, SAN match, 
       return 1
     fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
   b=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
   if [[ -z $a || $a != "$b" ]]; then
     printf '证书与私钥不匹配：%s 与 %s\n' "$crt" "$key" >&2

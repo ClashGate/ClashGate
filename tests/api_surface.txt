@@ -113,7 +113,6 @@ UPGRADE_LOG
 UPGRADE_STATUS_JSON
 VERSION
 XHTTP_MODES
-_sanitize_routing_yaml_for_target
 apply_cluster_live
 apply_cluster_sync_bundle
 apply_custom_config
