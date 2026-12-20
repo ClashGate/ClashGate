@@ -200,11 +200,19 @@ def ssh_run(
     td = tempfile.mkdtemp(prefix="cg-ssh-")
     os.chmod(td, 0o700)
     try:
+        # 1.65: trust on first use. The first connection to a server records its host key in
+        # /etc/clashgate/ssh_known_hosts; later connections (the rest of this deploy, a later deploy) must
+        # see the same key, so an intercepted connection cannot take the SSH password or install output.
+        known = os.path.join(CS_ROOT, "ssh_known_hosts")
+        if not os.path.exists(known):
+            with open(os.open(known, os.O_WRONLY | os.O_CREAT, 0o600), "w"):
+                pass
         cmd = [
             ssh_bin,
             "-p", str(int(port)),
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", f"UserKnownHostsFile={known}",
+            "-o", "GlobalKnownHostsFile=/dev/null",
             "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=15",
@@ -263,6 +271,11 @@ def ssh_run(
             out_bytes, _ = proc.communicate()
             return 124, _sanitize_output(out_bytes.decode("utf-8", "replace"), (secret,))
         text = _sanitize_output(out_bytes.decode("utf-8", "replace"), (secret,))
+        if proc.returncode == 255 and ("REMOTE HOST IDENTIFICATION HAS CHANGED" in text
+                                       or "Host key verification failed" in text):
+            entry = host_clean if int(port) == 22 else f"[{host_clean}]:{int(port)}"
+            fix = f"ssh-keygen -R {shlex.quote(entry)} -f {known}"
+            raise ClusterError(f"目标服务器的 SSH 主机密钥和上次连接时不同：可能重装过系统，也可能连接被劫持。确认是重装后，在本机执行 {fix} 再重试")
         return proc.returncode, text
     finally:
         shutil.rmtree(td, ignore_errors=True)

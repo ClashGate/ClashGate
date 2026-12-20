@@ -5,7 +5,6 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
- "修复 acme.sh 3.1.8 导致的证书申请失败，签发改用 EC-384；安装失败时显示实际错误并隐藏日志中的 Cloudflare Token": "Fixed certificate requests with acme.sh 3.1.8 by using EC-384; installation failures now show the actual error and mask the Cloudflare token in logs",
  "自动配置证书路径？": "Auto-configure certificate paths?",
  "检测到 {n} 处证书路径不是本项目的证书路径（或是相对路径）。项目目录之外的证书，内核可能无法读取，建议自动配置为本项目证书（/etc/clashgate/certs/）。": "Found {n} certificate path(s) that are not this project's certificates (or are relative paths). The core may not be able to read certificates outside the project directory, so auto-configuring them to the project's certificates (/etc/clashgate/certs/) is recommended.",
  "自动配置并保存": "Auto-configure and save",
@@ -638,7 +637,8 @@ export const EN = {
  "重新输入「{name}」的面板密码": "Re-enter panel password for “{name}”",
  "除证书配置（HTTPS 证书、域名与集群互联）外，包括面板登录密码、节点、出站、分流规则、客户端分流和面板设置在内的所有配置都会被覆盖，且无法一键撤销。同步完成后，这些成员需使用本机当前的面板密码登录。": "Except for certificate settings (HTTPS certs, domain, and cluster links), all configuration—including panel login password, nodes, outbounds, server/client routing, and settings—will be overwritten and cannot be undone. Afterwards, sign in to those members using this server’s current panel password.",
  "新增集群配置一键同步（二次确认、逐机密码校验与节点端口冲突自动解决）；优化集群页面布局，修改密码恢复仅修改本机；移除首页状态栏待应用卡片（固定三列，有草稿时下方直接提示）；精简首页服务器信息卡片与设置页文案": "Added one-click cluster config sync (double confirmation, per-member password verification, and automatic port-conflict resolution); reordered the Cluster page and restored local-only password changes; removed the Pending Apply status rail card (fixed 3-column rail with an inline banner when drafts exist); slimmed the homepage server info card and Settings copy",
- "集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI": "Cluster members now support one-click passwordless panel sign-in (auto-revoked on leave); added SSH one-click deployment for fresh VPSs with config sync, smart cert recommendations, and Cloudflare auto-DNS; added homepage server info card and refreshed the top status rail"
+ "集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI": "Cluster members now support one-click passwordless panel sign-in (auto-revoked on leave); added SSH one-click deployment for fresh VPSs with config sync, smart cert recommendations, and Cloudflare auto-DNS; added homepage server info card and refreshed the top status rail",
+ "修复备份恢复、SSH 部署与集群配置同步的提示在英文、俄文、波斯文界面下仍显示中文的问题；备份不再包含本机的集群身份，恢复到其他服务器不会顶替原服务器；SSH 部署会记住并校验服务器的主机密钥": "Backup and restore, SSH deploy and cluster config sync messages now show in English, Russian and Persian instead of Chinese; backups no longer carry this server's cluster identity, so restoring one on another server does not take the original server's place; SSH deploy remembers and checks server host keys"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

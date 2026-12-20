@@ -85,7 +85,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -778,7 +778,7 @@ class ClusterTest(unittest.TestCase):
         finally:
             P._CLUSTER_CANCEL.clear()
         self.assertEqual(seen, [])   # a user job wants the lock: the round stops at once
-        h = read(os.path.join(REPO, "panel/cg_http.py"))
+        h = read(os.path.join(REPO, "panel/cg_http_cluster.py"))   # the cluster handlers moved here
         self.assertIn('if not locked and _WATCH["on"]:', h)
 
     def test_left_members_do_not_come_back_from_a_saved_custom_config(self):
@@ -1512,6 +1512,122 @@ class ClusterTest(unittest.TestCase):
         fn = page[page.index("function copyNodeConfig"):page.index("function copyAllNodeConfigs")]
         self.assertLess(fn.index("item.pending_reload"), fn.index("copyRaw("))
         self.assertIn("请先点顶部「应用配置」再复制", fn)
+
+    def test_user_messages_are_translated(self):
+        """1.65: messages the panel shows (respond_mutation, raised errors, task stages and notes, "msg" /
+        "reason" values) must translate for en / ru / fa. check_i18n only checks the tables against each
+        other, so 1.60-1.64 shipped about 60 backup / deploy / config-sync messages in Chinese only.
+        MCP replies go to AI clients and are not localized."""
+        import ast
+        import i18n_en as tr_mod   # panel/ is on sys.path (see the top of this file)
+        cjk = re.compile(r"[\u4e00-\u9fff]")
+        calls = {"respond_mutation", "ValueError", "RuntimeError", "ClusterError", "ClusterRemoteError",
+                 "cluster_stage", "_set_stage", "append", "simple"}
+
+        def text(n):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                return n.value, n.value
+            if isinstance(n, ast.JoinedStr):
+                return ("".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values),
+                        "".join(v.value if isinstance(v, ast.Constant) else "abc12" for v in n.values))
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                a, b = text(n.left), text(n.right)
+                return ((a[0] if a else "{}") + (b[0] if b else "{}"),
+                        (a[1] if a else "abc12") + (b[1] if b else "abc12"))
+            return None
+
+        bad = []
+        pdir = os.path.join(REPO, "panel")
+        for fn in sorted(os.listdir(pdir)):
+            if not fn.endswith(".py") or fn in ("i18n_en.py", "cg_mcp.py"):
+                continue
+            found = []
+            for n in ast.walk(ast.parse(read(os.path.join(pdir, fn)))):
+                if isinstance(n, ast.Call):
+                    f = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
+                    if f in calls:
+                        found += [(n.lineno, a) for a in n.args]
+                elif isinstance(n, ast.Dict):
+                    found += [(n.lineno, v) for k, v in zip(n.keys, n.values)
+                              if isinstance(k, ast.Constant) and k.value in ("msg", "error", "reason", "detail", "message")]
+            for line, a in found:
+                t = text(a)
+                if not t or not cjk.search(t[0]) or t[0].startswith("{}"):
+                    continue
+                if cjk.search(tr_mod.tr(t[1], "en")):
+                    bad.append(f"{fn}:{line} {t[0]}")
+        self.assertEqual(sorted(set(bad)), [])
+
+    def test_backup_never_carries_the_cluster_identity(self):
+        """1.65: a backup restored on another server must not give it this server's cluster identity and
+        links. cluster.json and the cluster fragments are not exported and are skipped in older archives;
+        the target keeps its node name."""
+        import io
+        import tarfile
+        keep = {}
+        for p in (P.CLUSTER_JSON, P.PANEL_SETTINGS, P.ENV_FILE, P.NODES_TSV):
+            keep[p] = read(p) if os.path.exists(p) else None
+        try:
+            mine = '{"instance": "' + "a" * 32 + '", "links": []}\n'
+            P.atomic_write(P.CLUSTER_JSON, mine, 0o600)
+            P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n', 0o600)
+            P.atomic_write(P.NODES_TSV, "n1\t20001\tuuid\tpriv\tpub\tsid\texample.com\tdec\tenc\n", 0o640)
+            P.save_panel_settings({"node_name": "Tokyo-1"})
+            data, _ = P.export_backup_tar()
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+                names = set(tf.getnames())
+            for rel in ("cluster.json", "listeners.cluster.yaml", "proxies.cluster.yaml"):
+                self.assertNotIn(rel, names)
+            buf = io.BytesIO()   # another server's archive, made before 1.65
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                for rel, body in (("clashgate.env", b'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n'),
+                                  ("cluster.json", b'{"instance": "' + b"b" * 32 + b'", "links": []}\n'),
+                                  ("proxies.cluster.yaml", b"- name: Other|Cluster\n"),
+                                  ("panel_settings.json", b'{"node_name": "Seoul-1", "auto_update": true}\n')):
+                    ti = tarfile.TarInfo(rel)
+                    ti.size = len(body)
+                    tf.addfile(ti, io.BytesIO(body))
+            with mock.patch.dict(P.restore_backup_tar.__globals__,
+                                 {"validate_config": lambda *a, **kw: (0, ""), "assemble_config": lambda: "listeners: []\n",
+                                  "sync_client_files": lambda: None, "reload_core": lambda restart=True: (0, "")}):
+                res = P.restore_backup_tar(buf.getvalue())
+            self.assertEqual(res["restored"], 2)
+            self.assertEqual(read(P.CLUSTER_JSON), mine)
+            self.assertEqual(P.load_panel_settings()["node_name"], "Tokyo-1")
+            self.assertTrue(P.load_panel_settings()["auto_update"])
+        finally:
+            for p, body in keep.items():
+                if body is None:
+                    if os.path.exists(p):
+                        os.remove(p)
+                else:
+                    P.atomic_write(p, body, 0o600)
+
+    def test_ssh_deploy_checks_host_keys(self):
+        """1.65: SSH deploy no longer skips host key checks: the first connection records the key in
+        /etc/clashgate/ssh_known_hosts (accept-new) and a different key later stops with the fix to run."""
+        seen = {"rc": 0, "out": b"ok"}
+
+        class FakeProc:
+            def __init__(self, cmd, **kw):
+                seen["cmd"] = cmd
+                self.returncode = seen["rc"]
+
+            def communicate(self, data=None, timeout=None):
+                return seen["out"], None
+        g = P.ssh_run.__globals__
+        with mock.patch.object(g["shutil"], "which", return_value="/usr/bin/ssh"), \
+                mock.patch.object(g["subprocess"], "Popen", FakeProc):
+            self.assertEqual(P.ssh_run("203.0.113.9", 2222, "root", "password", "pw", "true")[0], 0)
+            cmd = seen["cmd"]
+            self.assertIn("StrictHostKeyChecking=accept-new", cmd)
+            self.assertIn("UserKnownHostsFile=" + os.path.join(P.CS_ROOT, "ssh_known_hosts"), cmd)
+            self.assertNotIn("UserKnownHostsFile=/dev/null", cmd)
+            self.assertNotIn("StrictHostKeyChecking=no", cmd)
+            seen.update(rc=255, out=b"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.\n")
+            with self.assertRaises(P.ClusterError) as cm:
+                P.ssh_run("203.0.113.9", 2222, "root", "password", "pw", "true")
+        self.assertIn("ssh-keygen -R '[203.0.113.9]:2222'", str(cm.exception))
 
     def test_panel_modules_use_only_bound_names(self):
         """1.56: every name a panel module's function uses is defined there, imported there, a builtin, or
@@ -2455,7 +2571,7 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("OnCalendar=*-*-* 00,06,12,18:00:00", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
         self.assertIn("ExecStart=/etc/clashgate/scripts/certctl.sh auto", read(os.path.join(REPO, "scripts/init/clashgate-cert.service")))
         self.assertIn("wait_days=$((fails < 3 ? fails : 3))", sh)
-        self.assertIn("6 * 3600 - 1800", sh)
+        self.assertIn("5 * 3600", sh)   # below the 6 h timer minus its 30 min RandomizedDelaySec
         self.assertIn("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then", sh)
         self.assertLess(sh.index("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then"), sh.index("trap 'record_result $?' EXIT"))
         self.assertIn("builtin echo $((fails + 1))", sh)

@@ -2,6 +2,7 @@
 import datetime
 import gzip
 import io
+import json
 import os
 import re
 import sys
@@ -23,7 +24,6 @@ BACKUP_FIXED_FILES = (
     "providers.json",
     "routing.json",
     "client_routing.json",
-    "cluster.json",
     "config.yaml",
     "custom_config.yaml",
     "custom_config.yaml.saved",
@@ -35,9 +35,7 @@ BACKUP_FIXED_FILES = (
     "controller.yaml",
     "listeners.reality.yaml",
     "listeners.extra.yaml",
-    "listeners.cluster.yaml",
     "proxies.extra.yaml",
-    "proxies.cluster.yaml",
     "providers.extra.yaml",
     "routing.rule-providers.yaml",
     "routing.proxy-groups.yaml",
@@ -49,6 +47,16 @@ BACKUP_FIXED_FILES = (
 _BACKUP_SKIP_LEGACY_FILES = frozenset((
     "certs/fullchain.pem",
     "certs/privkey.pem",
+))
+
+# 1.65: the cluster belongs to the machine, not to its configuration. This panel's cluster identity, links and
+# link keys (cluster.json and the two fragments made from it) are never exported, and archives from before
+# 1.65 that still have them are restored without them: restoring server A's backup on server B must not give
+# B A's identity and links while A still runs. _for_this_machine keeps the rest of the cluster side.
+_BACKUP_MACHINE_FILES = frozenset((
+    "cluster.json",
+    "listeners.cluster.yaml",
+    "proxies.cluster.yaml",
 ))
 
 _BACKUP_ROUTING_RE = re.compile(r"^routing/[A-Za-z0-9._-]{1,120}\.ya?ml$")
@@ -67,14 +75,11 @@ _BACKUP_CLEAR_IF_ABSENT = frozenset((
     "providers.json",
     "routing.json",
     "client_routing.json",
-    "cluster.json",
     "masque.json",
     "controller.yaml",
     "listeners.reality.yaml",
     "listeners.extra.yaml",
-    "listeners.cluster.yaml",
     "proxies.extra.yaml",
-    "proxies.cluster.yaml",
     "providers.extra.yaml",
     "routing.rule-providers.yaml",
     "routing.proxy-groups.yaml",
@@ -185,6 +190,73 @@ def _list_existing_backup_files() -> list:
     return rels
 
 
+def _export_bytes(rel: str, data: bytes) -> bytes:
+    """1.65: no cluster entries in an archive (see _BACKUP_MACHINE_FILES): the cluster inbound and member
+    outbounds (with their keys) are stripped from the configs, the imported member nodes from the client
+    routing. Left as it is when a file cannot be parsed."""
+    try:
+        if rel in ("config.yaml", "custom_config.yaml", "custom_config.yaml.saved"):
+            return strip_cluster_entries(data.decode("utf-8"), cluster_proxy_names()).encode("utf-8")
+        if rel == "client_routing.json":
+            d = json.loads(data.decode("utf-8"))
+            if isinstance(d, dict) and d.get("cluster_nodes"):
+                d["cluster_nodes"] = []
+                return (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except Exception:
+        pass
+    return data
+
+
+def _for_this_machine(extracted: dict) -> dict:
+    """1.65: what is restored keeps this machine's cluster side: its node name (the other members know this
+    panel by it), the cluster member nodes added to its client subscription, and in a custom config the
+    cluster entries from this machine's cluster.json (an archive's own ones are dropped, also from groups).
+    Routing files lose references to members this machine does not have."""
+    out = dict(extracted)
+
+    def text(rel):
+        return out[rel].decode("utf-8")
+    if "panel_settings.json" in out:
+        try:
+            d = json.loads(text("panel_settings.json"))
+        except ValueError:
+            d = None
+        if isinstance(d, dict):
+            name = load_panel_settings().get("node_name") or ""
+            if name:
+                d["node_name"] = name
+            else:
+                d.pop("node_name", None)
+            out["panel_settings.json"] = (json.dumps(d, indent=2) + "\n").encode("utf-8")
+    mine = load_client_routing().get("cluster_nodes") or []
+    if "client_routing.json" in out or mine:
+        d = {}
+        if "client_routing.json" in out:
+            try:
+                d = json.loads(text("client_routing.json"))
+            except ValueError:
+                d = {}
+            if not isinstance(d, dict):
+                d = {}
+        d["cluster_nodes"] = mine
+        out["client_routing.json"] = (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if out.get("custom_config.yaml", b"").strip():
+        out["custom_config.yaml"] = custom_conf_with_cluster(text("custom_config.yaml")).encode("utf-8")
+    if out.get("custom_config.yaml.saved", b"").strip():
+        out["custom_config.yaml.saved"] = strip_cluster_entries(
+            text("custom_config.yaml.saved"), cluster_proxy_names()).encode("utf-8")
+    valid = cluster_proxy_names()
+    for rel in list(out):
+        if rel.startswith("routing/") and not rel.endswith(".rules.yaml"):
+            try:
+                fixed, changed = _sanitize_routing_yaml_for_target(text(rel), valid)
+            except Exception:   # not a group file: left as it is, the config check decides
+                continue
+            if changed:
+                out[rel] = fixed.encode("utf-8")
+    return out
+
+
 def export_backup_tar() -> tuple:
     """Return (tar_gz_bytes, filename) containing allowlisted config and state files."""
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -194,7 +266,7 @@ def export_backup_tar() -> tuple:
         with tarfile.open(fileobj=buf, mode="w:gz") as tf:
             for rel, full in _list_existing_backup_files():
                 with open(full, "rb") as f:
-                    data = f.read()
+                    data = _export_bytes(rel, f.read())
                 info = tarfile.TarInfo(name=rel)
                 info.size = len(data)
                 info.mode = _mode_for_relpath(rel)
@@ -231,7 +303,7 @@ def _extract_allowed_members(raw_bytes: bytes) -> dict:
                     rel = m.name
                     if rel.startswith("./"):
                         rel = rel[2:]
-                    is_legacy_skip = rel in _BACKUP_SKIP_LEGACY_FILES
+                    is_legacy_skip = rel in _BACKUP_SKIP_LEGACY_FILES or rel in _BACKUP_MACHINE_FILES
                     if not is_legacy_skip and not _is_allowed_relpath(rel):
                         raise ValueError(f"备份包含不允许的路径：{m.name}")
                     if m.size < 0 or total_raw + m.size > BACKUP_MAX_RAW_BYTES:
@@ -280,7 +352,12 @@ def _restore_backup_bytes(snap: dict):
 def restore_backup_tar(raw_bytes: bytes) -> dict:
     """Validate and atomically restore a .tar.gz backup, rolling back if validation or reload fails."""
     extracted = _extract_allowed_members(raw_bytes)
+    restored_n = len(extracted)
     with LOCK:
+        try:
+            extracted = _for_this_machine(extracted)
+        except Exception as e:   # nothing is written yet
+            raise ValueError(f"恢复备份失败，已回滚：{e}") from None
         existing_rels = {rel for rel, _ in _list_existing_backup_files()}
         target_rels = existing_rels | set(extracted.keys())
         snap = _snapshot_backup_bytes(target_rels)
@@ -341,4 +418,4 @@ def restore_backup_tar(raw_bytes: bytes) -> dict:
             if isinstance(e, _RestoreFailed):
                 raise ValueError(str(e)) from None
             raise ValueError(f"恢复备份失败，已回滚：{e}") from None
-    return {"restored": len(extracted), "panel_json_restored": "panel.json" in extracted}
+    return {"restored": restored_n, "panel_json_restored": "panel.json" in extracted}
