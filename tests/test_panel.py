@@ -4094,6 +4094,91 @@ class GeoDataTest(unittest.TestCase):
         self.assertIn("client_routing.json", core_sh)
         self.assertIn(".cluster_nodes", core_sh)
 
+    def test_anonymous_telemetry(self):
+        """Privacy-first server-side TelemetryDeck v3 heartbeat: rotating hash, no PII, 24h cap, opt-out."""
+        import datetime
+        import tarfile
+        from unittest import mock
+
+        saved_ps = read(P.PANEL_SETTINGS) if os.path.exists(P.PANEL_SETTINGS) else None
+        tpath = os.path.join(P.CS_ROOT, "telemetry.json")
+        if os.path.exists(tpath):
+            os.remove(tpath)
+        try:
+            P.save_panel_settings({"telemetry_enabled": True})
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CLASHGATE_NO_TELEMETRY", None)
+                os.environ.pop("DO_NOT_TRACK", None)
+                os.environ.pop("CLASHGATE_PREVIEW", None)
+                self.assertFalse(P._telemetry_disabled())
+
+                # Monthly rotating SHA-256 hash: same within month, different across months
+                m1 = datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+                m1b = datetime.datetime(2026, 12, 21, 12, 0, tzinfo=datetime.timezone.utc)
+                m2 = datetime.datetime(2027, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+                s1 = P._build_telemetry_signal("a" * 32, now_utc=m1)
+                s1b = P._build_telemetry_signal("a" * 32, now_utc=m1b)
+                s2 = P._build_telemetry_signal("a" * 32, now_utc=m2)
+                self.assertEqual(s1["appID"], "C98312A9-732E-46C9-802B-45C746BBC324")
+                self.assertEqual(s1["type"], "ClashGate.heartbeat")
+                self.assertEqual(s1["receivedAt"], "2026-12-01T00:00:00Z")
+                self.assertEqual(s1["clientUser"], s1b["clientUser"])
+                self.assertNotEqual(s1["clientUser"], s2["clientUser"])
+                self.assertEqual(len(s1["clientUser"]), 64)
+                # Ensure no sensitive host/domain/IP/secret leaks into the payload
+                raw_sig = json.dumps(s1)
+                for forbidden in ("ex.sslip.io", "1.2.3.4", "test-secret", "password", "nodes", "domain"):
+                    self.assertNotIn(forbidden, raw_sig)
+
+                # Sends once, then throttled for 24h; failures fail silently
+                calls = []
+
+                class _Resp:
+                    status = 200
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+
+                def fake_open(req, timeout=5):
+                    calls.append((req.full_url, json.loads(req.data.decode("utf-8"))))
+                    return _Resp()
+
+                with mock.patch.object(P.cg_update.urllib.request, "urlopen", side_effect=fake_open):
+                    self.assertTrue(P._send_telemetry_heartbeat())
+                    self.assertFalse(P._send_telemetry_heartbeat())  # within 24h window
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][0], "https://nom.telemetrydeck.com/v3/com.clsahgate/")
+                self.assertEqual(calls[0][1][0]["appID"], "C98312A9-732E-46C9-802B-45C746BBC324")
+
+                # Backup must NEVER include telemetry.json (no salt cloning across servers)
+                tar_bytes, _ = P.export_backup_tar()
+                with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tf:
+                    self.assertNotIn("telemetry.json", tf.getnames())
+
+                # Opt-out via panel settings
+                P.save_panel_settings({"telemetry_enabled": False})
+                self.assertTrue(P._telemetry_disabled())
+                self.assertFalse(P._send_telemetry_heartbeat(force=True))
+
+                # Opt-out via CLASHGATE_NO_TELEMETRY / DO_NOT_TRACK
+                P.save_panel_settings({"telemetry_enabled": True})
+                with mock.patch.dict(os.environ, {"CLASHGATE_NO_TELEMETRY": "1"}):
+                    self.assertTrue(P._telemetry_disabled())
+                with mock.patch.dict(os.environ, {"DO_NOT_TRACK": "1"}):
+                    self.assertTrue(P._telemetry_disabled())
+        finally:
+            if os.path.exists(tpath):
+                os.remove(tpath)
+            if saved_ps is None:
+                if os.path.exists(P.PANEL_SETTINGS):
+                    os.remove(P.PANEL_SETTINGS)
+            else:
+                P.atomic_write(P.PANEL_SETTINGS, saved_ps, 0o600)
+
+        # Settings UI switch exists and CSP stays strictly 'self' (zero frontend beacons)
+        settings_vue = read(os.path.join(REPO, "panel/web/src/pages/SettingsPage.vue"))
+        self.assertIn('id="settings-telemetry-toggle"', settings_vue)
+        self.assertNotIn("telemetrydeck", P.Panel.send.__globals__["CSP"])
+
 
 if __name__ == "__main__":
     unittest.main()

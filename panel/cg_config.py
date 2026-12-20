@@ -938,6 +938,7 @@ def load_panel_settings() -> dict:
         "node_name": "",
         "mcp_enabled": False,
         "mcp_token": "",
+        "telemetry_enabled": True,
     }
     try:
         with open(PANEL_SETTINGS) as f:
@@ -946,6 +947,8 @@ def load_panel_settings() -> dict:
             out["custom_server_enabled"] = bool(raw.get("custom_server_enabled"))
             out["auto_update"] = bool(raw.get("auto_update"))
             out["mcp_enabled"] = bool(raw.get("mcp_enabled"))
+            if "telemetry_enabled" in raw:
+                out["telemetry_enabled"] = bool(raw.get("telemetry_enabled"))
             tok = str(raw.get("mcp_token") or "").strip()
             if tok:
                 out["mcp_token"] = tok
@@ -964,7 +967,7 @@ def load_panel_settings() -> dict:
 
 def save_panel_settings(updates: dict):
     cur = load_panel_settings()
-    for key in ("custom_server_enabled", "auto_update", "mcp_enabled"):
+    for key in ("custom_server_enabled", "auto_update", "mcp_enabled", "telemetry_enabled"):
         if key in updates:
             cur[key] = bool(updates[key])
     if "mcp_token" in updates:

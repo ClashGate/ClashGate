@@ -108,6 +108,15 @@ export function useSettings(p) {
     )
   }
 
+  async function toggleTelemetry() {
+    const next = !state.telemetry_enabled
+    await postAction(
+      '/action/settings',
+      { telemetry_enabled: next ? '1' : '0' },
+      'telemetry-toggle'
+    )
+  }
+
   function setUpdateChannel(channel) {
     const next = channel === 'test' ? 'test' : 'stable'
     if (next === 'test' && state.update_channel !== 'test') {
@@ -289,6 +298,7 @@ export function useSettings(p) {
     toggleCustomServer,
     applyCustomServer,
     toggleAutoUpdate,
+    toggleTelemetry,
     setUpdateChannel,
     applyUpdateChannel,
     downloadBackup,

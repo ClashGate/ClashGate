@@ -1,8 +1,11 @@
 """Traffic stats, core updates, and panel self-upgrade. Moved out of panel.py unchanged."""
+import datetime
 import gzip
+import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import socket
@@ -860,6 +863,153 @@ def start_weekly_update_check():
                 sys.stderr.write(f"weekly update check failed: {e}\n")
             time.sleep(3600)
     threading.Thread(target=_loop, name="update-check", daemon=True).start()
+
+
+# ---------------------------------------------------------------- Anonymous telemetry (TelemetryDeck v3)
+_TELEMETRY_APP_ID = "C98312A9-732E-46C9-802B-45C746BBC324"
+_TELEMETRY_ENDPOINT = "https://nom.telemetrydeck.com/v3/com.clsahgate/"
+_TELEMETRY_INTERVAL = 86400   # at most one anonymous heartbeat per 24 hours
+_TELEMETRY_LOCK = threading.Lock()
+
+
+def _telemetry_disabled() -> bool:
+    """True when telemetry is opted out via env vars, preview mode, or panel settings."""
+    if os.environ.get("CLASHGATE_PREVIEW") == "1":
+        return True
+    for var in ("CLASHGATE_NO_TELEMETRY", "DO_NOT_TRACK"):
+        if os.environ.get(var, "").strip().lower() in ("1", "true", "yes", "on"):
+            return True
+    return not load_panel_settings().get("telemetry_enabled", True)
+
+
+def _telemetry_state_path() -> str:
+    return os.path.join(CS_ROOT, "telemetry.json")
+
+
+def _load_telemetry_state() -> dict:
+    """Load local random salt + last_sent timestamp (excluded from backups so installs never share salts)."""
+    path = _telemetry_state_path()
+    salt = ""
+    last_sent = 0
+    try:
+        with open(path) as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            s = str(raw.get("salt") or "").strip()
+            if re.fullmatch(r"[0-9a-f]{32}", s):
+                salt = s
+            last_sent = max(0, int(raw.get("last_sent") or 0))
+    except Exception:
+        pass
+    if not salt:
+        salt = secrets.token_hex(16)
+        try:
+            atomic_write(path, json.dumps({"salt": salt, "last_sent": last_sent}) + "\n", 0o600)
+        except Exception:
+            pass
+    return {"salt": salt, "last_sent": last_sent}
+
+
+def _detect_linux_distro() -> str:
+    """Return generic lowercase distro ID (e.g. debian, ubuntu, alpine) with no version or hostname."""
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("ID="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'").lower()
+                    if re.fullmatch(r"[a-z0-9._-]{1,24}", val):
+                        return val
+    except OSError:
+        pass
+    return "linux"
+
+
+def _telemetry_client_user(salt: str, now_utc: datetime.datetime = None) -> str:
+    """Monthly-rotating SHA-256 anonymous user hash: supports DAU/WAU/MAU without cross-month tracking."""
+    dt = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    return hashlib.sha256(f"{salt}:{dt.strftime('%Y-%m')}".encode("utf-8")).hexdigest()
+
+
+def _build_telemetry_signal(salt: str, now_utc: datetime.datetime = None) -> dict:
+    """Build minimal non-sensitive TelemetryDeck v3 heartbeat payload (no IP, domain, nodes, or traffic)."""
+    dt = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    env = read_env()
+    lang = str(env.get("CLASHGATE_LANG") or "zh").strip().lower()
+    if lang not in ("zh", "en", "ru", "fa"):
+        lang = "zh"
+    try:
+        channel = str(resolve_update_target().get("channel") or "stable")
+    except Exception:
+        channel = "stable"
+    try:
+        arch = detect_cpu_arch()
+    except Exception:
+        arch = "unknown"
+    is_test = os.environ.get("CLASHGATE_TELEMETRY_TEST", "").strip().lower() in ("1", "true", "yes")
+    return {
+        "appID": _TELEMETRY_APP_ID,
+        "clientUser": _telemetry_client_user(salt, dt),
+        "type": "ClashGate.heartbeat",
+        "receivedAt": dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "isTestMode": is_test,
+        "appVersion": VERSION,
+        "TelemetryDeck.AppInfo.version": VERSION,
+        "TelemetryDeck.Device.architecture": arch,
+        "TelemetryDeck.Device.operatingSystem": _detect_linux_distro(),
+        "TelemetryDeck.Device.platform": "linux",
+        "ClashGate.channel": channel,
+        "ClashGate.lang": lang,
+    }
+
+
+def _send_telemetry_heartbeat(force: bool = False) -> bool:
+    """Send at most one silent anonymous heartbeat per 24 h. Failures are ignored silently."""
+    if _telemetry_disabled():
+        return False
+    with _TELEMETRY_LOCK:
+        st = _load_telemetry_state()
+        now = int(time.time())
+        if not force and st["last_sent"] and now - st["last_sent"] < _TELEMETRY_INTERVAL:
+            return False
+        sig = _build_telemetry_signal(st["salt"])
+        body = json.dumps([sig], ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            _TELEMETRY_ENDPOINT,
+            data=body,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "User-Agent": f"ClashGate/{VERSION}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if 200 <= getattr(resp, "status", 200) < 300:
+                    try:
+                        atomic_write(
+                            _telemetry_state_path(),
+                            json.dumps({"salt": st["salt"], "last_sent": now}) + "\n",
+                            0o600,
+                        )
+                    except Exception:
+                        pass
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def _start_telemetry_reporter(initial_delay: float = 180.0):
+    """Background daemon: sends an anonymous daily heartbeat when telemetry is enabled."""
+    def _loop():
+        time.sleep(initial_delay)
+        while True:
+            try:
+                _send_telemetry_heartbeat()
+            except Exception:
+                pass
+            time.sleep(3600)
+    threading.Thread(target=_loop, name="telemetry", daemon=True).start()
 
 
 _CORE_UPDATE_TASK_LOCK = threading.Lock()

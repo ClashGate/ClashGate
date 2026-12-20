@@ -79,6 +79,14 @@ Everything is under `/etc/clashgate/`:
 - `client/`: client subscription snippets
 - `panel/`: the admin panel
 
+## Anonymous Telemetry
+
+The panel server sends at most one anonymous heartbeat per day to privacy-first analytics service [TelemetryDeck](https://telemetrydeck.com) to measure active installs and version distribution:
+
+- **Sent**: panel version, CPU architecture, Linux distro name, update channel, default language, and a monthly-rotating SHA-256 anonymous hash (cannot correlate the same install across months).
+- **Never sent**: IPs, domains, node protocols/counts, traffic, credentials, cluster members, or any browser-side tracking (zero frontend beacons).
+- **Opt out anytime**: toggle off in **Settings → Anonymous telemetry**, or set `CLASHGATE_NO_TELEMETRY=1` / `DO_NOT_TRACK=1`.
+
 ## Acknowledgements
 
 - [Mihomo](https://github.com/MetaCubeX/mihomo) — proxy core

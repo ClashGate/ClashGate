@@ -437,6 +437,8 @@ TABLE = [
     ("已开始升级，完成后面板会自动重启（约 1 分钟）", "Upgrade started; the panel will restart automatically when done (~1 minute)"),
     ("升级正在进行中，请稍候", "An upgrade is already in progress, please wait"),
     ("未找到 clashgate 管理脚本", "clashgate management script not found"),
+    ("已开启匿名统计。", "Anonymous telemetry enabled."),
+    ("已关闭匿名统计。", "Anonymous telemetry disabled."),
 ]
 
 _COMPILED = []

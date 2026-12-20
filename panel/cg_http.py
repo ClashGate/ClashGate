@@ -535,6 +535,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             "custom_config_saved": custom_saved,
             "custom_server_enabled": bool(panel_settings.get("custom_server_enabled")),
             "auto_update": bool(panel_settings.get("auto_update")),
+            "telemetry_enabled": bool(panel_settings.get("telemetry_enabled", True)),
             "mcp_enabled": bool(panel_settings.get("mcp_enabled")),
             "mcp_token": str(panel_settings.get("mcp_token") or "") if panel_settings.get("mcp_enabled") else "",
             "mcp_url": f"{panel_base_url(env, self.cfg)}/mcp" if panel_base_url(env, self.cfg) else "",
@@ -1094,7 +1095,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             except ValueError as e:
                 return self.respond_mutation(s, str(e), False)
         channel_raw = (form.get("update_channel") or "").strip()
-        for key in ("custom_server_enabled", "auto_update", "mcp_enabled"):
+        for key in ("custom_server_enabled", "auto_update", "mcp_enabled", "telemetry_enabled"):
             if key not in form:
                 continue
             raw = (form.get(key) or "").strip().lower()
@@ -1130,7 +1131,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             if "update_channel" in updates:
                 apply_update_channel_env(updates["update_channel"])
                 # Keep other toggles if sent together.
-                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token", "node_name") if k in updates}
+                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token", "node_name", "telemetry_enabled") if k in updates}
                 if other:
                     save_panel_settings(other)
             else:
@@ -1150,6 +1151,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             else:
                 msg = "已切换到正式通道，请点「检查更新」。"
             return self.respond_mutation(s, msg, True)
+        if "telemetry_enabled" in updates and len(updates) == 1:
+            return self.respond_mutation(s, "已开启匿名统计。" if updates["telemetry_enabled"] else "已关闭匿名统计。", True)
         if "auto_update" in updates and len(updates) == 1:
             if updates["auto_update"]:
                 return self.respond_mutation(s, "已开启每周自动更新。更新面板时会同时更新 Mihomo 内核。", True)
@@ -1960,6 +1963,7 @@ def serve(cfg_path):
     start_traffic_poller(30)
     refresh_update_check_for_version()
     start_weekly_update_check()
+    _start_telemetry_reporter()
     threading.Thread(target=run_snell_migration, name="snell-v6-migration", daemon=True).start()
     threading.Thread(target=ensure_geodata, name="geodata", daemon=True).start()
     host = cfg.get("listen", "0.0.0.0")

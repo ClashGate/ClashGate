@@ -135,6 +135,7 @@ export function usePanel() {
     cluster: normalizeCluster(boot.cluster),
     custom_server_enabled: !!boot.custom_server_enabled,
     auto_update: !!boot.auto_update,
+    telemetry_enabled: boot.telemetry_enabled !== false,
     mcp_enabled: !!boot.mcp_enabled,
     mcp_token: boot.mcp_token || '',
     mcp_url: boot.mcp_url || '',
@@ -644,6 +645,7 @@ export function usePanel() {
     if (newState.custom_config_saved !== undefined) state.custom_config_saved = !!newState.custom_config_saved
     if (newState.custom_server_enabled !== undefined) state.custom_server_enabled = !!newState.custom_server_enabled
     if (newState.auto_update !== undefined) state.auto_update = !!newState.auto_update
+    if (newState.telemetry_enabled !== undefined) state.telemetry_enabled = !!newState.telemetry_enabled
     if (newState.mcp_enabled !== undefined) state.mcp_enabled = !!newState.mcp_enabled
     if (newState.mcp_token !== undefined) {
       if (newState.mcp_token !== state.mcp_token) mcpTokenRevealed.value = false

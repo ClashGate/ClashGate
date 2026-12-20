@@ -450,12 +450,12 @@ MCP_TOOLS = [
     },
     {
         "name": "get_settings",
-        "description": "Read panel settings (auto_update, update_channel, custom_server_enabled, node_name, mcp_enabled).",
+        "description": "Read panel settings (auto_update, update_channel, custom_server_enabled, node_name, mcp_enabled, telemetry_enabled).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "update_settings",
-        "description": "Update panel settings (auto_update, update_channel, custom_server_enabled, node_name). MCP toggle/token are managed in the web panel.",
+        "description": "Update panel settings (auto_update, update_channel, custom_server_enabled, node_name, telemetry_enabled). MCP toggle/token are managed in the web panel.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -463,6 +463,7 @@ MCP_TOOLS = [
                 "update_channel": {"type": "string", "enum": ["stable", "test"]},
                 "custom_server_enabled": {"type": "boolean"},
                 "node_name": {"type": "string"},
+                "telemetry_enabled": {"type": "boolean"},
             },
             "additionalProperties": False,
         },
@@ -894,7 +895,7 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
 
         if name == "update_settings":
             form = {}
-            for k in ("auto_update", "custom_server_enabled"):
+            for k in ("auto_update", "custom_server_enabled", "telemetry_enabled"):
                 if k in args:
                     form[k] = "1" if args[k] else "0"
             if "update_channel" in args and args["update_channel"] is not None:

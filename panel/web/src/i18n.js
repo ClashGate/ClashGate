@@ -567,7 +567,9 @@ export const EN = {
  "更新中…": "Updating…",
  "更新成员面板": "Update member panel",
  "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute).",
- "集群成员节点支持一键复制配置与添加到本机客户端订阅（支持自动同步最新凭证与随时移出）；修复升级 1.60 后集群缓存旧版本导致节点不可见，以及备份回滚、IPv6 证书、弹框层级与深色/玻璃/圣诞主题等多处问题": "Cluster member nodes now support one-click config copy and importing into this server's client subscription (with auto credential sync and removal); fixed stale cached peer versions hiding nodes after upgrading to 1.60, plus backup rollback, IPv6 certs, modal stacking, and dark/glass/Christmas theme fixes"
+ "集群成员节点支持一键复制配置与添加到本机客户端订阅（支持自动同步最新凭证与随时移出）；修复升级 1.60 后集群缓存旧版本导致节点不可见，以及备份回滚、IPv6 证书、弹框层级与深色/玻璃/圣诞主题等多处问题": "Cluster member nodes now support one-click config copy and importing into this server's client subscription (with auto credential sync and removal); fixed stale cached peer versions hiding nodes after upgrading to 1.60, plus backup rollback, IPv6 certs, modal stacking, and dark/glass/Christmas theme fixes",
+ "匿名统计": "Anonymous telemetry",
+ "每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。": "Sends a daily anonymous heartbeat (version and OS) to count active installs; never includes IPs, domains, or node data."
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

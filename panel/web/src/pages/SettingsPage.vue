@@ -27,6 +27,7 @@ const {
   selectTab,
   toggleCustomServer,
   toggleAutoUpdate,
+  toggleTelemetry,
   setUpdateChannel,
   confirmUpdateCore,
   downloadBackup,
@@ -273,6 +274,31 @@ const {
                   <CgSpinner v-if="busyKey === 'backup-restore'" :size="13" />{{ busyKey === 'backup-restore' ? t('恢复中…') : t('恢复备份') }}
                 </button>
               </div>
+            </div>
+          </section>
+
+          <!-- 匿名统计 -->
+          <section id="settings-telemetry-card" class="cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-center min-h-[96px]">
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('匿名统计') }}</h2>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {{ t('每天匿名上报版本与系统信息用于统计活跃数，不含 IP、域名或节点数据。') }}
+                </p>
+              </div>
+              <button
+                id="settings-telemetry-toggle"
+                type="button"
+                role="switch"
+                :aria-label="t('匿名统计')"
+                :aria-checked="state.telemetry_enabled ? 'true' : 'false'"
+                :disabled="busyKey === 'telemetry-toggle'"
+                @click="toggleTelemetry"
+                class="cg-switch shrink-0"
+                :class="{ 'is-on': state.telemetry_enabled }"
+              >
+                <span></span>
+              </button>
             </div>
           </section>
 
