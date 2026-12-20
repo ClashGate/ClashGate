@@ -42,9 +42,14 @@ BACKUP_FIXED_FILES = (
     "routing.rule-providers.yaml",
     "routing.proxy-groups.yaml",
     "routing.rules.yaml",
+)
+
+# Legacy archives created before certificates were excluded from backups may still
+# contain these paths; skip them on restore so existing server certs stay untouched.
+_BACKUP_SKIP_LEGACY_FILES = frozenset((
     "certs/fullchain.pem",
     "certs/privkey.pem",
-)
+))
 
 _BACKUP_ROUTING_RE = re.compile(r"^routing/[A-Za-z0-9._-]{1,120}\.ya?ml$")
 _BACKUP_CORE_REQUIRED = ("clashgate.env", "nodes.tsv", "custom_config.yaml")
@@ -226,7 +231,8 @@ def _extract_allowed_members(raw_bytes: bytes) -> dict:
                     rel = m.name
                     if rel.startswith("./"):
                         rel = rel[2:]
-                    if not _is_allowed_relpath(rel):
+                    is_legacy_skip = rel in _BACKUP_SKIP_LEGACY_FILES
+                    if not is_legacy_skip and not _is_allowed_relpath(rel):
                         raise ValueError(f"备份包含不允许的路径：{m.name}")
                     if m.size < 0 or total_raw + m.size > BACKUP_MAX_RAW_BYTES:
                         raise ValueError("备份解压后超过 30MB 限制")
@@ -237,6 +243,8 @@ def _extract_allowed_members(raw_bytes: bytes) -> dict:
                     total_raw += len(data)
                     if total_raw > BACKUP_MAX_RAW_BYTES:
                         raise ValueError("备份解压后超过 30MB 限制")
+                    if is_legacy_skip:
+                        continue
                     extracted[rel] = data
     except (tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError, OSError) as e:
         raise ValueError(f"备份文件格式无效：{e}") from None

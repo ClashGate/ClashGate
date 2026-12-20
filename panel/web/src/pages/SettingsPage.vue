@@ -243,7 +243,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('备份与恢复') }}</h2>
                 <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('导出或恢复节点、分流与证书配置。') }}
+                  {{ t('导出或恢复节点、分流与集群配置（不含证书）。') }}
                 </p>
               </div>
               <div class="flex items-center gap-2 shrink-0">

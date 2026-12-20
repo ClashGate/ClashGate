@@ -224,7 +224,7 @@ export function useSettings(p) {
     }
     openConfirmDialog({
       title: t('恢复配置备份'),
-      message: t('确定从「{name}」恢复配置？当前节点、分流、集群与证书将被替换，验证失败会自动回滚。', { name: file.name }),
+      message: t('确定从「{name}」恢复配置？当前节点、分流与集群将被替换（保留现有证书），验证失败会自动回滚。', { name: file.name }),
       confirmText: t('确认恢复'),
       tone: 'amber',
       onConfirm: async () => {

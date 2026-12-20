@@ -3417,6 +3417,10 @@ class GeoDataTest(unittest.TestCase):
 
         os.makedirs(os.path.join(P.CS_ROOT, "certs"), exist_ok=True)
         os.makedirs(os.path.join(P.CS_ROOT, "routing"), exist_ok=True)
+        cert_full = os.path.join(P.CS_ROOT, "certs", "fullchain.pem")
+        cert_key = os.path.join(P.CS_ROOT, "certs", "privkey.pem")
+        P.atomic_write(cert_full, "CURRENT-CERT\n", 0o640)
+        P.atomic_write(cert_key, "CURRENT-KEY\n", 0o600)
         P.atomic_write(P.ENV_FILE, 'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n', 0o600)
         P.atomic_write(P.NODES_TSV, "n1\t20001\tuuid\tpriv\tpub\tsid\texample.com\tdec\tenc\n", 0o640)
         P.atomic_write(P.SESSIONS_JSON, '{"tok":{"user":"admin"}}\n', 0o600)
@@ -3430,6 +3434,8 @@ class GeoDataTest(unittest.TestCase):
         self.assertIn("nodes.tsv", names)
         self.assertIn("routing/custom.yaml", names)
         self.assertNotIn("sessions.json", names)
+        self.assertNotIn("certs/fullchain.pem", names)
+        self.assertNotIn("certs/privkey.pem", names)
 
         # Reject path traversal and symlinks before touching disk.
         def make_tar(member_fn):
@@ -3477,6 +3483,22 @@ class GeoDataTest(unittest.TestCase):
         self.assertGreaterEqual(res["restored"], 3)
         self.assertIn("203.0.113.10", read(P.ENV_FILE))
         rc_mock.assert_called_once_with(restart=True)
+
+        # Legacy backups containing certs/ still restore cleanly without overwriting current server certs.
+        def add_legacy_with_certs(tf):
+            add_bytes(tf, "clashgate.env", b'MODE="auto-cert"\nDOMAIN="203.0.113.10"\n')
+            add_bytes(tf, "certs/fullchain.pem", b"OLD-BACKUP-CERT\n")
+            add_bytes(tf, "certs/privkey.pem", b"OLD-BACKUP-KEY\n")
+
+        legacy_tar = make_tar(add_legacy_with_certs)
+        with mock.patch.dict(g, {"validate_config": lambda *a, **kw: (0, ""),
+                                 "assemble_config": lambda: "listeners: []\n",
+                                 "sync_client_files": lambda: None,
+                                 "reload_core": lambda restart=True: (0, "")}):
+            res2 = P.restore_backup_tar(legacy_tar)
+        self.assertEqual(res2["restored"], 1)
+        self.assertEqual(read(cert_full), "CURRENT-CERT\n")
+        self.assertEqual(read(cert_key), "CURRENT-KEY\n")
 
     def test_ipv6_host_bracketing_and_domain_switch_card(self):
         self.assertEqual(P._http_host_header("2001:db8::1"), "[2001:db8::1]")

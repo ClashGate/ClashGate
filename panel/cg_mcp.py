@@ -410,7 +410,7 @@ MCP_TOOLS = [
     },
     {
         "name": "export_backup",
-        "description": "Export configuration and certificate backup archive (.tar.gz) encoded as base64.",
+        "description": "Export configuration backup archive (.tar.gz, excluding HTTPS certificates) encoded as base64.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
