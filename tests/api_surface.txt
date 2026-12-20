@@ -114,10 +114,12 @@ UPGRADE_STATUS_JSON
 VERSION
 XHTTP_MODES
 apply_cluster_live
+apply_cluster_sync_bundle
 apply_custom_config
 apply_update_channel_env
 assemble_config
 atomic_write
+build_cluster_sync_bundle
 build_deploy_config_bundle
 build_inbound
 build_proxy_provider

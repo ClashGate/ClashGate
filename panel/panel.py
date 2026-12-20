@@ -621,6 +621,9 @@ from cg_deploy import (  # noqa: E402
     build_deploy_config_bundle,
     cluster_deploy_remote,
     _recommended_deploy_cert_mode,
+    build_cluster_sync_bundle,
+    apply_cluster_sync_bundle,
+    _decode_sync_bundle,
 )
 import cg_http_cluster  # noqa: E402
 import cg_http_certs  # noqa: E402

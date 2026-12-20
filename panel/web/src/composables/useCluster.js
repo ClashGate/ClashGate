@@ -384,6 +384,155 @@ export function useCluster(p) {
     })
   }
 
+  // One-click cluster config sync (overwrites selected members except certs & cluster links).
+  const configSync = reactive({
+    show: false,
+    step: 'form', // 'form' | 'confirm' | 'result'
+    busy: false,
+    batchPassword: '',
+    items: [], // [{ id, name, url, selected, password, status, msg, port_changes, warnings, busy }]
+  })
+
+  function openConfigSyncModal() {
+    const members = (state.cluster && Array.isArray(state.cluster.members)) ? state.cluster.members : []
+    if (!members.length || busyKey.value || clusterBusy.value) return
+    configSync.step = 'form'
+    configSync.busy = false
+    configSync.batchPassword = ''
+    configSync.items = members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      url: m.url,
+      selected: true,
+      password: '',
+      status: '',
+      msg: '',
+      port_changes: [],
+      warnings: [],
+      busy: false,
+    }))
+    configSync.show = true
+  }
+
+  function closeConfigSyncModal() {
+    if (configSync.busy || configSync.items.some((x) => x.busy)) return
+    configSync.show = false
+    configSync.step = 'form'
+    configSync.batchPassword = ''
+    configSync.items = []
+  }
+
+  function applyBatchSyncPassword() {
+    const pw = configSync.batchPassword
+    if (!pw) return
+    for (const it of configSync.items) {
+      if (it.selected) it.password = pw
+    }
+  }
+
+  function proceedConfigSyncConfirm() {
+    const chosen = configSync.items.filter((x) => x.selected)
+    if (!chosen.length) {
+      showToast(t('请至少选择一个集群成员'), false)
+      return
+    }
+    for (const it of chosen) {
+      if (!it.password) {
+        showToast(t('请输入「{name}」当前的面板密码', { name: it.name }), false)
+        return
+      }
+    }
+    configSync.step = 'confirm'
+  }
+
+  async function executeConfigSync() {
+    if (configSync.busy) return
+    const chosen = configSync.items.filter((x) => x.selected)
+    if (!chosen.length) return
+    configSync.busy = true
+    try {
+      const targets = chosen.map((x) => ({ id: x.id, password: x.password }))
+      const { data, unauthorized } = await postForm(
+        '/cluster/sync-config',
+        { targets: JSON.stringify(targets) },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        configSync.busy = false
+        closeConfigSyncModal()
+        return
+      }
+      if (!data || !data.ok || !Array.isArray(data.results)) {
+        showToast((data && data.msg) || t('同步配置失败'), false)
+        configSync.step = 'form'
+        return
+      }
+      const byId = new Map(data.results.map((r) => [r.id, r]))
+      configSync.items = chosen.map((it) => {
+        const r = byId.get(it.id) || { status: 'error', msg: t('同步配置失败'), port_changes: [], warnings: [] }
+        return {
+          ...it,
+          password: '',
+          status: r.status || 'error',
+          msg: r.msg || '',
+          port_changes: Array.isArray(r.port_changes) ? r.port_changes : [],
+          warnings: Array.isArray(r.warnings) ? r.warnings : [],
+          busy: false,
+        }
+      })
+      configSync.batchPassword = ''
+      configSync.step = 'result'
+      const okCount = configSync.items.filter((x) => x.status === 'ok').length
+      if (okCount > 0 && typeof refreshServerStateSilent === 'function') {
+        refreshServerStateSilent()
+      }
+    } catch (e) {
+      showToast(formatFetchError(e), false)
+      configSync.step = 'form'
+    } finally {
+      configSync.busy = false
+    }
+  }
+
+  async function retryConfigSyncMember(item) {
+    if (!item || item.busy || item.status === 'ok') return
+    if (!item.password) {
+      showToast(t('请输入「{name}」当前的面板密码', { name: item.name }), false)
+      return
+    }
+    item.busy = true
+    try {
+      const { data, unauthorized } = await postForm(
+        '/cluster/sync-config',
+        { targets: JSON.stringify([{ id: item.id, password: item.password }]) },
+        { csrf: state.csrf }
+      )
+      if (unauthorized) {
+        item.busy = false
+        closeConfigSyncModal()
+        return
+      }
+      const r = (data && data.ok && Array.isArray(data.results) && data.results[0]) || null
+      if (r && r.status === 'ok') {
+        item.status = 'ok'
+        item.msg = ''
+        item.password = ''
+        item.port_changes = Array.isArray(r.port_changes) ? r.port_changes : []
+        item.warnings = Array.isArray(r.warnings) ? r.warnings : []
+        if (typeof refreshServerStateSilent === 'function') refreshServerStateSilent()
+      } else {
+        item.password = ''
+        item.status = (r && r.status) || 'error'
+        item.msg = (r && r.msg) || (data && data.msg) || t('同步配置失败')
+        showToast(item.msg, false)
+      }
+    } catch (e) {
+      showToast(formatFetchError(e), false)
+    } finally {
+      item.busy = false
+    }
+  }
+
   // Read-only overview of inbound nodes on connected cluster members (cached across tab switches).
   const clusterNodes = ref([])
   const clusterNodesLoading = ref(false)
@@ -511,5 +660,12 @@ export function useCluster(p) {
     isClusterNodeAdded,
     addClusterNodeToClient,
     removeClusterNodeFromClient,
+    configSync,
+    openConfigSyncModal,
+    closeConfigSyncModal,
+    applyBatchSyncPassword,
+    proceedConfigSyncConfirm,
+    executeConfigSync,
+    retryConfigSyncMember,
   }
 }

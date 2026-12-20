@@ -257,6 +257,7 @@ export function usePanel() {
     else if (routing.renameDialog.show) routing.closeRenameDialog()
     else if (settings.showPasswordModal.value) settings.closePasswordModal()
     else if (settings.showMcpModal.value) settings.closeMcpModal()
+    else if (cluster.configSync.show) cluster.closeConfigSyncModal()
     else if (inbounds.showAddInboundModal.value) inbounds.closeAddInboundModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }

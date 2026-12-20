@@ -856,7 +856,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         path = urlparse(self.path).path
         if path == "/mcp":
             return self.do_mcp()
-        max_bytes = 16 * 1024 * 1024 if path == "/api/backup/restore" else 8 * 1024 * 1024
+        max_bytes = 16 * 1024 * 1024 if path in ("/api/backup/restore", "/api/cluster/sync-config", "/cluster/sync-config") else 8 * 1024 * 1024
         try:
             form = self.form(max_bytes=max_bytes)
         except ValueError as e:
@@ -889,8 +889,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_upgrade(form)
         if path == "/api/cluster/sso":
             return self.do_cluster_sso(form)
-        if path == "/api/cluster/change-password":
-            return self.do_cluster_change_password(form)
+        if path == "/api/cluster/sync-config":
+            return self.do_cluster_apply_config(form)
         tok, s = self.session()
         if not s:
             if self.is_ajax():
@@ -946,10 +946,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_open_member(s, form)
         if path == "/cluster/deploy":
             return self.do_cluster_deploy(s, form)
-        if path == "/cluster/sync-password":
-            return self.do_cluster_sync_password(s, form)
-        if path == "/cluster/member-change-password":
-            return self.do_cluster_member_change_password(s, form)
+        if path == "/cluster/sync-config":
+            return self.do_cluster_sync_config(s, form)
         if path == "/cluster/sync":
             return self.do_cluster_sync(s, form)
         if path == "/cluster/leave":

@@ -3111,9 +3111,9 @@ class V121Test(unittest.TestCase):
     def test_ui_1_37_details(self):
         src = os.path.join(REPO, "panel/web/src")
         app = read(os.path.join(src, "App.vue"))
-        self.assertEqual(app.count("v-cg-dialog"), 6)   # 5 dialogs + 1 alertdialog (cluster-task-overlay)
-        self.assertEqual(app.count('role="dialog"'), 5)
-        self.assertEqual(app.count('aria-modal="true"'), 6)
+        self.assertEqual(app.count("v-cg-dialog"), 5)   # 4 dialogs + 1 alertdialog (cluster-task-overlay)
+        self.assertEqual(app.count('role="dialog"'), 4)
+        self.assertEqual(app.count('aria-modal="true"'), 5)
         self.assertNotRegex(app, r"<button(?![^>]*aria-label)[^>]*>\s*✕")
         home = read(os.path.join(src, "pages/InboundsPage.vue"))
         self.assertIn('id="zashboard-card"', home)
@@ -4243,9 +4243,10 @@ class GeoDataTest(unittest.TestCase):
             P.save_cluster({"instance": "b" * 32, "links": [], "pending": [], "removed": {}})
             self.assertEqual(P.cluster_consume_sso_token(tok3), "")
 
-            # 2. Cluster password change endpoint verifies peer's own old password
-            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}})
+            # 2. Cluster config sync endpoint verifies peer's own password and auto-resolves port conflicts
+            P.save_cluster({"instance": "b" * 32, "links": [link], "pending": [], "removed": {}, "inbound": {"port": 28888, "decryption": "mlkem768x25519plus.native.600s.a", "encryption": "mlkem768x25519plus.native.0rtt.b"}})
             old_hash = P.hash_password("old-secret-123")
+            new_hash = P.hash_password("new-secret-456")
             P.Panel.cfg = {"username": "admin", "password_hash": old_hash}
             P.Panel.cfg_path = ""
             h2 = object.__new__(P.Panel)
@@ -4255,11 +4256,33 @@ class GeoDataTest(unittest.TestCase):
             h2.cfg_path = ""
             sent = []
             h2._cjson = lambda code, obj: sent.append((code, obj))
-            h2.do_cluster_change_password({"instance": peer_a, "key": "k" * 32, "current_password": "wrong", "new_password": "new-secret-456"})
+            sync_bundle = {
+                "mode": "default",
+                "username": "admin",
+                "password_hash": new_hash,
+                "panel_settings": {"auto_update": True, "telemetry_enabled": True},
+                "nodes": [{"name": "VR-1", "port": 28888, "uuid": "11111111-1111-1111-1111-111111111111", "priv": "p", "pub": "q", "sid": "01", "sni": "example.com", "dec": "", "enc": ""}],
+                "inbounds": [],
+                "proxies": [],
+                "providers": {},
+                "client_routing": {},
+            }
+            h2.do_cluster_apply_config({"instance": peer_a, "key": "k" * 32, "password": "wrong", "bundle": json.dumps(sync_bundle)})
             self.assertEqual(sent[-1][0], 403)
             self.assertEqual(sent[-1][1].get("code"), "bad_password")
-            h2.do_cluster_change_password({"instance": peer_a, "key": "k" * 32, "current_password": "old-secret-123", "new_password": "new-secret-456"})
+            with mock.patch.dict(P.apply_cluster_sync_bundle.__globals__, {
+                "validate_config": lambda *a, **kw: (0, ""),
+                "reload_core": lambda *a, **kw: (0, ""),
+                "sync_ufw": lambda *a, **kw: None,
+                "port_is_available": lambda port, protos=("tcp",): port != 28888,
+            }):
+                h2.do_cluster_apply_config({"instance": peer_a, "key": "k" * 32, "password": "old-secret-123", "bundle": json.dumps(sync_bundle)})
             self.assertEqual(sent[-1][0], 200)
+            self.assertTrue(sent[-1][1].get("ok"))
+            pcs = sent[-1][1].get("port_changes") or []
+            self.assertEqual(len(pcs), 1)
+            self.assertEqual(pcs[0]["old_port"], 28888)
+            self.assertNotEqual(pcs[0]["new_port"], 28888)
             self.assertTrue(P.verify_password("new-secret-456", h2.cfg["password_hash"]))
 
             # 3. Deploy cert-mode recommendation rules
@@ -4296,8 +4319,13 @@ class GeoDataTest(unittest.TestCase):
             cluster_vue = read(os.path.join(REPO, "panel/web/src/pages/ClusterPage.vue"))
             self.assertIn("openClusterMember(m)", cluster_vue)
             self.assertIn("submitDeployCluster", cluster_vue)
+            self.assertIn('id="cluster-sync-config-card"', cluster_vue)
+            self.assertIn('id="cluster-config-sync-modal"', cluster_vue)
+            self.assertLess(cluster_vue.index('data-cg-card="cluster-add"'), cluster_vue.index('data-cg-card="cluster-members"'))
+            self.assertLess(cluster_vue.index('data-cg-card="cluster-members"'), cluster_vue.index('data-cg-card="node-name"'))
+            self.assertLess(cluster_vue.index('data-cg-card="node-name"'), cluster_vue.index('data-cg-card="cluster-config-sync"'))
             app_vue = read(os.path.join(REPO, "panel/web/src/App.vue"))
-            self.assertIn('id="cluster-pw-sync-modal"', app_vue)
+            self.assertNotIn('id="cluster-pw-sync-modal"', app_vue)
         finally:
             P.Panel.sessions.clear()
             P.Panel.sessions.update(saved_sessions)

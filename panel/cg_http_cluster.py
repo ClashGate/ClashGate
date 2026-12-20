@@ -1,5 +1,7 @@
 """Cluster HTTP routes mixin for Panel."""
+import base64
 import concurrent.futures
+import gzip
 import json
 import os
 import sys
@@ -555,109 +557,136 @@ class ClusterRoutesMixin:
         return self.send(200, json.dumps({"ok": True, "url": open_url}, ensure_ascii=False),
                          "application/json; charset=utf-8")
 
-    def do_cluster_change_password(self, form):
-        """Peer-authenticated password change: requires verifying this panel's own current password."""
+    def do_cluster_apply_config(self, form):
+        """Peer-authenticated config overwrite: requires verifying this panel's own admin password."""
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
-        cur_pw = form.get("current_password", "")
-        new_pw = form.get("new_password", "")
-        if len(new_pw) < 8:
-            return self._cjson(400, {"ok": False, "code": "bad_request", "msg": "新密码长度至少 8 位"})
-        with LOCK:
+        ip = self.login_bucket()
+        now = time.time()
+        with _SESSION_LOCK:
+            recent = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW]
+            if recent:
+                self.fails[ip] = recent
+            else:
+                self.fails.pop(ip, None)
+            if len(recent) >= LOGIN_MAX_FAILS_PER_IP:
+                return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试"})
+            disk_cfg = dict(self.cfg)
+        cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
+        if cfg_file and os.path.isfile(cfg_file):
+            try:
+                with open(cfg_file) as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    disk_cfg.update(loaded)
+                    with _SESSION_LOCK:
+                        self.cfg.update(loaded)
+            except Exception:
+                pass
+        pw = form.get("password", "")
+        if not pw or not verify_password(pw, disk_cfg.get("password_hash", "")):
             with _SESSION_LOCK:
-                disk_cfg = dict(self.cfg)
-            cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
-            if cfg_file and os.path.isfile(cfg_file):
-                try:
-                    with open(cfg_file) as f:
-                        loaded = json.load(f)
-                    if isinstance(loaded, dict):
-                        disk_cfg.update(loaded)
-                        with _SESSION_LOCK:
-                            self.cfg.update(loaded)
-                except Exception:
-                    pass
-            if not cur_pw or not verify_password(cur_pw, disk_cfg.get("password_hash", "")):
-                return self._cjson(403, {"ok": False, "code": "bad_password", "msg": "原密码不正确"})
-            new_hash = hash_password(new_pw)
-            with _SESSION_LOCK:
-                self.cfg["password_hash"] = new_hash
-            disk_cfg["password_hash"] = new_hash
-            if cfg_file:
-                atomic_write(cfg_file, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
-        revoke_other_sessions("")
-        return self._cjson(200, {"ok": True})
+                self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW] + [now]
+            return self._cjson(403, {"ok": False, "code": "bad_password", "msg": "面板密码校验失败"})
+        with _SESSION_LOCK:
+            self.fails.pop(ip, None)
+        try:
+            bundle = _decode_sync_bundle(form)
+        except ValueError as e:
+            return self._cjson(400, {"ok": False, "code": "bad_request", "msg": str(e)})
+        try:
+            res = apply_cluster_sync_bundle(bundle, panel_cfg=self.cfg, cfg_path=self.cfg_path)
+        except ValueError as e:
+            return self._cjson(500, {"ok": False, "code": "apply_failed", "msg": str(e)})
+        return self._cjson(200, res)
 
-    def _call_member_change_password(self, link: dict, cur_pw: str, new_pw: str) -> dict:
+    def _call_member_sync_config(self, link: dict, password: str, bundle_gz: str) -> dict:
         name = link.get("name", "")
         base = {"id": link.get("id", ""), "name": name, "url": link.get("url", "")}
         try:
-            cluster_call(
+            resp = cluster_call(
                 link,
-                "/api/cluster/change-password",
-                {"current_password": cur_pw, "new_password": new_pw},
-                timeout=15,
+                "/api/cluster/sync-config",
+                {"password": password, "bundle_gz": bundle_gz},
+                timeout=60,
             )
-            return {**base, "status": "ok", "msg": ""}
+            return {
+                **base,
+                "status": "ok",
+                "msg": "",
+                "port_changes": resp.get("port_changes") or [],
+                "warnings": resp.get("warnings") or [],
+            }
         except ClusterRemoteError as e:
             if e.code == "bad_password":
-                return {**base, "status": "bad_password", "msg": "原密码不正确"}
+                return {**base, "status": "bad_password", "msg": "面板密码校验失败", "port_changes": [], "warnings": []}
+            if e.code == "rate_limited":
+                return {**base, "status": "rate_limited", "msg": "对方尝试次数过多，请稍后再试", "port_changes": [], "warnings": []}
             if self._is_legacy_cluster_error(e):
-                return {**base, "status": "legacy", "msg": "对方版本过低，请先更新对方面板后再统一修改密码"}
-            return {**base, "status": "error", "msg": str(e)}
+                return {**base, "status": "legacy", "msg": "对方版本过低，请先更新对方面板后再同步配置", "port_changes": [], "warnings": []}
+            return {**base, "status": "error", "msg": str(e), "port_changes": [], "warnings": []}
         except ClusterError as e:
-            return {**base, "status": "error", "msg": str(e)}
+            return {**base, "status": "error", "msg": str(e), "port_changes": [], "warnings": []}
 
-    def do_cluster_sync_password(self, s, form):
-        """Try changing panel password across all connected cluster members in parallel."""
-        cur_pw = form.get("current_password", "")
-        new_pw = form.get("new_password", "")
-        if not cur_pw:
-            return self.send(400, json.dumps({"ok": False, "msg": "请输入当前密码"}, ensure_ascii=False),
+    def do_cluster_sync_config(self, s, form):
+        """Push this panel's configuration to one or more verified cluster members."""
+        raw_targets = str(form.get("targets") or "").strip()
+        try:
+            parsed = json.loads(raw_targets) if raw_targets else []
+        except Exception:
+            return self.send(400, json.dumps({"ok": False, "msg": "请求参数无效"}, ensure_ascii=False),
                              "application/json; charset=utf-8")
-        if len(new_pw) < 8:
-            return self.send(400, json.dumps({"ok": False, "msg": "新密码长度至少 8 位"}, ensure_ascii=False),
+        if not isinstance(parsed, list) or not parsed:
+            return self.send(400, json.dumps({"ok": False, "msg": "请至少选择一个集群成员"}, ensure_ascii=False),
                              "application/json; charset=utf-8")
-        links = list(load_cluster().get("links") or [])
-        if not links:
-            return self.send(200, json.dumps({"ok": True, "results": []}, ensure_ascii=False),
+        st = load_cluster()
+        jobs = []
+        seen_ids = set()
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            lid = str(item.get("id") or "").strip()
+            pw = str(item.get("password") or "")
+            if not lid or lid in seen_ids:
+                continue
+            link = _link_by(st, lid=lid)
+            if not link:
+                continue
+            if not pw:
+                return self.send(400, json.dumps({"ok": False, "msg": f"请输入「{link.get('name', '')}」的面板密码"}, ensure_ascii=False),
+                                 "application/json; charset=utf-8")
+            seen_ids.add(lid)
+            jobs.append((link, pw))
+        if not jobs:
+            return self.send(400, json.dumps({"ok": False, "msg": "所选集群成员不存在"}, ensure_ascii=False),
                              "application/json; charset=utf-8")
+
+        bundle = build_cluster_sync_bundle()
+        bundle_gz = base64.b64encode(gzip.compress(json.dumps(bundle, ensure_ascii=False).encode("utf-8"), 6)).decode("ascii")
         cluster_instance_id()
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
-            results = list(pool.map(lambda l: self._call_member_change_password(l, cur_pw, new_pw), links))
+        with ThreadPoolExecutor(max_workers=min(6, len(jobs))) as pool:
+            results = list(pool.map(lambda j: self._call_member_sync_config(j[0], j[1], bundle_gz), jobs))
+
+        if any(r.get("status") == "ok" for r in results):
+            try:
+                self.fetch_cluster_member_nodes(with_sync_meta=False)
+            except Exception:
+                pass
+
         req_lang = self.lang()
         if req_lang in ("en", "ru", "fa"):
             for r in results:
                 if r.get("msg"):
                     r["msg"] = _tr_msg(r["msg"], req_lang)
-        return self.send(200, json.dumps({"ok": True, "results": results}, ensure_ascii=False),
-                         "application/json; charset=utf-8")
+                if r.get("warnings"):
+                    r["warnings"] = [_tr_msg(w, req_lang) for w in r["warnings"]]
+                for pc in (r.get("port_changes") or []):
+                    if isinstance(pc, dict) and pc.get("reason"):
+                        pc["reason"] = _tr_msg(pc["reason"], req_lang)
 
-    def do_cluster_member_change_password(self, s, form):
-        """Retry password change on a single cluster member with its own old password."""
-        lid = str(form.get("id") or "").strip()
-        cur_pw = form.get("current_password", "")
-        new_pw = form.get("new_password", "")
-        if not lid:
-            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
-                             "application/json; charset=utf-8")
-        if not cur_pw:
-            return self.send(400, json.dumps({"ok": False, "msg": "请输入该成员当前的旧密码"}, ensure_ascii=False),
-                             "application/json; charset=utf-8")
-        if len(new_pw) < 8:
-            return self.send(400, json.dumps({"ok": False, "msg": "新密码长度至少 8 位"}, ensure_ascii=False),
-                             "application/json; charset=utf-8")
-        link = _link_by(load_cluster(), lid=lid)
-        if not link:
-            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
-                             "application/json; charset=utf-8")
-        res = self._call_member_change_password(link, cur_pw, new_pw)
-        if res["status"] == "ok":
-            return self.send(200, json.dumps({"ok": True, "msg": f"「{res['name']}」密码已修改"}, ensure_ascii=False),
-                             "application/json; charset=utf-8")
-        return self.send(400, json.dumps({"ok": False, "code": res["status"], "msg": res["msg"]}, ensure_ascii=False),
+        return self.send(200, json.dumps({"ok": True, "results": results}, ensure_ascii=False),
                          "application/json; charset=utf-8")
 
     def do_cluster_expect(self, form):

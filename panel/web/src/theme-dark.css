@@ -61,6 +61,7 @@ html[data-theme="dark"] {
   :where(html[data-theme="dark"]) .bg-\[\#f7f9fc\] { background-color: #181c22; }
   :where(html[data-theme="dark"]) .bg-slate-900\/25 { background-color: rgba(0, 0, 0, 0.55); }
   :where(html[data-theme="dark"]) .bg-white { background-color: #15191e; }
+  :where(html[data-theme="dark"]) .bg-white\/90 { background-color: rgba(21, 25, 30, 0.9); }
   :where(html[data-theme="dark"]) .bg-white\/95 { background-color: rgba(21, 25, 30, 0.95); }
   :where(html[data-theme="dark"]) .focus\:bg-white:focus { background-color: #15191e; }
   :where(html[data-theme="dark"]) .hover\:bg-\[\#f7f9fc\]:hover { background-color: #181c22; }
