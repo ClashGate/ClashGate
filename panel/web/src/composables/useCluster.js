@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed, watch } from 'vue'
 import { t, lang } from '../i18n.js'
-import { getJson, postForm } from './api.js'
+import { getJson, postForm, formatFetchError } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
@@ -191,6 +191,38 @@ export function useCluster(p) {
     })
   }
 
+  async function openClusterMember(m) {
+    if (busyKey.value || clusterBusy.value) return
+    const key = `cl-open-${m.id}`
+    const win = window.open('', '_blank')
+    if (win) {
+      try { win.opener = null } catch {}
+    }
+    busyKey.value = key
+    try {
+      const { data, unauthorized } = await postForm('/cluster/open', { id: m.id }, { csrf: state.csrf })
+      if (unauthorized) {
+        if (win && !win.closed) win.close()
+        return
+      }
+      if (data && data.ok && data.url) {
+        if (win && !win.closed) {
+          win.location.replace(data.url)
+        } else {
+          window.open(data.url, '_blank', 'noopener')
+        }
+        return
+      }
+      if (win && !win.closed) win.close()
+      showToast((data && data.msg) || t('打开面板失败'), false, data && data.detail)
+    } catch (e) {
+      if (win && !win.closed) win.close()
+      showToast(formatFetchError(e), false)
+    } finally {
+      if (busyKey.value === key) busyKey.value = ''
+    }
+  }
+
   function upgradeClusterMember(m) {
     openConfirmDialog({
       title: t('更新成员面板'),
@@ -358,6 +390,7 @@ export function useCluster(p) {
     clusterPwErr,
     submitAddCluster,
     removeClusterMember,
+    openClusterMember,
     upgradeClusterMember,
     listSep,
     syncCluster,

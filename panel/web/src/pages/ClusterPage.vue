@@ -19,6 +19,7 @@ const {
   clusterPwErr,
   submitAddCluster,
   removeClusterMember,
+  openClusterMember,
   upgradeClusterMember,
   listSep,
   syncCluster,
@@ -197,6 +198,12 @@ const memberCounts = computed(() => {
                           @click="retryClusterMember(m)"
                           class="cg-btn-sm cg-btn-secondary"
                         ><CgSpinner v-if="clusterBusy === `cl-rt-${m.id}`" :size="13" />{{ clusterBusy === `cl-rt-${m.id}` ? t('重试中…') : t('重试') }}</button>
+                        <button
+                          type="button"
+                          :disabled="!!busyKey || !!clusterBusy"
+                          @click="openClusterMember(m)"
+                          class="cg-btn-sm cg-btn-secondary"
+                        ><CgSpinner v-if="busyKey === `cl-open-${m.id}`" :size="13" />{{ busyKey === `cl-open-${m.id}` ? t('打开中…') : t('打开面板') }}</button>
                         <button
                           type="button"
                           :disabled="!!busyKey || !!clusterBusy"

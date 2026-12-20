@@ -514,6 +514,47 @@ class ClusterRoutesMixin:
             return self.respond_mutation(s, f"触发「{name}」更新失败：{e}", False)
         return self.respond_mutation(s, f"「{name}」：{resp.get('msg') or '已开始升级'}", True)
 
+    def do_cluster_sso(self, form):
+        """Peer-authenticated single-use SSO token issuer for quick-opening this panel."""
+        link, err = self._cluster_link_auth(form)
+        if not link:
+            return err
+        try:
+            token = cluster_issue_sso_token(link["instance"])
+        except ClusterError as e:
+            return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": str(e)})
+        return self._cjson(200, {"ok": True, "token": token, "ttl": CLUSTER_SSO_TTL})
+
+    def do_cluster_open_member(self, s, form):
+        """Request a single-use SSO login URL for a connected cluster member's panel."""
+        st = load_cluster()
+        x = _link_by(st, lid=str(form.get("id") or ""))
+        if not x:
+            return self.send(400, json.dumps({"ok": False, "msg": "集群成员不存在"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        name = x.get("name", "")
+        try:
+            resp = cluster_call(x, "/api/cluster/sso", {}, timeout=15)
+        except ClusterRemoteError as e:
+            if self._is_legacy_cluster_error(e):
+                msg = f"「{name}」版本过低，请先更新对方面板后再快捷打开"
+            elif e.code == "bad_token":
+                msg = f"「{name}」已退出集群，请直接访问其地址并输入密码登录"
+            else:
+                msg = f"打开「{name}」面板失败：{e}"
+            return self.send(400, json.dumps({"ok": False, "msg": msg}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        except ClusterError as e:
+            return self.send(400, json.dumps({"ok": False, "msg": f"打开「{name}」面板失败：{e}"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        token = str(resp.get("token") or "").strip()
+        if not token:
+            return self.send(400, json.dumps({"ok": False, "msg": f"打开「{name}」面板失败：对方面板返回无效凭证"}, ensure_ascii=False),
+                             "application/json; charset=utf-8")
+        open_url = x["url"].rstrip("/") + "/cluster-login?token=" + quote(token, safe="")
+        return self.send(200, json.dumps({"ok": True, "url": open_url}, ensure_ascii=False),
+                         "application/json; charset=utf-8")
+
     def do_cluster_expect(self, form):
         """A member vouches for another panel: accept one pairing from it with this ticket."""
         link, err = self._cluster_link_auth(form)

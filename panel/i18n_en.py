@@ -439,6 +439,11 @@ TABLE = [
     ("未找到 clashgate 管理脚本", "clashgate management script not found"),
     ("已开启匿名统计。", "Anonymous telemetry enabled."),
     ("已关闭匿名统计。", "Anonymous telemetry disabled."),
+    ("尝试次数过多，请稍后再试", "Too many attempts, please try again later"),
+    ("「{}」版本过低，请先更新对方面板后再快捷打开", "“{}” is too old; update that panel first before quick-opening it"),
+    ("「{}」已退出集群，请直接访问其地址并输入密码登录", "“{}” has left the cluster; visit its URL directly and sign in with its password"),
+    ("打开「{}」面板失败：{}", "Failed to open panel “{}”: {}"),
+    ("打开「{}」面板失败：对方面板返回无效凭证", "Failed to open panel “{}”: the remote panel returned an invalid token"),
 ]
 
 _COMPILED = []

@@ -836,7 +836,11 @@ def _load_sessions_file() -> dict:
         except (TypeError, ValueError):
             continue
         if isinstance(csrf, str) and csrf and exp > now:
-            out[tok] = {"csrf": csrf, "exp": exp}
+            entry = {"csrf": csrf, "exp": exp}
+            peer = item.get("cluster_peer")
+            if isinstance(peer, str) and peer:
+                entry["cluster_peer"] = peer
+            out[tok] = entry
     return out
 
 
@@ -852,7 +856,11 @@ def _save_sessions_file(sessions: dict):
         except (TypeError, ValueError):
             continue
         if isinstance(csrf, str) and csrf and exp > now:
-            clean[tok] = {"csrf": csrf, "exp": exp}
+            entry = {"csrf": csrf, "exp": exp}
+            peer = item.get("cluster_peer")
+            if isinstance(peer, str) and peer:
+                entry["cluster_peer"] = peer
+            clean[tok] = entry
     try:
         atomic_write(SESSIONS_JSON, json.dumps(clean, ensure_ascii=False) + "\n", 0o600)
     except Exception as e:
@@ -878,6 +886,21 @@ def forget_session(tok: str):
         return
     with _SESSION_LOCK:
         Panel.sessions.pop(tok, None)
+        _save_sessions_file(Panel.sessions)
+
+
+def revoke_cluster_sessions(instances: set = None):
+    """Revoke passwordless sessions created via cluster SSO when a peer leaves or is removed."""
+    with _SESSION_LOCK:
+        drop = [
+            tok for tok, item in Panel.sessions.items()
+            if isinstance(item, dict) and item.get("cluster_peer")
+            and (instances is None or item["cluster_peer"] in instances)
+        ]
+        if not drop:
+            return
+        for tok in drop:
+            Panel.sessions.pop(tok, None)
         _save_sessions_file(Panel.sessions)
 
 
