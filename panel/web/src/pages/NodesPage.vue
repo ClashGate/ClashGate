@@ -324,7 +324,8 @@ onMounted(() => {
                 </div>
               </div>
 
-              <div v-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+              <span v-if="item.incompatible" class="text-xs text-slate-500">{{ t('不兼容') }}</span>
+              <div v-else-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
                 <button
                   type="button"
                   @click="copyClusterNodeConfig(m, item)"

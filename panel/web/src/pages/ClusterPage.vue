@@ -401,7 +401,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                           @click="openClusterMember(m)"
                           class="cg-btn-sm cg-btn-secondary"
                         ><CgSpinner v-if="busyKey === `cl-open-${m.id}`" :size="13" />{{ busyKey === `cl-open-${m.id}` ? t('打开中…') : t('打开面板') }}</button>
-                        <button
+                        <button v-if="m.product !== 'singgate'"
                           type="button"
                           :disabled="!!busyKey || !!clusterBusy"
                           @click="upgradeClusterMember(m)"

@@ -7,8 +7,8 @@ import os
 import sys
 import threading
 import time
-from cg_bridge import neutral as cross_node, mh_proxy as cross_proxy
-from cg_cluster import cluster_anytls_new_inbound, cluster_anytls_node
+from cg_cluster_nodes import mixed_client, validate_snapshot
+from cg_cluster import cluster_anytls_new_inbound, cluster_anytls_node, commit_anytls_port
 
 
 def bind():
@@ -81,7 +81,7 @@ class ClusterRoutesMixin:
             th = hashlib.sha256(ticket.encode()).hexdigest()
             with _CLUSTER_TICKETS_LOCK:
                 allowed = _CLUSTER_TICKETS.pop(th, None)
-            if not allowed or allowed[0] != inst or allowed[1] < time.time():
+            if not allowed or allowed[0] != inst or allowed[1] < time.time() or not cluster_has_instance(allowed[2]):
                 self._cluster_note_fail()
                 return self._cjson(403, {"ok": False, "code": "bad_ticket", "msg": "集群邀请已失效，请点「检查」重试"})
         else:
@@ -137,13 +137,15 @@ class ClusterRoutesMixin:
 
         def add(st):
             old = _link_by(st, instance=inst)   # the same panel joining again replaces its old link
-            if mixed and old:
-                raise ClusterError("该面板已加入集群")
+            if mixed or (old and old.get("product") == "singgate"):
+                if old:
+                    raise ClusterError("该面板已加入集群")
+                commit_anytls_port(st, inb["port"])
             if cluster_name_taken(peer_name, keep={old.get("name")} if old else set()):
                 raise ClusterError(f"名称「{peer_name}」在对方面板上已被出站或分流组使用，请换一个本机名称")
             st["links"] = [l for l in st["links"] if l.get("instance") != inst] + [link]
             st["pending"] = [p for p in st["pending"] if p.get("instance") != inst]
-            st["removed"].pop(inst, None)
+            link["created"] = max(link["created"], int(st["removed"].pop(inst, 0)) + 1)
             return cluster_members_view(st, skip=inst)
         # defer=1 (1.40): the calling panel is still exchanging with others; it sends /api/cluster/apply
         # when every panel has its links, so this core reloads once instead of in the middle.
@@ -279,7 +281,7 @@ class ClusterRoutesMixin:
             nodes = self._local_inbounds_summary()
             if link.get("product") == "singgate":
                 for n in nodes:
-                    client = cross_proxy(cross_node(n))
+                    client = mixed_client(n)
                     n["client"] = client or {}
                     n["incompatible"] = not bool(client)
                     n["single_config"] = ("- " + json.dumps(client, ensure_ascii=False)) if client else ""
@@ -339,6 +341,8 @@ class ClusterRoutesMixin:
                         pass
                 has_authoritative_nodes = isinstance(resp.get("nodes"), list)
                 raw_nodes = resp.get("nodes") if has_authoritative_nodes else []
+                if link.get("product") == "singgate":
+                    validate_snapshot(resp.get("nodes"))
                 norm_nodes = []
                 for it in raw_nodes:
                     if not isinstance(it, dict):
@@ -346,6 +350,9 @@ class ClusterRoutesMixin:
                     node = dict(it)
                     raw_cli = node.pop("client", None)
                     is_live = not (node.get("pending_reload") or node.get("pending_delete"))
+                    if link.get("product") == "singgate":
+                        raw_cli = mixed_client(it)
+                        node["incompatible"] = not bool(raw_cli)
                     if is_live and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server"):
                         cname = _cluster_client_proxy_name(resp_name, node.get("name"))
                         clean_cli = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
@@ -429,6 +436,8 @@ class ClusterRoutesMixin:
         if target.get("pending_reload") or target.get("pending_delete"):
             return self.respond_mutation(s, "该节点尚未在对方生效，请先在对方面板点「应用配置」后再添加", False)
         raw_cli = target.get("client")
+        if link.get("product") == "singgate":
+            raw_cli = mixed_client(target)
         if not isinstance(raw_cli, dict) or not raw_cli.get("type") or not raw_cli.get("server"):
             return self.respond_mutation(s, "对方版本过低，请先将其升级至 v1.61 及以上后再添加节点到客户端配置", False)
         node_name = str(target.get("name") or raw_cli.get("name") or "").strip()
@@ -450,6 +459,9 @@ class ClusterRoutesMixin:
             "added_at": int(time.time()),
         }
         with LOCK:
+            current = _link_by(load_cluster(), instance=inst)
+            if not current or current.get("key") != link.get("key"):
+                return self.respond_mutation(s, "集群成员不存在", False)
             cr = load_client_routing()
             cur = [x for x in (cr.get("cluster_nodes") or []) if x.get("id") != cid]
             cur.append(entry)
@@ -519,6 +531,8 @@ class ClusterRoutesMixin:
         if not x:
             return self.respond_mutation(s, "集群成员不存在", False)
         name = x.get("name", "")
+        if x.get("product") == "singgate":
+            return self._cjson(422, {"ok": False, "code": "incompatible"})
         ver = str(x.get("version") or "").strip()
         try:
             resp = cluster_call(x, "/api/cluster/upgrade", {}, timeout=20)
@@ -661,6 +675,7 @@ class ClusterRoutesMixin:
                              "application/json; charset=utf-8")
         st = load_cluster()
         jobs = []
+        skipped = False
         seen_ids = set()
         for item in parsed:
             if not isinstance(item, dict):
@@ -673,12 +688,15 @@ class ClusterRoutesMixin:
             if not link:
                 continue
             if link.get("product") == "singgate":
-                return self._cjson(422, {"ok": False, "code": "incompatible", "msg": "不支持跨面板同步配置"})
+                skipped = True
+                continue
             if not pw:
                 return self.send(400, json.dumps({"ok": False, "msg": f"请输入「{link.get('name', '')}」的面板密码"}, ensure_ascii=False),
                                  "application/json; charset=utf-8")
             seen_ids.add(lid)
             jobs.append((link, pw))
+        if not jobs and skipped:
+            return self._cjson(200, {"ok": True, "results": []})
         if not jobs:
             return self.send(400, json.dumps({"ok": False, "msg": "所选集群成员不存在"}, ensure_ascii=False),
                              "application/json; charset=utf-8")
@@ -736,7 +754,7 @@ class ClusterRoutesMixin:
                 _CLUSTER_TICKETS.pop(k, None)
             if len(_CLUSTER_TICKETS) >= 64:
                 return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试。"})
-            _CLUSTER_TICKETS[th] = (joiner, now + CLUSTER_TICKET_TTL)
+            _CLUSTER_TICKETS[th] = (joiner, now + CLUSTER_TICKET_TTL, link["instance"])
         return self._cjson(200, {"ok": True})
 
     def do_cluster_introduce(self, form):

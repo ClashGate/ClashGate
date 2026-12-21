@@ -216,12 +216,11 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
 
 
 from cg_http_cluster import ClusterRoutesMixin
-from cg_bridge import BridgeRoutesMixin, bridge_has_link
 from cg_http_certs import CertRoutesMixin, _CERT_TASK, _CERT_TASK_LOCK
 from cg_mcp import McpRoutesMixin
 
 
-class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequestHandler):
+class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequestHandler):
     server_version = "clashgate/" + VERSION
     cfg: dict = {}
     cfg_path: str = ""
@@ -684,8 +683,7 @@ class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMix
                             need_refresh = True
                         found = dict(s)
                 if found:
-                    if ((found.get("cluster_peer") and not cluster_has_instance(found["cluster_peer"])) or
-                            (found.get("bridge_peer") and not bridge_has_link(found["bridge_peer"]))):
+                    if found.get("cluster_peer") and not cluster_has_instance(found["cluster_peer"]):
                         forget_session(v)
                         self._refresh_cookie = self._session_cookie("", 0)
                         return None, None
@@ -745,8 +743,6 @@ class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMix
             if self.session()[1]:
                 return self.redirect("/")
             return self.send(200, self.login_page())
-        if path == "/bridge/v1/login":
-            return self.do_bridge_login()
         if path == "/cluster-login":
             return self.do_cluster_login()
         if path.startswith("/sub/"):
@@ -858,8 +854,6 @@ class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMix
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path in ("/api/bridge/v1/snapshot", "/api/bridge/v1/sso", "/api/bridge/v1/members", "/api/bridge/v1/member-sso"):
-            return self.do_bridge_peer(path.rsplit("/", 1)[-1])
         if path == "/mcp":
             return self.do_mcp()
         max_bytes = 16 * 1024 * 1024 if path in ("/api/backup/restore", "/api/cluster/sync-config", "/cluster/sync-config") else 8 * 1024 * 1024
@@ -906,10 +900,6 @@ class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMix
             if self.is_ajax():
                 return self.send(403, json.dumps({"ok": False, "msg": "会话校验失败，请刷新页面重试"}), "application/json; charset=utf-8")
             return self.simple(403, "会话校验失败", "页面已过期，请刷新后重试。")
-        if s.get("bridge_peer") and path.startswith("/cluster/"):
-            return self.send(403, '{"ok":false}', "application/json; charset=utf-8")
-        if path == "/api/bridge/manage":
-            return self.do_bridge_manage(s, form)
         if path == "/logout":
             forget_session(tok)
             self._refresh_cookie = ""

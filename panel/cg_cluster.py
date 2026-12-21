@@ -15,6 +15,9 @@ import uuid as uuidlib
 from urllib.parse import urlparse
 
 
+from cg_cluster_nodes import mixed_client, validate_snapshot
+
+
 def bind():
     """Pull path constants and helpers from the loaded panel module.
 
@@ -71,7 +74,7 @@ CLUSTER_TICKET_TTL = 300
 CLUSTER_TOMBSTONE_TTL = 30 * 86400
 CLUSTER_SSO_TTL = 60
 _CLUSTER_OP_LOCK = threading.Lock()   # one user-started cluster job at a time (never held with LOCK while waiting on a remote)
-_CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry); in memory only
+_CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry, sponsor); in memory only
 _CLUSTER_TICKETS_LOCK = threading.Lock()
 _CLUSTER_SSO_TOKENS = {}              # sha256(token) -> (peer_instance, expiry); single-use in memory only
 _CLUSTER_SSO_LOCK = threading.Lock()
@@ -822,6 +825,8 @@ class ClusterRemoteError(ClusterError):
 def _remote_error(status: int, obj, fallback: str) -> ClusterError:
     code = str((obj or {}).get("code") or "")
     msg = str((obj or {}).get("msg") or "")[:300]
+    if code == "already":
+        return ClusterRemoteError("该面板已加入集群", code, msg, status)
     if code == "bad_password":
         return ClusterRemoteError("对方面板密码错误", code, msg, status)
     if code == "rate_limited" or status == 429:
@@ -877,10 +882,18 @@ def cluster_call(l: dict, path: str, extra: dict = None, timeout: int = 30, fall
 def cluster_anytls_new_inbound() -> dict:
     with LOCK:
         st = load_cluster()
-        if not st.get("anytls_port"):
-            st["anytls_port"] = pick_port(read_env(), "anytls")
-            save_cluster(st)
-        return {"port": st["anytls_port"], "password": secrets.token_hex(32)}
+        port = st.get("anytls_port")
+        if not port:
+            port = pick_port(read_env(), "anytls")
+            _CLUSTER_PORT_HOLD.add(port)
+        return {"port": port, "password": secrets.token_hex(32)}
+
+
+def commit_anytls_port(st, port):
+    # A failed password or cancelled exchange must not reserve a port on disk.
+    if st.get("anytls_port", port) != port:
+        raise ClusterError("另一个集群操作正在进行，请稍候再试")
+    st["anytls_port"] = port
 
 
 def cluster_anytls_node(form: dict, password_field: str = "password") -> dict:
@@ -1246,6 +1259,7 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
     mixed = hello.get("product") == "singgate"
     inb = cluster_anytls_new_inbound() if mixed else _cluster_new_inbound()
     key = secrets.token_hex(32) if mixed else secrets.token_urlsafe(32)
+    status = None
     try:
         cluster_stage(f"正在和「{rname}」交换节点" if _deferring() else f"「{rname}」正在创建集群节点并让配置生效")
         status, obj, _ = cluster_http(base, "/api/cluster/join", {
@@ -1270,30 +1284,34 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
                 "out": {"server": urlparse(base).hostname, **node}}
 
         def add(st):
+            if mixed:
+                commit_anytls_port(st, inb["port"])
             if _link_by(st, instance=r_inst):
                 raise ClusterError(f"「{rname}」已经在集群里了")
             if cluster_name_taken(rname):
                 raise ClusterError(f"对方的本机名称「{rname}」和本机已有的出站或分流组重名，请先在对方面板的集群页改个名字")
             st["links"].append(link)
             st["pending"] = [p for p in st["pending"] if p.get("instance") != r_inst]
-            st["removed"].pop(r_inst, None)
-        try:
-            if not _deferring():
-                cluster_stage("本机正在让集群配置生效")
-            _cluster_commit(add)
-            if _deferring():
-                if isinstance(getattr(_CLUSTER_BATCH, "new", None), dict):
-                    _CLUSTER_BATCH.new[r_inst] = (base, my_inst, key)
-                if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):
-                    _CLUSTER_BATCH.touch.add(r_inst)
-        except Exception as e:
-            try:   # do not leave a half link on the other side
-                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=60)
+            link["created"] = max(link["created"], int(st["removed"].pop(r_inst, 0)) + 1)
+        if not _deferring():
+            cluster_stage("本机正在让集群配置生效")
+        _cluster_commit(add)
+        if _deferring():
+            if isinstance(getattr(_CLUSTER_BATCH, "new", None), dict):
+                _CLUSTER_BATCH.new[r_inst] = (base, my_inst, key)
+            if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):
+                _CLUSTER_BATCH.touch.add(r_inst)
+    except Exception as e:
+        # A timeout or malformed successful response may follow a remote commit.
+        # Only this attempt's key can undo that link. A rejected login needs no leave.
+        if status == 200 or (mixed and status is None):
+            try:
+                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=30)
             except ClusterError:
                 pass
-            if isinstance(e, (ClusterError, ClusterCancelled)):
-                raise
-            raise ClusterError(f"添加失败：{e}")
+        if isinstance(e, (ClusterError, ClusterCancelled)):
+            raise
+        raise ClusterError(f"添加失败：{e}")
     finally:
         _CLUSTER_PORT_HOLD.discard(inb["port"])
     members = [m for m in (obj.get("members") or []) if isinstance(m, dict) and _INST_RE.fullmatch(str(m.get("instance") or ""))]
@@ -1325,6 +1343,10 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
             for i in instances:
                 st["removed"][i] = int(time.time())
         return gone
+    with _CLUSTER_TICKETS_LOCK:
+        for k, entry in list(_CLUSTER_TICKETS.items()):
+            if entry[0] in instances or entry[2] in instances:
+                _CLUSTER_TICKETS.pop(k, None)
     if not any(l.get("instance") in instances for l in load_cluster()["links"]):
         if tombstone:
             with LOCK:
@@ -1605,6 +1627,7 @@ def cluster_sync() -> dict:
             try:
                 ticket = cluster_issue_ticket(q, p)
                 cluster_call(p, "/api/cluster/connect", {"target_url": q["url"], "target_instance": q["instance"],
+                                                         "target_since": int(q.get("created") or 0),
                                                          "ticket": ticket, **({"defer": "1"} if _deferring() else {})},
                              timeout=180, fallback="成员之间互联失败")
                 if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):   # both staged the new link
@@ -1701,11 +1724,16 @@ def cluster_watch_once() -> dict:
                     if inb_resp.get("ok") and isinstance(inb_resp.get("nodes"), list):
                         resp_name = str(inb_resp.get("name") or name or l.get("name") or "").strip()
                         norm_nodes = []
-                        for it in inb_resp["nodes"]:
+                        raw_nodes = inb_resp["nodes"]
+                        if l.get("product") == "singgate":
+                            validate_snapshot(raw_nodes)
+                        for it in raw_nodes:
                             if not isinstance(it, dict):
                                 continue
                             nd = dict(it)
                             raw_cli = nd.pop("client", None)
+                            if l.get("product") == "singgate":
+                                raw_cli = mixed_client(it)
                             if (not nd.get("pending_reload") and not nd.get("pending_delete")
                                     and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server")):
                                 nd["_client"] = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}
