@@ -7,6 +7,8 @@ import os
 import sys
 import threading
 import time
+from cg_bridge import neutral as cross_node, mh_proxy as cross_proxy
+from cg_cluster import cluster_anytls_new_inbound, cluster_anytls_node
 
 
 def bind():
@@ -47,7 +49,8 @@ class ClusterRoutesMixin:
 
     def do_cluster_hello(self):
         return self._cjson(200, {"clashgate": True, "cluster": CLUSTER_PROTOCOL, "version": VERSION,
-                                 "name": local_node_name(), "instance": cluster_instance_id()})
+                                 "name": local_node_name(), "instance": cluster_instance_id(),
+                                 "product": "clashgate", "anytls_cluster": 1})
 
     def _cluster_link_auth(self, form):
         """(link, None) for a valid instance + key, else (None, error response sent)."""
@@ -104,7 +107,10 @@ class ClusterRoutesMixin:
         try:
             peer_name = validate_peer_name(form.get("name"))
             url = normalize_panel_url(str(form.get("url") or ""))
-            node = _parse_node(form)
+            mixed = form.get("transport") == "anytls"
+            if form.get("transport") not in (None, "", "anytls"):
+                raise ValueError("transport")
+            node = cluster_anytls_node(form, "node_password") if mixed else _parse_node(form)
             key = str(form.get("key") or "")
             assert re.fullmatch(r"[A-Za-z0-9_-]{32,128}", key)
         except (ValueError, ClusterError, AssertionError):
@@ -113,23 +119,26 @@ class ClusterRoutesMixin:
         # and really be the panel that called (same instance id): only then do we write an outbound to it.
         try:
             back = cluster_hello(url)
-            if back.get("instance") != inst:
+            if back.get("instance") != inst or (back.get("product") == "singgate") != mixed:
                 raise ClusterError("这个地址上的面板不是发起请求的面板")
         except ClusterError as e:
             return self._cjson(400, {"ok": False, "code": "unreachable_back",
                                      "msg": f"对方面板无法通过 {url} 连回发起方：{e}"})
         try:
-            inb = _cluster_new_inbound()
+            inb = cluster_anytls_new_inbound() if mixed else _cluster_new_inbound()
         except Exception as e:
             return self._cjson(500, {"ok": False, "code": "apply_failed", "msg": str(e)[:300]})
         link = {"id": secrets.token_hex(6), "instance": inst, "name": peer_name, "url": url, "key": key,
                 "version": str(form.get("version") or "")[:16], "created": int(time.time()), "seen": int(time.time()),
                 "ok": True, "error": "", "missing": [],
-                "in": {"uuid": inb["uuid"]},   # a user in the shared cluster inbound (1.42)
+                **({"product": "singgate"} if mixed else {}),
+                "in": {"password": inb["password"]} if mixed else {"uuid": inb["uuid"]},
                 "out": {"server": urlparse(url).hostname, **node}}
 
         def add(st):
             old = _link_by(st, instance=inst)   # the same panel joining again replaces its old link
+            if mixed and old:
+                raise ClusterError("该面板已加入集群")
             if cluster_name_taken(peer_name, keep={old.get("name")} if old else set()):
                 raise ClusterError(f"名称「{peer_name}」在对方面板上已被出站或分流组使用，请换一个本机名称")
             st["links"] = [l for l in st["links"] if l.get("instance") != inst] + [link]
@@ -151,8 +160,8 @@ class ClusterRoutesMixin:
             _CLUSTER_PORT_HOLD.discard(inb["port"])
         sys.stderr.write(f"cluster: panel '{peer_name}' linked, inbound port {inb['port']}\n")
         return self._cjson(200, {"ok": True, "version": VERSION, "name": local_node_name(),
-                                 "node": {"port": inb["port"], "uuid": inb["uuid"], "flow": CLUSTER_FLOW,
-                                          "encryption": inb["_enc"]},
+                                 "node": (inb if mixed else {"port": inb["port"], "uuid": inb["uuid"],
+                                          "flow": CLUSTER_FLOW, "encryption": inb["_enc"]}),
                                  "members": members})
 
     def do_cluster_leave(self, form):
@@ -268,6 +277,12 @@ class ClusterRoutesMixin:
             return err
         try:
             nodes = self._local_inbounds_summary()
+            if link.get("product") == "singgate":
+                for n in nodes:
+                    client = cross_proxy(cross_node(n))
+                    n["client"] = client or {}
+                    n["incompatible"] = not bool(client)
+                    n["single_config"] = ("- " + json.dumps(client, ensure_ascii=False)) if client else ""
             return self._cjson(200, {"ok": True, "name": local_node_name(), "version": VERSION, "nodes": nodes})
         except Exception as e:
             return self._cjson(500, {"ok": False, "code": "error", "msg": str(e)[:200]})
@@ -484,6 +499,8 @@ class ClusterRoutesMixin:
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        if link.get("product") == "singgate":
+            return self._cjson(422, {"ok": False, "code": "incompatible"})
         cmd_bin = CLASHGATE_BIN if os.path.isfile(CLASHGATE_BIN) else "/usr/local/bin/clashgate"
         if not os.path.isfile(cmd_bin):
             return self._cjson(500, {"ok": False, "code": "error", "msg": "未找到 clashgate 管理脚本"})
@@ -562,6 +579,8 @@ class ClusterRoutesMixin:
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        if link.get("product") == "singgate":
+            return self._cjson(422, {"ok": False, "code": "incompatible", "msg": "不支持跨面板同步配置"})
         ip = self.login_bucket()
         now = time.time()
         with _SESSION_LOCK:
@@ -653,6 +672,8 @@ class ClusterRoutesMixin:
             link = _link_by(st, lid=lid)
             if not link:
                 continue
+            if link.get("product") == "singgate":
+                return self._cjson(422, {"ok": False, "code": "incompatible", "msg": "不支持跨面板同步配置"})
             if not pw:
                 return self.send(400, json.dumps({"ok": False, "msg": f"请输入「{link.get('name', '')}」的面板密码"}, ensure_ascii=False),
                                  "application/json; charset=utf-8")
@@ -756,6 +777,8 @@ class ClusterRoutesMixin:
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        if link.get("product") == "singgate":
+            return self._cjson(422, {"ok": False, "code": "incompatible"})
         try:
             node = _parse_node(form)
         except ClusterError:

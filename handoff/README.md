@@ -1,5 +1,9 @@
 # ClashGate Agent Handoff Guide
 
+### 1.68 (test): native mixed cluster enrollment
+Owner correction: use **Add an existing panel**, not a parallel bridge screen. ClashGate and SingGate 0.21 exchange a normal cluster join, store reciprocal links in their native cluster stores, and use existing membership, ticket and SSO routes. Only mixed links use a separate shared AnyTLS listener with an individual credential per member; native ClashGate links continue to use VLESS Encryption. No mixed config sync. Keep main untouched; test from the test channel.
+
+
 This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.67**. Next version number: **1.68**. Public repository: https://github.com/ClashGate/ClashGate
 
 

@@ -394,7 +394,7 @@ export function useCluster(p) {
   })
 
   function openConfigSyncModal() {
-    const members = (state.cluster && Array.isArray(state.cluster.members)) ? state.cluster.members : []
+    const members = (state.cluster && Array.isArray(state.cluster.members)) ? state.cluster.members.filter(m => m.product !== 'singgate') : []
     if (!members.length || busyKey.value || clusterBusy.value) return
     configSync.step = 'form'
     configSync.busy = false

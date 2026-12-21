@@ -208,7 +208,7 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
         "deploy_recommended_cert": _recommended_deploy_cert_mode(env),
         "has_cf_token": bool((env.get("CF_TOKEN") or "").strip()),
         "members": [{"id": l["id"], "name": l.get("name", ""), "url": l.get("url", ""), "version": l.get("version", ""),
-                     "ok": l.get("ok", True), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
+                     "ok": l.get("ok", True), "product": l.get("product", "clashgate"), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
                      "created": l.get("created", 0), "seen": l.get("seen", 0)} for l in st["links"]],
         "pending": [{"id": cluster_pending_id(p), "name": p.get("name", ""), "url": p.get("url", ""), "error": tr(p.get("error", ""))}
                     for p in st["pending"]],

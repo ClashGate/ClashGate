@@ -336,6 +336,8 @@ TABLE = [
     ("成员之间互联失败：{}", "Linking the members failed: {}"),
     ("成员之间互联失败（HTTP {}）", "Linking the members failed (HTTP {})"),
     ("未设置域名，无法使用手动证书", "No domain is set, so a manual certificate cannot be used"),
+    ("该面板已加入集群", "This panel is already a cluster member"),
+    ("不支持跨面板同步配置", "Configuration sync between different panels is not supported"),
     ("未找到证书文件：请把证书（fullchain.pem 或 *.crt）放入 /etc/clashgate/certs/ 后再试", "Certificate file not found: put the certificate (fullchain.pem or *.crt) in /etc/clashgate/certs/ and try again"),
     ("未找到私钥文件：请把私钥（privkey.pem 或 *.key）放入 /etc/clashgate/certs/ 后再试", "Private key file not found: put the private key (privkey.pem or *.key) in /etc/clashgate/certs/ and try again"),
     ("证书文件无法识别：{}", "The certificate file cannot be read: {}"),

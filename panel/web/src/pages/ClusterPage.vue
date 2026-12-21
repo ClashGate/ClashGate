@@ -1,6 +1,5 @@
 <script setup>
 import { computed } from 'vue'
-import BridgeMembers from './BridgeMembers.vue'
 import { t } from '../i18n.js'
 import CgSpinner from '../CgSpinner.vue'
 import { vCgRadioGroup } from '../radio-group.js'
@@ -57,7 +56,6 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
 
 <template>
 <div class="space-y-4">
-  <BridgeMembers />
           <div class="space-y-4">
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               <div class="space-y-4 min-w-0">
@@ -373,7 +371,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <div v-for="m in state.cluster.members" :key="m.id" class="p-4 flex flex-wrap items-center justify-between gap-3">
                       <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
                         <div class="flex items-center gap-2 flex-wrap">
-                          <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}</span>
+                          <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}{{ m.product === 'singgate' ? ' · SingGate' : '' }}</span>
                           <span
                             v-if="m.ok === false"
                             class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"
@@ -492,7 +490,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                   </form>
                 </section>
 
-                <section id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6" data-cg-card="cluster-config-sync">
+                <section v-if="state.cluster.members.some(m => m.product !== 'singgate')" id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6" data-cg-card="cluster-config-sync">
                   <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
                     <div class="min-w-0 flex-1">
                       <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('同步集群配置') }}</h2>
