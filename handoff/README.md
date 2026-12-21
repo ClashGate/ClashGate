@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.66**. Next version number: **1.67**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.67**. Next version number: **1.68**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -300,7 +300,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.65 | Bug fixes. i18n: about 65 messages from 1.60-1.64 (backup, SSH deploy, config sync, member upgrade, MCP toggle, `重载失败：{}`) had no `TABLE` entry and showed in Chinese on en / ru / fa panels; added, plus `请求体过大（超过 {}MB 限制）` (the 16 MB routes) and the deploy auto-join failure with its password note; new guard test `test_user_messages_are_translated`. Backups never carry the cluster identity: `cluster.json`, `listeners.cluster.yaml` and `proxies.cluster.yaml` are not exported and are skipped when an older archive has them (`_BACKUP_MACHINE_FILES`); cluster entries are stripped from the exported `config.yaml` / `custom_config.yaml` and imported member nodes from `client_routing.json` (`_export_bytes`); on restore the target keeps its node name and imported cluster client nodes, a custom config gets the target's cluster entries (`custom_conf_with_cluster`) and routing files lose references to members the target does not have (`_sanitize_routing_yaml_for_target`) (`_for_this_machine`). SSH deploy checks host keys: `StrictHostKeyChecking=accept-new` with `/etc/clashgate/ssh_known_hosts` (trust on first use); a changed key stops with the `ssh-keygen -R` command to run after a reinstall. Two stale tests fixed (the cluster job handler moved to `cg_http_cluster.py`; the IP-certificate retry is `5 * 3600`, below the 6 h timer minus its 30 min jitter). This guide restored (deleted in 1.63) with the note at the top. |
 | 1.66 | Added a separately enrolled SingGate bridge with HTTPS member discovery, quick sign-in and compatible subscription imports; no cross-project cluster config sync. Added a SingGate related-projects card above Credits in About. |
 
-Next version: **1.67**.
+| 1.67 | A single cross-project anchor exposes its native member directory and brokers the existing native one-time sign-in. No additional keys or manual pairing for discovered members. |
+
+Next version: **1.68**.
 
 ---
 
@@ -341,3 +343,8 @@ Next version: **1.67**.
 Use Cluster → SingGate connection on both panels. Save each other's HTTPS origin and the same fresh key, different for each pair. A local password-authenticated administrator enrolls the link. Cross-panel sessions cannot enroll or open further bridge links or manage the native cluster. Disconnect both directions for full removal. Link deletion revokes local bridge sessions and removes its imported nodes.
 
 Wire endpoints are `POST /api/bridge/v1/snapshot`, `POST /api/bridge/v1/sso` and `GET /bridge/v1/login`. The bridge is separate from native cluster state and never imports configuration, relays, or credentials for other member links. The common node subset is ordinary Hysteria2, TUIC, AnyTLS and classic AES-256-GCM Shadowsocks; other rows are shown as incompatible. Import is opt-in per node, and re-import refreshes its stored configuration. Discovery offers member origins as candidates; it does not grant trust. See the SingGate 0.19 handoff for the corresponding implementation.
+
+
+### 1.67: one anchor for the whole cluster
+
+SingGate 0.20 can use a linked ClashGate 1.67 anchor to list the anchor's current native members and open them without additional cross-project enrollment. ClashGate can use a SingGate 0.20 anchor symmetrically. The directory sends no node data. Only targets in the native membership are accepted; the existing native single-use SSO supplies the ticket, not an arbitrary redirect or a copied bridge key. Removed members stop being offered. Native relay protocols and cross-project config rules are unchanged. The test branch remains separate from main.

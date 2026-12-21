@@ -858,7 +858,7 @@ class Panel(BridgeRoutesMixin, ClusterRoutesMixin, CertRoutesMixin, McpRoutesMix
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path in ("/api/bridge/v1/snapshot", "/api/bridge/v1/sso"):
+        if path in ("/api/bridge/v1/snapshot", "/api/bridge/v1/sso", "/api/bridge/v1/members", "/api/bridge/v1/member-sso"):
             return self.do_bridge_peer(path.rsplit("/", 1)[-1])
         if path == "/mcp":
             return self.do_mcp()

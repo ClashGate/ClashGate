@@ -16,6 +16,7 @@ LIMIT = 32
 MAX_REPLY = 256 << 10
 _LOCK = threading.RLock()
 _TICKETS = {}
+_MEMBER_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,96}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,48}")
 _VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}(?:\.[0-9]{1,6})?")
@@ -105,14 +106,17 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def call_peer(peer, key, action):
+def call_peer(peer, key, action, member=""):
     u = urlsplit(peer)
     connection = _PinnedHTTPS(u.hostname, u.port or 443, timeout=5, context=ssl.create_default_context())
     try:
-        connection.request("POST", "/api/bridge/v1/" + action, headers={
+        headers = {
             "Authorization": "Bearer " + key, "X-Bridge-Product": "clashgate",
             "X-Bridge-Origin": origin(_panel().local_cluster_url()), "Accept": "application/json",
-        })
+        }
+        if member:
+            headers["X-Bridge-Member"] = member
+        connection.request("POST", "/api/bridge/v1/" + action, headers=headers)
         response = connection.getresponse()
         if response.status != 200:
             raise ValueError("remote")
@@ -188,12 +192,40 @@ def _revoke(cg, peer):
         cg._save_sessions_file(cg.Panel.sessions)
 
 
+def _native_links():
+    links = {}
+    for row in _panel().load_cluster()["links"][:LIMIT]:
+        try:
+            links[origin(row.get("url"))] = row
+        except ValueError:
+            continue
+    return links
+
+
+def _native_login(supplied):
+    target = origin(supplied)
+    row = _native_links().get(target)
+    if target != supplied or not row:
+        raise ValueError("not a native member")
+    result = _panel().cluster_call(row, "/api/cluster/sso", {}, timeout=6)
+    token = result.get("token", "")
+    current = _native_links().get(target)
+    if not isinstance(token, str) or not _MEMBER_TOKEN.fullmatch(token) or not current or current.get("key") != row.get("key"):
+        raise ValueError("bad member result")
+    return target + "/cluster-login?token=" + token
+
+
+def _valid_member_url(url, target):
+    prefix = target + "/cluster-login?token="
+    return isinstance(url,str) and url.startswith(prefix) and _MEMBER_TOKEN.fullmatch(url[len(prefix):])
+
+
 class BridgeRoutesMixin:
     def do_bridge_peer(self, action):
         auth = self.headers.get("Authorization","")
         peer = self.headers.get("X-Bridge-Origin", "")
         fail = lambda: _reply(self,403,{"ok":False})
-        if (not self.is_https() or urlsplit(self.path).query or action not in ("snapshot","sso") or
+        if (not self.is_https() or urlsplit(self.path).query or action not in ("snapshot","sso","members","member-sso") or
                 self.headers.get("X-Bridge-Product") != "singgate" or not auth.startswith("Bearer ") or not _KEY.fullmatch(auth[7:])):
             return fail()
         cg = _panel()
@@ -212,18 +244,23 @@ class BridgeRoutesMixin:
                     ticket = secrets.token_hex(32)
                     _TICKETS[ticket] = (peer,now+30)
                     return _reply(self,200,{"product":"clashgate","version":cg.VERSION,"token":ticket})
-            with cg.LOCK:
-                rows = self._local_inbounds_summary()
-                # Existing local inventory marks drafts; only publish applied listeners.
-                nodes = [neutral(n) for n in rows if not n.get("pending_reload") and not n.get("pending_delete")]
-            members = [x["url"] for x in cg.load_cluster()["links"]][:LIMIT]
-            data = {"product":"clashgate","version":cg.VERSION,"nodes":nodes,"members":members}
+            nodes = []
+            data = {"product":"clashgate","version":cg.VERSION}
+            if action == "member-sso":
+                data["url"] = _native_login(self.headers.get("X-Bridge-Member",""))
+            else:
+                if action == "snapshot":
+                    with cg.LOCK:
+                        rows = self._local_inbounds_summary()
+                        # Do not publish draft-only listeners or credentials.
+                        nodes = [neutral(n) for n in rows if not n.get("pending_reload") and not n.get("pending_delete")]
+                data.update({"nodes":nodes,"members":list(_native_links())})
             with _LOCK:
                 still = hmac.compare_digest(_links().get(peer,""),key)
             if not still or len(nodes)>256 or len(json.dumps(data).encode())>MAX_REPLY:
                 return fail()
             return _reply(self,200,data)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, cg.ClusterError):
             return fail()
 
     def do_bridge_login(self):
@@ -287,9 +324,23 @@ class BridgeRoutesMixin:
             if action == "unimport":
                 _import(peer,key,form.get("name",""),None)
                 return _reply(self,200,{"ok":True})
-            if action not in ("open","read","import"):
+            if action not in ("open","read","import","members","open-member"):
                 return fail()
-            body = call_peer(peer,key,"sso" if action=="open" else "snapshot")
+            if action == "open-member":
+                target = origin(form.get("member",""))
+                if target in (peer,own):
+                    return fail()
+                body = call_peer(peer,key,"member-sso",target)
+            else:
+                body = call_peer(peer,key,{"open":"sso","members":"members"}.get(action,"snapshot"))
+            with _LOCK:
+                if not hmac.compare_digest(_links().get(peer,""),key):
+                    return fail()
+            if action == "open-member":
+                url = body.get("url")
+                if not _valid_member_url(url,target):
+                    return fail()
+                return _reply(self,200,{"ok":True,"url":url})
             if action == "open":
                 t = body.get("token","")
                 if not _KEY.fullmatch(t):

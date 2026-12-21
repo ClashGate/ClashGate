@@ -42,6 +42,36 @@ class Handler(B.BridgeRoutesMixin):
 
 
 class BridgeTest(unittest.TestCase):
+    def test_anchor_offers_only_native_member_sign_in(self):
+        peer, target, key = "https://sg.example.org", "https://member.example.org", "a" * 64
+        requested = []
+
+        class ClusterError(Exception):
+            pass
+
+        def call(row, path, data, **kwargs):
+            requested.append((row["url"], path))
+            return {"token": "b" * 43}
+
+        p = SimpleNamespace(VERSION="1.67", ClusterError=ClusterError,
+                            load_cluster=lambda:{"links":[{"url":target,"key":"synthetic-link"}]},
+                            cluster_call=call, local_cluster_url=lambda:"https://cg.example.org")
+        with patch.object(B,"_panel",return_value=p), patch.object(B,"_links",return_value={peer:key}):
+            h = Handler()
+            h.headers = {"X-Bridge-Product":"singgate","X-Bridge-Origin":peer,"Authorization":"Bearer "+key}
+            self.assertEqual(h.do_bridge_peer("members")[1]["members"], [target])
+            h.headers["X-Bridge-Member"] = "https://unpaired.example.org"
+            self.assertEqual(h.do_bridge_peer("member-sso")[0],403)
+            self.assertEqual(requested,[])
+            h.headers["X-Bridge-Member"] = target
+            launch = h.do_bridge_peer("member-sso")
+            self.assertEqual(launch,(200,{"product":"clashgate","version":"1.67","url":target+"/cluster-login?token="+"b"*43}))
+            self.assertEqual(requested,[(target,"/api/cluster/sso")])
+            with patch.object(B,"call_peer",return_value={"url":target+"/cluster-login?token="+"b"*43}):
+                self.assertEqual(h.do_bridge_manage({},{"action":"open-member","origin":peer,"member":target})[0],200)
+            with patch.object(B,"call_peer",return_value={"url":"https://not-target.example.org/cluster-login?token="+"b"*43}):
+                self.assertEqual(h.do_bridge_manage({},{"action":"open-member","origin":peer,"member":target})[0],400)
+
     def test_bound_single_use_login_and_import(self):
         with tempfile.TemporaryDirectory() as root:
             store, sessions = [], {}

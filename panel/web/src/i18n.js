@@ -6,7 +6,7 @@ import localesFa from './locales/fa.json'
 const KEY = 'clashgate_lang'
 export const EN = {
  "新增 SingGate 双向对接、免登录和兼容节点导入，关于页新增友链": "Added two-way SingGate connection, quick sign-in, compatible node imports, and a related project link on About.",
- "添加发现的成员": "Add discovered member",
+ "只对接一台面板，其余集群成员会自动显示，可直接免登。": "Connect one panel to discover and open its other cluster members without signing in.",
  "不兼容": "Incompatible",
  "移出订阅": "Remove from subscription",
  "解除对接": "Disconnect",
@@ -528,7 +528,7 @@ export const EN = {
  "绑定域名后可获得 90 天 Let's Encrypt 证书并支持 Cloudflare DNS。切换会在服务器上重新生成节点与订阅链接，请在 SSH 中执行以下命令：": "Using a domain provides a 90-day Let's Encrypt certificate and supports Cloudflare DNS. Switching regenerates nodes and the subscription link on the server; run this command over SSH:",
  "目标域名（可选）": "Target domain (optional)",
  "复制命令": "Copy command",
- "修复 1.58 懒加载分包缺少 type=\"module\" 导致的白屏问题，并拆分共享分包避免切换页面时重复挂载入口": "Fixed the 1.58 blank-page issue caused by lazy-loaded chunks missing type=\"module\", and split shared code into its own chunk to avoid double-mounting on tab switches",
+ "对接一台 SingGate 面板后，即可自动显示并免登访问该集群其他成员": "Connect one SingGate panel to discover and open other members of its cluster.",
  "MCP 接口": "MCP API",
  "接口地址：": "Endpoint:",
  "复制配置 JSON": "Copy JSON config",
