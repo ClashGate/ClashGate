@@ -1,10 +1,10 @@
 # ClashGate Agent Handoff Guide
 
 ### 1.68 (test): native mixed cluster enrollment
-Owner correction: use **Add an existing panel**, not a parallel bridge screen. ClashGate and SingGate 0.21 exchange a normal cluster join, store reciprocal links in their native cluster stores, and use existing membership, ticket and SSO routes. Only mixed links use a separate shared AnyTLS listener with an individual credential per member; native ClashGate links continue to use VLESS Encryption. No mixed config sync. Keep main untouched; test from the test channel.
+Owner correction: use **Add an existing panel**, not a parallel bridge screen. ClashGate and SingGate 0.21 exchange a normal cluster join, store reciprocal links in their native cluster stores, and use existing membership, ticket and SSO routes. Only mixed links use a separate shared AnyTLS listener with an individual credential per member; native ClashGate links continue to use VLESS Encryption. No mixed config sync. Keep main untouched; test from the test channel. Local verification covered existing-panel enrollment in both directions, automatic introductions, generated outbounds and one-time SSO. Owner's real-server acceptance remains pending. SingGate v0.21 is the compatible published version; its README keeps the stable one-click entry point.
 
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.67**. Next version number: **1.68**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.68**. Next version number: **1.69**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -306,11 +306,16 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 
 | 1.67 | A single cross-project anchor exposes its native member directory and brokers the existing native one-time sign-in. No additional keys or manual pairing for discovered members. |
 
-Next version: **1.68**.
+| 1.68 | Reused Add an existing panel for mixed SingGate clusters: enter a panel address and password once, form direct cluster links, add bilateral AnyTLS server outbounds, and use native member SSO. Native ClashGate links still use VLESS Encryption; mixed config sync stays disabled. Changes are on test only. |
+
+Next version: **1.69**.
 
 ---
 
 ## 9. Deferred / do not
+
+- **Testing pace:** for ordinary iterations, run only the checks relevant to the change. Before publishing a Release, verify the build and the main user flow; do not repeat the full suite without a specific reason.
+
 
 - **Keep `handoff/README.md`** (owner decision, 1.65): see the note at the top. A cleanup must not remove it.
 - **The cluster belongs to the machine, not to its configuration** (owner decision, 1.65): backups and cluster config sync never carry `cluster.json`, the cluster fragments, the node name or the imported cluster client nodes. Restoring or syncing onto another server must not give it this server's identity or links.
