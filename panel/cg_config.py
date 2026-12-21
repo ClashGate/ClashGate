@@ -837,9 +837,10 @@ def _load_sessions_file() -> dict:
             continue
         if isinstance(csrf, str) and csrf and exp > now:
             entry = {"csrf": csrf, "exp": exp}
-            peer = item.get("cluster_peer")
-            if isinstance(peer, str) and peer:
-                entry["cluster_peer"] = peer
+            for field in ("cluster_peer", "bridge_peer"):
+                peer = item.get(field)
+                if isinstance(peer, str) and peer:
+                    entry[field] = peer
             out[tok] = entry
     return out
 
@@ -857,9 +858,10 @@ def _save_sessions_file(sessions: dict):
             continue
         if isinstance(csrf, str) and csrf and exp > now:
             entry = {"csrf": csrf, "exp": exp}
-            peer = item.get("cluster_peer")
-            if isinstance(peer, str) and peer:
-                entry["cluster_peer"] = peer
+            for field in ("cluster_peer", "bridge_peer"):
+                peer = item.get(field)
+                if isinstance(peer, str) and peer:
+                    entry[field] = peer
             clean[tok] = entry
     try:
         atomic_write(SESSIONS_JSON, json.dumps(clean, ensure_ascii=False) + "\n", 0o600)
@@ -2025,7 +2027,7 @@ def _prune_cluster_client_nodes(instances=None, keep_instances=None) -> int:
         next_nodes = []
         for entry in saved:
             inst = entry.get("instance") or ""
-            if (drop_set is not None and inst in drop_set) or (keep_set is not None and inst not in keep_set):
+            if (drop_set is not None and inst in drop_set) or (keep_set is not None and inst not in keep_set and not inst.startswith("bridge:")):
                 removed += 1
             else:
                 next_nodes.append(entry)
@@ -2087,7 +2089,7 @@ def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instan
             inst = entry.get("instance") or ""
             nkey = entry.get("node_key") or ""
             # 1. Peer left or was removed from the cluster -> delete immediately.
-            if inst in drop_set or (active_set is not None and inst not in active_set):
+            if inst in drop_set or (active_set is not None and inst not in active_set and not inst.startswith("bridge:")):
                 pruned += 1
                 continue
             # 2. Peer is online and returned an authoritative node list.

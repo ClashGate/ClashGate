@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import BridgeMembers from './BridgeMembers.vue'
 import { t } from '../i18n.js'
 import CgSpinner from '../CgSpinner.vue'
 import { vCgRadioGroup } from '../radio-group.js'
@@ -56,6 +57,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
 
 <template>
 <div class="space-y-4">
+  <BridgeMembers />
           <div class="space-y-4">
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               <div class="space-y-4 min-w-0">
