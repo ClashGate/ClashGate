@@ -6,7 +6,7 @@
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.74**. Next version number: **1.75**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.75**. Next version number: **1.76**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -314,13 +314,15 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.73 | Added bidirectional NaiveProxy support (`https` / `quic` + `udp-over-tcp`) to mixed SingGate/ClashGate cluster inventory (`panel/cg_cluster_nodes.py`), paired with SingGate `v0.45-test.5`. |
 
 | 1.74 | Synced SingGate peer machine names, added green-status SingGate badges, hid incompatible cluster nodes with concise placeholders, and allowed SingGate peers to trigger remote upgrade. |
+| 1.75 | Stopped generating cross-product AnyTLS listeners (`cg-cluster-anytls`) and `|Cluster` proxy outbounds for `singgate` peers in `panel/cg_cluster.py`, preserving native ClashGate ↔ ClashGate VLESS Enc mesh (paired with SingGate `v0.45-test.7`). |
 
-Next version: **1.75**.
+Next version: **1.76**.
 
 ---
 
 ## 9. Deferred / do not
 
+- **Maintenance mode & no cross-product AnyTLS relays (owner decision, 1.75):** ClashGate is now in maintenance mode while primary feature development focuses on SingGate. Do NOT generate AnyTLS listeners or `|Cluster` outbounds for `singgate` peers (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; `SingGate ↔ SingGate` keeps native AnyTLS mesh; cross-product pairing remains panel-management-only for SSO open panel, remote upgrade, and node inventory).
 - **Testing pace:** for ordinary iterations, run only the checks relevant to the change. Before publishing a Release, verify the build and the main user flow; do not repeat the full suite without a specific reason.
 
 

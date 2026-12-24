@@ -278,11 +278,7 @@ def cluster_listeners(st: dict) -> list:
         out.append({"name": CLUSTER_SHARED_LISTENER, "type": "vless", "port": int(inb["port"]), "listen": "0.0.0.0",
                     "users": users, "decryption": str(inb["decryption"]),
                     "proxy": "DIRECT"})   # exits only, see cluster_listener_from_link
-    anytls = {str(l["id"]): l["in"]["password"] for l in st.get("links") or []
-              if l.get("product") == "singgate"}
-    if anytls and st.get("anytls_port"):
-        out.append({"name": CLUSTER_ANYTLS_LISTENER, "type": "anytls", "port": int(st["anytls_port"]),
-                    "listen": "0.0.0.0", "users": anytls, "certificate": CERT, "private-key": KEY, "proxy": "DIRECT"})
+    # 1.75: SingGate peers no longer build cross-product AnyTLS mesh relays; each product keeps its own native mesh.
     out += [cluster_listener_from_link(l) for l in st.get("links") or [] if _link_legacy(l)]
     return out
 
@@ -306,7 +302,8 @@ def cluster_listener_from_link(l: dict) -> dict:
 
 def render_cluster_proxies(st: dict) -> str:
     """Member outbounds as multi-line YAML (1.41; one JSON object per line before)."""
-    return dump_yaml_proxies([cluster_proxy_from_link(l) for l in st.get("links") or []])
+    return dump_yaml_proxies([cluster_proxy_from_link(l) for l in st.get("links") or []
+                              if l.get("product") != "singgate"])
 
 
 def render_cluster_listeners(st: dict) -> str:
@@ -368,7 +365,8 @@ def _read_frag(path: str, files: dict = None) -> str:
 
 def cluster_proxy_names(st: dict = None) -> set:
     """The member outbound names ("<name>|Cluster") of the current links."""
-    return {cluster_outbound_name(str(l.get("name") or "")) for l in (st or load_cluster())["links"]}
+    return {cluster_outbound_name(str(l.get("name") or "")) for l in (st or load_cluster())["links"]
+            if l.get("product") != "singgate"}
 
 
 def cluster_ports(st: dict = None) -> set:

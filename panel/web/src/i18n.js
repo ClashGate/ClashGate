@@ -5,6 +5,7 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "取消与 SingGate 之间的跨产品 AnyTLS 互联中继，保留同产品 VLESS Enc 互联": "Removed cross-product AnyTLS mesh relays with SingGate while preserving native ClashGate VLESS Enc mesh.",
  "优化 SingGate 集群成员名称、绿色状态标签、隐藏不兼容节点并支持远程更新": "Improved SingGate peer names, green status badges, hidden incompatible cluster nodes, and remote upgrades.",
  "无节点": "No nodes",
  "所有节点均不兼容": "All nodes are incompatible",
@@ -27,8 +28,6 @@ export const EN = {
  "新增 NaiveProxy，新建 Sudoku 节点默认使用 v2": "Added NaiveProxy. New Sudoku nodes default to v2.",
  "HTTPS 代理，支持 UDP over TCP，需证书": "HTTPS proxy with UDP over TCP, requires a certificate",
  "修复混合集群回滚、免登和订阅更新，移除独立对接入口": "Fixed rollback, single sign-on and subscription refresh in mixed clusters. Removed separate pairing.",
- "新增 SingGate 双向对接、免登录和兼容节点导入，关于页新增友链": "Added two-way SingGate connection, quick sign-in, compatible node imports, and a related project link on About.",
- "不兼容": "Incompatible",
  "自动配置证书路径？": "Auto-configure certificate paths?",
  "检测到 {n} 处证书路径不是本项目的证书路径（或是相对路径）。项目目录之外的证书，内核可能无法读取，建议自动配置为本项目证书（/etc/clashgate/certs/）。": "Found {n} certificate path(s) that are not this project's certificates (or are relative paths). The core may not be able to read certificates outside the project directory, so auto-configuring them to the project's certificates (/etc/clashgate/certs/) is recommended.",
  "自动配置并保存": "Auto-configure and save",
@@ -539,7 +538,6 @@ export const EN = {
  "绑定域名后可获得 90 天 Let's Encrypt 证书并支持 Cloudflare DNS。切换会在服务器上重新生成节点与订阅链接，请在 SSH 中执行以下命令：": "Using a domain provides a 90-day Let's Encrypt certificate and supports Cloudflare DNS. Switching regenerates nodes and the subscription link on the server; run this command over SSH:",
  "目标域名（可选）": "Target domain (optional)",
  "复制命令": "Copy command",
- "对接一台 SingGate 面板后，即可自动显示并免登访问该集群其他成员": "Connect one SingGate panel to discover and open other members of its cluster.",
  "MCP 接口": "MCP API",
  "接口地址：": "Endpoint:",
  "复制配置 JSON": "Copy JSON config",
@@ -567,7 +565,6 @@ export const EN = {
  "{n} 个节点": "{n} node(s)",
  "暂无法获取节点": "Unavailable",
  "对方暂不可达，或面板版本较旧暂不支持节点列表接口。": "Member is unreachable, or its panel version is too old to support the node list API.",
- "该成员暂无入站节点": "No inbound nodes on this member",
  "暂无集群成员节点": "No cluster member nodes",
  "版本过低": "Outdated version",
  "对方版本过低，请升级至 v1.60 及以上版本后重试。": "This member's version is too low. Upgrade it to v1.60 or later and try again.",
@@ -657,8 +654,7 @@ export const EN = {
  "请输入「{name}」当前的面板密码": "Enter current panel password for “{name}”",
  "选择要覆盖的集群成员并验证各自的面板登录密码": "Select target cluster members and verify each member’s panel password",
  "重新输入「{name}」的面板密码": "Re-enter panel password for “{name}”",
- "除证书配置（HTTPS 证书、域名与集群互联）外，包括面板登录密码、节点、出站、分流规则、客户端分流和面板设置在内的所有配置都会被覆盖，且无法一键撤销。同步完成后，这些成员需使用本机当前的面板密码登录。": "Except for certificate settings (HTTPS certs, domain, and cluster links), all configuration—including panel login password, nodes, outbounds, server/client routing, and settings—will be overwritten and cannot be undone. Afterwards, sign in to those members using this server’s current panel password.",
- "修复备份恢复、SSH 部署与集群配置同步的提示在英文、俄文、波斯文界面下仍显示中文的问题；备份不再包含本机的集群身份，恢复到其他服务器不会顶替原服务器；SSH 部署会记住并校验服务器的主机密钥": "Backup and restore, SSH deploy and cluster config sync messages now show in English, Russian and Persian instead of Chinese; backups no longer carry this server's cluster identity, so restoring one on another server does not take the original server's place; SSH deploy remembers and checks server host keys"
+ "除证书配置（HTTPS 证书、域名与集群互联）外，包括面板登录密码、节点、出站、分流规则、客户端分流和面板设置在内的所有配置都会被覆盖，且无法一键撤销。同步完成后，这些成员需使用本机当前的面板密码登录。": "Except for certificate settings (HTTPS certs, domain, and cluster links), all configuration—including panel login password, nodes, outbounds, server/client routing, and settings—will be overwritten and cannot be undone. Afterwards, sign in to those members using this server’s current panel password."
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']
