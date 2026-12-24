@@ -35,10 +35,20 @@ def mh_proxy(n):
         return None
     out = {"name": name, "type": kind, "server": server, "port": port, "password": password, "udp": True}
     if kind == "shadowsocks":
-        if any(n.get(k) for k in ("sni", "uuid", "cc")):
+        if any(n.get(k) for k in ("sni", "uuid", "cc", "username", "protocol")):
             return None
         return {**out, "type": "ss", "cipher": "aes-256-gcm"}
-    if kind not in ("hysteria2", "tuic", "anytls") or not _host(n.get("sni")):
+    if kind == "naive":
+        username = n.get("username")
+        proto = n.get("protocol") or "https"
+        if (not isinstance(username, str) or not 1 <= len(username.encode()) <= 64
+                or any(x in username for x in ":\r\n\x00")
+                or not _host(n.get("sni")) or proto not in ("https", "quic")
+                or n.get("uuid") or n.get("cc")):
+            return None
+        return {**out, "type": "naive", "username": username, "sni": n["sni"],
+                "protocol": proto, "udp-over-tcp": True}
+    if kind not in ("hysteria2", "tuic", "anytls") or not _host(n.get("sni")) or n.get("username") or n.get("protocol"):
         return None
     out["sni"] = n["sni"]
     if kind != "anytls":
@@ -58,7 +68,7 @@ def neutral(row):
     cli = row.get("client") or {}
     if not isinstance(cli, dict):
         return bare
-    types = {"shadowsocks":"ss","hysteria2":"hysteria2","anytls":"anytls","tuic":"tuic"}
+    types = {"shadowsocks":"ss","hysteria2":"hysteria2","anytls":"anytls","tuic":"tuic","naive":"naive"}
     if kind not in types or cli.get("type") != types[kind] or row.get("pending_reload") or row.get("pending_delete"):
         return bare
     if cli.get("obfs") or cli.get("plugin") or cli.get("skip-cert-verify"):
@@ -69,7 +79,12 @@ def neutral(row):
         return bare
     if kind == "tuic" and (cli.get("udp-relay-mode") not in (None,"native") or cli.get("reduce-rtt")):
         return bare
-    obj = {**bare, **{k:cli[k] for k in ("server","port","password","sni","uuid") if k in cli}}
+    obj = {**bare, **{k:cli[k] for k in ("server","port","username","password","sni","uuid","protocol") if k in cli}}
+    if kind == "naive":
+        if not obj.get("sni") and obj.get("server"):
+            obj["sni"] = obj["server"]
+        if not obj.get("protocol"):
+            obj["protocol"] = "https"
     if kind == "tuic":
         obj["cc"] = cli.get("congestion-controller") or "bbr"
     return obj if mh_proxy(obj) else bare

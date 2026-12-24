@@ -5,6 +5,7 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "混合集群支持与 SingGate 双向互通 NaiveProxy 节点": "Added bidirectional NaiveProxy support in mixed SingGate clusters.",
  "复用「添加已有面板」与 SingGate 双向互联并生成出站": "Use Add an existing panel to link SingGate and create outbounds on both sides.",
  "移除重复的延迟测试，服务端出站页面的节点卡片更名为「出站节点」": "Removed duplicate latency checks and renamed the card to Outbound nodes.",
  "新增出站延迟测试、YAML 格式化、NaiveProxy 传输选择和 Sudoku v2 HTTPMask": "Added outbound latency checks, YAML formatting, NaiveProxy transport selection and Sudoku v2 HTTPMask.",

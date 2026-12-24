@@ -6,7 +6,7 @@
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.72**. Next version number: **1.73**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.73**. Next version number: **1.74**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -311,8 +311,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.70 | Added NaiveProxy with UoT and Sudoku v2 on Mihomo v1.19.36. Fixed certificate path rewriting during sync. |
 | 1.71 | Added transport choices, Sudoku v2 HTTPMask and generated defaults, live outbound latency checks, YAML formatting and enhanced node import. |
 | 1.72 | Removed the duplicate latency card and endpoint. Renamed the manual proxy card to Outbound nodes. |
+| 1.73 | Added bidirectional NaiveProxy support (`https` / `quic` + `udp-over-tcp`) to mixed SingGate/ClashGate cluster inventory (`panel/cg_cluster_nodes.py`), paired with SingGate `v0.45-test.5`. |
 
-Next version: **1.73**.
+Next version: **1.74**.
 
 ---
 
