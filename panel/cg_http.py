@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import socket
+import subprocess
 import ssl
 import threading
 import time
@@ -218,6 +219,105 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
 from cg_http_cluster import ClusterRoutesMixin
 from cg_http_certs import CertRoutesMixin, _CERT_TASK, _CERT_TASK_LOCK
 from cg_mcp import McpRoutesMixin
+
+
+_PROBE_SLOTS = threading.BoundedSemaphore(8)
+_YAML_SLOTS = threading.BoundedSemaphore(2)
+_DELAY_QUERY = "?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000&expected=204"
+
+
+def _delay_inventory():
+    """Return names from the live controller, never credentials, URLs or draft entries."""
+    current = cg_cluster._controller("GET", "/proxies", probe=True)
+    if not isinstance(current, dict) or not isinstance(current.get("proxies"), dict):
+        raise ValueError("无法读取运行中的出站")
+    nodes, groups = [], []
+    for name, info in current["proxies"].items():
+        if not isinstance(info, dict) or not name:
+            continue
+        if isinstance(info.get("all"), list):
+            groups.append({"name": name, "members": info["all"]})
+        elif name not in ("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL"):
+            nodes.append({"name": name, "cluster": is_cluster_outbound(name)})
+    providers = cg_cluster._controller("GET", "/providers/proxies", probe=True) or {}
+    for provider, info in (providers.get("providers") or {}).items():
+        if not isinstance(info, dict) or info.get("vehicleType") == "Compatible":
+            continue
+        for proxy in info.get("proxies") or []:
+            if isinstance(proxy, dict) and proxy.get("name"):
+                nodes.append({"name": proxy["name"], "provider": provider})
+    return {"nodes": nodes, "groups": groups, "providersUnavailable": "providers" not in providers}
+
+
+def _delay_target(form):
+    def segment(key):
+        value = form.get(key, "")
+        if not value or value in (".", "..") or len(value) > 1024 or any(ord(c) < 32 for c in value):
+            raise ValueError("无法读取运行中的出站")
+        return quote(value, safe="")
+
+    name = segment("name")
+    group = form.get("group") == "1"
+    if group:
+        path = f"/group/{name}/delay" + _DELAY_QUERY + "&keep-fixed=true"
+    elif form.get("provider"):
+        path = f"/providers/proxies/{segment('provider')}/{name}/healthcheck" + _DELAY_QUERY
+    else:
+        path = f"/proxies/{name}/delay" + _DELAY_QUERY
+    data = cg_cluster._controller("GET", path, timeout=7, probe=True)
+    if not isinstance(data, dict):
+        raise ValueError("无法读取运行中的出站")
+    if group:
+        return {"delays": {k: v for k, v in data.items() if isinstance(v, int) and v > 0}}
+    return {"delay": data.get("delay") or 0}
+
+
+def _core_yaml(raw, *, as_json=False):
+    """Only fixed expressions. The text being edited is data on stdin, never a command."""
+    if not raw.strip() or len(raw.encode()) > 2 * 1024 * 1024:
+        raise ValueError("请输入不超过 2 MiB 的 YAML")
+    cmd = [resolve_mihomo_bin(), "yq", "eval", "--security-disable-env-ops", "--security-disable-file-ops",
+           "-M", "-p", "yaml", "-o", "json" if as_json else "yaml", "-I", "0" if as_json else "2",
+           "explode(.)" if as_json else '(.. | select(kind == "map" or kind == "seq")) style = ""', "-"]
+    if not _YAML_SLOTS.acquire(blocking=False):
+        raise ValueError("请稍后重试")
+    try:
+        result = subprocess.run(cmd, input=raw, capture_output=True, encoding="utf-8", errors="replace", timeout=6)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("YAML 处理失败，请检查配置和内核版本") from None
+    finally:
+        _YAML_SLOTS.release()
+    if result.returncode or not result.stdout.strip():
+        line = re.search(r"\bline\s+(\d+)\b", result.stderr)
+        if line:
+            raise ValueError(f"YAML 语法错误（第 {line[1]} 行）")
+        raise ValueError("YAML 处理失败，请检查配置和内核版本")
+    if len(result.stdout.encode()) > 8 * 1024 * 1024:
+        raise ValueError("YAML 展开后过大")
+    return result.stdout
+
+
+def _import_proxies(raw):
+    # Preserve the panel's JSON-lines input. Resolve YAML aliases and block scalars
+    # before passing the resulting nodes through the existing field validation.
+    if re.search(r"(?m)(?:^|\s)[&*][\w.-]+|:\s*[|>][+-]?\s*$|^\s*<<:", raw):
+        try:
+            expanded = json.loads(_core_yaml(raw, as_json=True))
+        except json.JSONDecodeError:
+            raise ValueError("YAML 处理失败，请检查配置和内核版本") from None
+        return parse_mihomo_proxies(json.dumps(expanded, ensure_ascii=False))
+    try:
+        return parse_mihomo_proxies(raw)
+    except ValueError as original:
+        if not raw.strip() or re.match(r"^\s*[A-Za-z][\w+.-]*://", raw):
+            raise
+        try:
+            expanded = json.loads(_core_yaml(raw, as_json=True))
+        except (ValueError, RecursionError):
+            raise original
+        if not isinstance(expanded, (list, dict)):
+            raise original
+        return parse_mihomo_proxies(json.dumps(expanded, ensure_ascii=False))
 
 
 class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequestHandler):
@@ -989,6 +1089,20 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_save_custom_config(s, form)
         if path == "/config/reset-template":
             return self.do_reset_template_config(s)
+        if path in ("/api/outbound-delay", "/api/format-yaml"):
+            try:
+                if path == "/api/format-yaml":
+                    payload = {"yaml": _core_yaml(form.get("raw", ""))}
+                else:
+                    if not _PROBE_SLOTS.acquire(blocking=False):
+                        raise ValueError("请稍后重试")
+                    try:
+                        payload = _delay_inventory() if form.get("list") == "1" else _delay_target(form)
+                    finally:
+                        _PROBE_SLOTS.release()
+                return self.send(200, json.dumps({"ok": True, **payload}), "application/json; charset=utf-8")
+            except ValueError as e:
+                return self.send(400, json.dumps({"ok": False, "msg": str(e)}), "application/json; charset=utf-8")
         if path == "/api/convert-readable":
             return self.do_convert_readable(form)
         m = re.fullmatch(r"/inbounds/([0-9a-f]{12})/delete", path)
@@ -1008,7 +1122,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
     def do_convert_readable(self, form):
         raw = form.get("raw", "")
         try:
-            items = parse_mihomo_proxies(raw)
+            items = _import_proxies(raw)
             readable = "proxies:\n" + dump_yaml_proxies(items)
             single = "proxies:\n" + "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in items)
             payload = {"ok": True, "count": len(items), "readable": readable.rstrip("\n"), "single": single}
@@ -1606,9 +1720,12 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
 
     def do_add_proxies(self, s, form):
         raw = form.get("proxies_raw", "")
+        try:
+            added = _import_proxies(raw)
+        except Exception as e:
+            return self.respond_mutation(s, f"添加服务端 proxies 节点失败：{e}", False)
         with LOCK:
             try:
-                added = parse_mihomo_proxies(raw)
                 taken = cluster_proxy_names()
                 for p in added:
                     if p["name"] in taken or is_cluster_outbound(p["name"]):

@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.71', desc: '新增出站延迟测试、YAML 格式化、NaiveProxy 传输选择和 Sudoku v2 HTTPMask' },
   { v: '1.70', desc: '新增 NaiveProxy，新建 Sudoku 节点默认使用 v2' },
   { v: '1.69', desc: '修复混合集群回滚、免登和订阅更新，移除独立对接入口' },
   { v: '1.68', desc: '复用「添加已有面板」与 SingGate 双向互联并生成出站' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.66', desc: '新增 SingGate 双向对接、免登录和兼容节点导入，关于页新增友链' },
   { v: '1.65', desc: '修复备份恢复、SSH 部署与集群配置同步的提示在英文、俄文、波斯文界面下仍显示中文的问题；备份不再包含本机的集群身份，恢复到其他服务器不会顶替原服务器；SSH 部署会记住并校验服务器的主机密钥' },
   { v: '1.64', desc: '新增集群配置一键同步（二次确认、逐机密码校验与节点端口冲突自动解决）；优化集群页面布局，修改密码恢复仅修改本机；移除首页状态栏待应用卡片（固定三列，有草稿时下方直接提示）；精简首页服务器信息卡片与设置页文案' },
-  { v: '1.63', desc: '集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

@@ -1,4 +1,6 @@
 <script setup>
+import OutboundDelay from '../OutboundDelay.vue'
+import YamlFormat from '../YamlFormat.vue'
 import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
@@ -27,6 +29,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
 <template>
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <div class="space-y-4 min-w-0">
+          <OutboundDelay />
           <!-- Manual server outbounds (proxies) -->
           <section class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex items-center gap-2.5">
@@ -103,6 +106,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
                 >
                   <CgSpinner v-if="busyKey === 'add-proxies'" :size="13" light />{{ busyKey === 'add-proxies' ? t('添加中…') : t('添加服务端出站') }}
                 </button>
+                <YamlFormat v-model="proxiesRaw" />
                 <label
                   class="cg-file-picker cg-btn-sm cg-btn-secondary"
                 >

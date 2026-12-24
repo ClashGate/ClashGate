@@ -77,6 +77,9 @@ MCP_TOOLS = [
                 "tuic_cc": {"type": "string"},
                 "tt_cc": {"type": "string"},
                 "mieru_transport": {"type": "string"},
+                "naive_protocol": {"type": "string", "enum": ["https", "quic"]},
+                "sudoku_udp_mode": {"type": "string", "enum": ["on", "off", "force"]},
+                "sudoku_httpmask": {"type": "string", "enum": ["0", "1"]},
                 "http_tls": {"type": "string"},
                 "socks_tls": {"type": "string"},
                 "adv": {"type": "object", "description": "Optional adv_* fields (only used when custom_server_enabled is true)."},
@@ -602,7 +605,8 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
 
         if name == "add_node":
             form = {}
-            for k in ("kind", "name", "port", "sni", "tuic_cc", "tt_cc", "mieru_transport", "http_tls", "socks_tls"):
+            for k in ("kind", "name", "port", "sni", "tuic_cc", "tt_cc", "mieru_transport",
+                      "naive_protocol", "sudoku_udp_mode", "sudoku_httpmask", "http_tls", "socks_tls"):
                 if k in args and args[k] is not None:
                     form[k] = str(args[k])
             adv = args.get("adv")

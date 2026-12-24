@@ -1,4 +1,5 @@
 <script setup>
+import YamlFormat from '../YamlFormat.vue'
 import { t } from '../i18n.js'
 import CgSpinner from '../CgSpinner.vue'
 import { usePanel } from '../composables/usePanel.js'
@@ -86,6 +87,7 @@ const loadCustomFile = (event) => loadFileInto(event, customConfigText)
                 >
                   <CgSpinner v-if="busyKey === 'save-custom'" :size="13" light />{{ busyKey === 'save-custom' ? t('正在校验并更新…') : t('更新 Mihomo 服务端配置') }}
                 </button>
+                <YamlFormat v-model="customConfigText" />
                 <label
                   class="cg-file-picker cg-btn-sm cg-btn-secondary"
                 >

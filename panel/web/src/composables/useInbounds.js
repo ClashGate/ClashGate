@@ -55,9 +55,11 @@ export function useInbounds(p) {
     shadowquic: [USER, PW],
     naive: [USER, PW],
     sudoku: [
-      { key: 'version', desc: '版本', options: [{ value: '', desc: 'v2' }, { value: '1', desc: 'v1' }] },
-      { key: 'aead', desc: 'AEAD 加密', options: [{ value: '', desc: 'chacha20-poly1305（默认）' }, { value: 'aes-128-gcm', desc: 'aes-128-gcm' }] },
-      { key: 'table', desc: '表格类型', options: [{ value: '', desc: 'prefer_ascii（默认）' }, { value: 'prefer_entropy', desc: 'prefer_entropy' }] },
+      { key: 'conns', desc: '连接池大小', min: 1, max: 64, step: 1 },
+      { key: 'padding_rate', desc: '填充率', min: 0, max: 1, step: 'any' },
+      { key: 'table', desc: '表格类型', options: [{ value: '', desc: '随机选择' }, { value: 'prefer_ascii', desc: 'prefer_ascii' }, { value: 'prefer_entropy', desc: 'prefer_entropy' }] },
+      { key: 'fallback', desc: '回落地址' },
+      { key: 'httpmask_host', desc: 'HTTPMask Host', wide: true },
     ],
     tuic: [{ key: 'uuid', desc: 'UUID', wide: true }, { ...PW, wide: true }],
     trusttunnel: [USER, PW],
@@ -101,6 +103,9 @@ export function useInbounds(p) {
     tuic_cc: 'bbr',
     tt_cc: 'bbr',
     mieru_transport: 'TCP',
+    naive_protocol: 'https',
+    sudoku_udp_mode: 'on',
+    sudoku_httpmask: '0',
     // 1.45: TLS on by default when there is a certificate (else the password goes over the wire in clear)
     http_tls: state.certs_present ? '1' : '0',
     socks_tls: state.certs_present ? '1' : '0',
@@ -108,13 +113,19 @@ export function useInbounds(p) {
     adv: advDefaults('vless-reality'),
   })
 
-  const visibleFields = computed(() => (ADV_FIELDS[inboundForm.kind] || []).filter(
-    (f) => f.key !== 'aead' || inboundForm.adv.version === '1'
-  ))
+  const visibleFields = computed(() => (ADV_FIELDS[inboundForm.kind] || []).filter((f) => {
+    if (f.key === 'httpmask_host') return inboundForm.sudoku_udp_mode !== 'force' && inboundForm.sudoku_httpmask === '1'
+    if (f.key === 'fallback') return inboundForm.sudoku_udp_mode !== 'force'
+    return true
+  }))
+  watch(() => inboundForm.sudoku_udp_mode, (mode) => {
+    if (mode === 'force') inboundForm.sudoku_httpmask = '0'
+  })
+
   const currentProtocol = computed(() => PROTOCOL_MAP[inboundForm.kind] || PROTOCOLS[0])
   const currentDefaultName = computed(() => DEFAULT_NAMES[inboundForm.kind] || 'VlessReality')
   // Protocols that show one extra option field (SNI or a select) in the add-node form.
-  const PROTOCOL_HAS_OPTION = new Set(['vless-reality', 'shadowquic', 'tuic', 'trusttunnel', 'mieru', 'http', 'socks'])
+  const PROTOCOL_HAS_OPTION = new Set(['vless-reality', 'shadowquic', 'tuic', 'trusttunnel', 'mieru', 'naive', 'sudoku', 'http', 'socks'])
   const sniEditable = computed(() =>
     inboundForm.kind === 'vless-reality' || inboundForm.kind === 'shadowquic'
   )
@@ -161,7 +172,8 @@ export function useInbounds(p) {
 
   let pendingAddReqId = ''
   watch(
-    () => [inboundForm.kind, inboundForm.name, inboundForm.port],
+    () => [inboundForm.kind, inboundForm.name, inboundForm.port, inboundForm.naive_protocol,
+      inboundForm.sudoku_udp_mode, inboundForm.sudoku_httpmask, ...Object.values(inboundForm.adv)],
     () => { pendingAddReqId = '' }
   )
 
@@ -182,9 +194,14 @@ export function useInbounds(p) {
       sni: sniEditable.value ? inboundForm.sni.trim() : '',
       req_id: pendingAddReqId,
     }
+    if (inboundForm.kind === 'naive') payload.naive_protocol = inboundForm.naive_protocol
+    if (inboundForm.kind === 'sudoku') {
+      payload.sudoku_udp_mode = inboundForm.sudoku_udp_mode
+      payload.sudoku_httpmask = inboundForm.sudoku_httpmask
+    }
     if (state.custom_server_enabled) {
       for (const f of visibleFields.value) {
-        const v = String(inboundForm.adv[f.key] || '').trim()
+        const v = String(inboundForm.adv[f.key] ?? '').trim()
         if (v) payload['adv_' + f.key] = v
       }
     }

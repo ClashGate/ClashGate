@@ -1036,7 +1036,7 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
         for i in old_inbs:
             p_old = int(i.get("port") or 0)
             if p_old and p_old not in target_cluster_ports:
-                for pr in cg_config._protos_for_kind(str(i.get("kind") or "")):
+                for pr in cg_config._protos_for_kind(str(i.get("kind") or ""), i.get("listener")):
                     own_proto_ports.add((p_old, pr))
 
         assigned_proto_ports = set()
@@ -1062,8 +1062,8 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                     return "被目标 VPS 其他进程占用"
             return ""
 
-        def _resolve_port(desired: int, kind: str, node_name: str) -> int:
-            protos = cg_config._protos_for_kind(kind)
+        def _resolve_port(desired: int, kind: str, node_name: str, listener=None) -> int:
+            protos = cg_config._protos_for_kind(kind, listener)
             reason = _conflict_reason(desired, protos)
             if not reason:
                 for pr in protos:
@@ -1236,7 +1236,7 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                             p_want = int(lst_copy.get("port") or 0)
                         except (TypeError, ValueError):
                             p_want = 0
-                        lst_copy["port"] = _resolve_port(p_want, kind, lname or kind)
+                        lst_copy["port"] = _resolve_port(p_want, kind, lname or kind, lst_copy)
                         updated_lst.append(lst_copy)
                     l_body = dump_yaml_proxies(updated_lst)
                     raw_custom = replace_top_level_yaml_section(
@@ -1314,7 +1314,7 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                         p_want = int(inb.get("port") or lst.get("port") or 0)
                     except (TypeError, ValueError):
                         p_want = 0
-                    resolved_p = _resolve_port(p_want, kind, name or kind)
+                    resolved_p = _resolve_port(p_want, kind, name or kind, lst)
                     synced_inbs.append(_adapt_inbound_for_target(inb, resolved_p, target_ip, target_domain))
 
                 atomic_write(NODES_TSV, render_nodes_tsv(synced_nodes), 0o640)

@@ -95,6 +95,15 @@ const nodeCounts = computed(() => {
   return c
 })
 
+function fieldPlaceholder(key) {
+  if (key === 'host') return t('留空使用本机域名')
+  if (key === 'fallback') return t('留空不启用')
+  if (key === 'httpmask_host') return t('留空随机抽取内置域名')
+  if (key === 'conns') return t('留空随机 2–4')
+  if (key === 'padding_rate') return t('留空随机 0.01–0.05')
+  return t('留空自动生成')
+}
+
 // Smooth height animation when switching protocols inside the modal.
 const optWrapEl = ref(null)
 const optInnerEl = ref(null)
@@ -500,7 +509,7 @@ onMounted(() => {
               <div ref="optWrapEl" class="cg-opt-wrap">
                 <div ref="optInnerEl" class="pb-1">
                   <div
-                    v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
+                    v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'naive', 'sudoku', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
                     class="pt-4 space-y-4"
                   >
                     <div v-if="sniEditable">
@@ -516,7 +525,7 @@ onMounted(() => {
                       />
                     </div>
 
-                    <!-- Non-locked protocol options (TUIC / TrustTunnel / Mieru / HTTP / SOCKS5) -->
+                    <!-- Transport options available in both server modes -->
                     <template v-if="inboundForm.kind === 'tuic'">
                       <div>
                         <label for="tuic_cc" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('拥塞控制') }}</label>
@@ -547,6 +556,48 @@ onMounted(() => {
                         </select>
                       </div>
                     </template>
+
+                    <div v-else-if="inboundForm.kind === 'naive'">
+                      <label for="naive_protocol" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('传输协议') }}</label>
+                      <select
+                        id="naive_protocol"
+                        v-model="inboundForm.naive_protocol"
+                        name="naive_protocol"
+                        class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                      >
+                        <option value="https">{{ t('HTTPS（默认）') }}</option>
+                        <option value="quic">QUIC (HTTP/3)</option>
+                      </select>
+                    </div>
+
+                    <div v-else-if="inboundForm.kind === 'sudoku'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label for="sudoku_udp_mode" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('传输协议') }}</label>
+                        <select
+                          id="sudoku_udp_mode"
+                          v-model="inboundForm.sudoku_udp_mode"
+                          name="sudoku_udp_mode"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="on">{{ t('TCP + UDP（默认）') }}</option>
+                          <option value="off">{{ t('仅 TCP') }}</option>
+                          <option value="force">{{ t('仅 QUIC') }}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="sudoku_httpmask" class="block text-xs font-semibold text-slate-700 mb-1.5">HTTPMask</label>
+                        <select
+                          id="sudoku_httpmask"
+                          v-model="inboundForm.sudoku_httpmask"
+                          name="sudoku_httpmask"
+                          :disabled="inboundForm.sudoku_udp_mode === 'force'"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 disabled:opacity-60"
+                        >
+                          <option value="0">{{ inboundForm.sudoku_udp_mode === 'force' ? t('仅 QUIC 时不可用') : t('关闭（默认）') }}</option>
+                          <option value="1">{{ t('启用') }}</option>
+                        </select>
+                      </div>
+                    </div>
 
                     <template v-else-if="inboundForm.kind === 'mieru'">
                       <div>
@@ -612,7 +663,11 @@ onMounted(() => {
                           dir="ltr"
                           autocomplete="off"
                           spellcheck="false"
-                          :placeholder="f.key === 'host' ? t('留空使用本机域名') : t('留空自动生成')"
+                          :type="f.step ? 'number' : 'text'"
+                          :min="f.min"
+                          :max="f.max"
+                          :step="f.step"
+                          :placeholder="fieldPlaceholder(f.key)"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 font-mono"
                         />
                       </div>

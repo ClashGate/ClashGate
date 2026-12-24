@@ -500,7 +500,16 @@ def port_is_available(port: int, protos=("tcp",)) -> bool:
     return True
 
 
-def _protos_for_kind(kind: str):
+def _protos_for_kind(kind: str, listener=None):
+    if listener and kind == "sudoku":
+        mode = listener.get("udp-mode")
+        if mode == "off":
+            return ("tcp",)
+        if mode == "force":
+            return ("udp",)
+    if listener and kind == "naive":
+        network = listener.get("network") or ["tcp"]
+        return tuple(proto for proto in ("tcp", "udp") if proto in network)
     if kind in ("hysteria2", "tuic", "shadowquic"):
         return ("udp",)
     if kind in ("shadowsocks", "snell", "naive", "sudoku", "trusttunnel", "mieru", "socks"):
@@ -508,9 +517,9 @@ def _protos_for_kind(kind: str):
     return ("tcp",)
 
 
-def pick_port(env, kind: str = "") -> int:
+def pick_port(env, kind: str = "", listener=None) -> int:
     used = used_ports(env)
-    protos = _protos_for_kind(kind) if kind else ("tcp",)
+    protos = _protos_for_kind(kind, listener) if kind else ("tcp",)
     for _ in range(1000):
         p = random.randint(20000, 39999)
         if p not in used and port_is_available(p, protos):
@@ -1371,8 +1380,10 @@ def validate_config(path=CONF, bin_path: str = "", ensure_geo: bool = True):
         return rc, out
 
 
-def ufw_specs_for_node(kind: str, port: int) -> set:
+def ufw_specs_for_node(kind: str, port: int, listener=None) -> set:
     p = int(port)
+    if kind in ("naive", "sudoku"):
+        return {f"{p}/{proto}" for proto in _protos_for_kind(kind, listener)}
     if kind in ("vless-reality", "vless-enc", "vless-xhttp", "http"):
         return {f"{p}/tcp"}
     if kind in ("hysteria2", "tuic", "shadowquic"):
@@ -1385,7 +1396,7 @@ def collect_ufw_specs(nodes: list, inbounds: list) -> set:
     for n in nodes:
         specs |= ufw_specs_for_node("vless-reality", n["port"])
     for i in inbounds:
-        specs |= ufw_specs_for_node(i["kind"], i["port"])
+        specs |= ufw_specs_for_node(i["kind"], i["port"], i.get("listener"))
     return specs
 
 
