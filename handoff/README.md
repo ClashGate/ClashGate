@@ -6,7 +6,7 @@
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.69**. Next version number: **1.70**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.70**. Next version number: **1.71**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -52,7 +52,7 @@ The default certificate source is the Let's Encrypt production environment (`TLS
 
 Subscription URL: `https://<domain>:<panel-port>/sub/<token>/mihomo.yaml` (the filename `mihomo.yaml` is allowed).
 
-Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsocks, Hysteria2, Snell v6, AnyTLS, TUIC, TrustTunnel, ShadowQUIC, Mieru, Sudoku, HTTP, SOCKS5. Custom server mode also offers VLESS XHTTP (`CUSTOM_ONLY_TYPES`).
+Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsocks, Hysteria2, Snell v6, AnyTLS, TUIC, TrustTunnel, ShadowQUIC, Mieru, NaiveProxy, Sudoku v2 (v1 in custom mode), HTTP, SOCKS5. Custom server mode also offers VLESS XHTTP (`CUSTOM_ONLY_TYPES`).
 
 ### systemd units
 
@@ -161,7 +161,7 @@ Hidden flags for development and testing (do not put these in user docs): `--dom
 - Mihomo v1.19 uses `geoip.metadb` (do not rely only on the older `country.mmdb`). Install and `clashgate update` both call `ensure_geodata`, which pre-downloads `geoip.metadb`, `GeoSite.dat`, and `ASN.mmdb` into `/etc/clashgate` with system curl. Panel startup and `validate_config` also fill in any missing files.
 - When the panel or scripts run `mihomo -t`, they must **symlink** these geo files (and certs, ruleset, and similar) into the temporary directory. The core must not download them during validation (its built-in DNS may fail to resolve at that point).
 
-The core version pinned by the test suite is `MIHOMO_VERSION` in `tests/run.sh` (currently `v1.19.34`).
+The core version pinned by the test suite is `MIHOMO_VERSION` in `tests/run.sh` (currently `v1.19.36`).
 
 ---
 
@@ -308,8 +308,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.67 | Historical directory and mediated quick-open. Retired. |
 | 1.68 | Restored Add an existing panel and introduced direct mixed membership with AnyTLS exits. |
 | 1.69 | Removed residual bridge handlers and UI, fixed mixed enrollment cleanup and ticket revocation, restricted node conversion to compatible options and skipped mixed configuration targets. Test branch only. |
+| 1.70 | Added NaiveProxy with UoT and Sudoku v2 on Mihomo v1.19.36. Fixed certificate path rewriting during sync. |
 
-Next version: **1.70**.
+Next version: **1.71**.
 
 ---
 
@@ -358,3 +359,8 @@ Next version: **1.70**.
 - `panel/cg_cluster_nodes.py` is the common node conversion boundary. Keep the standard-library module in deployments and rebuild the tracked Vue assets for UI changes. Check `tests/test_cluster_nodes.py`, the relevant cluster, version and SSO cases in `tests/test_panel.py`, the guard and i18n checks.
 - The paired SingGate test `TestExistingPanelClashGateInterop` accepts `CLASHGATE_FIXTURE_REPO`, `SINGGATE_TEST_CORE` and `MIHOMO_TEST_CORE`. It uses loopback HTTPS with a trusted test certificate. The OS reload hooks and public addressing are replaced. Both directions of joining, introductions, one-time SSO, mixed sync exclusion and removal were checked. Separately, real sing-box 1.14.10 and Mihomo 1.19.35 carried TCP payloads in both directions through the rendered AnyTLS exits with local certificates and test inputs.
 - The ClashGate native four-panel scenario also passed with real Mihomo traffic. The local runner used one loopback address with distinct ports, local geo files and explicit proxy routing for the test target. Public ACME, cloud firewalls, live deployments and cross-core UDP remain unverified.
+
+### Protocol defaults in 1.70
+
+- New Sudoku nodes default to v2. Keep existing v1 nodes on v1 during rotation. Only custom mode offers v1 creation. A v2 listener stores a private key and user credentials. Preserve the matching client record during custom edits and sync. Never copy a v2 listener key into a subscription.
+- NaiveProxy uses the panel certificate, HTTPS and UDP over TCP. The listener also accepts QUIC. Test both protocols with Mihomo v1.19.36 or later.

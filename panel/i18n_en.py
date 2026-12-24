@@ -360,6 +360,8 @@ TABLE = [
     ("混淆密码无效（1-128 位，不能有空格）", "Invalid obfuscation password (1-128 characters, no spaces)"),
     ("PSK 无效（12-128 位字母、数字或 base64 字符）", "Invalid PSK (12-128 letters, digits or base64 characters)"),
     ("用户名无效（1-32 位字母、数字及 . _ -）", "Invalid username (1-32 letters, digits, . _ -)"),
+    ("Sudoku 版本无效", "Invalid Sudoku version"),
+    ("Sudoku v2 密钥生成失败，请升级内核至 v1.19.36 或更高版本", "Sudoku v2 key generation failed. Upgrade the core to v1.19.36 or later."),
     ("不支持的 AEAD 加密", "Unsupported AEAD cipher"),
     ("不支持的表格类型", "Unsupported table type"),
     ("参数 {} 无效", "Invalid option {}"),

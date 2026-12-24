@@ -148,6 +148,22 @@ def snell_client_from_listener(lst: dict, name: str, server: str) -> dict:
     return client
 
 
+def _sudoku_v2_keys(listener, client):
+    # Unlike v1, the server keeps a private key and a credential for each user.
+    def generate(command, field):
+        rc, out = run([resolve_mihomo_bin(), "generate", command])
+        private = re.search(r"(?m)^PrivateKey: (\S+)", out)
+        public = re.search(rf"(?m)^{field}: (\S+)", out)
+        if rc or not private or not public:
+            raise ValueError("Sudoku v2 密钥生成失败，请升级内核至 v1.19.36 或更高版本")
+        return private.group(1), public.group(1)
+
+    server_private, server_public = generate("sudoku-v2-keypair", "PublicKey")
+    user_private, credential = generate("sudoku-v2-user", "Credential")
+    listener.update({"key": server_private, "users": [{"key": credential}]})
+    client.update({"server-key": server_public, "key": user_private})
+
+
 def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> dict:
     """Convert a Mihomo server listener dict into an inbound record with a complete client proxy dict."""
     if not isinstance(lst, dict):
@@ -305,13 +321,17 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
         elif lst.get("grpc-service-name"):
             client["network"] = "grpc"
             client["grpc-opts"] = {"grpc-service-name": str(lst["grpc-service-name"])}
-    elif ltype == "trusttunnel":
-        kind = "trusttunnel"
+    elif ltype in ("trusttunnel", "naive"):
+        kind = ltype
         client = {
-            "name": label, "type": "trusttunnel", "server": domain,
+            "name": label, "type": kind, "server": domain,
             "port": port, "username": user, "password": pw, "sni": domain,
             "udp": True,
         }
+        if kind == "naive":
+            network = lst.get("network") or ["tcp"]
+            client.update({"protocol": "quic" if "tcp" not in network else "https" if has_cert else "http",
+                           "udp-over-tcp": True})
     elif ltype == "snell":
         kind = "snell"
         client = snell_client_from_listener(lst, label, ip)
@@ -344,11 +364,24 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
             "name": label, "type": "mieru", "server": ip, "port": port,
             "transport": tr, "username": user, "password": pw, "udp": True,
         }
+    elif ltype in ("sudoku", "soduku") and lst.get("users"):
+        kind = "sudoku"
+        # A listener alone cannot supply the user's private key. Never export the server key.
+        old = (prev or {}).get("listener") or {}
+        saved = (prev or {}).get("client") or {}
+        if (not saved.get("server-key") or not saved.get("key") or not lst.get("key")
+                or old.get("key") != lst["key"] or old.get("users") != lst["users"]):
+            raise ValueError("Sudoku v2 requires matching client credentials")
+        client = {**saved, "name": label, "server": ip, "port": port,
+                  "table-type": lst.get("table-type") or "prefer_ascii"}
     elif ltype in ("sudoku", "soduku"):
         kind = "sudoku"
         priv_k = str(lst.get("key", ""))
-        if prev and isinstance(prev.get("client"), dict) and prev["client"].get("key"):
-            priv_k = prev["client"]["key"]
+        saved = (prev or {}).get("client") or {}
+        if saved.get("server-key") and (prev.get("listener") or {}).get("key") == priv_k:
+            raise ValueError("Sudoku v2 requires user credentials")
+        if saved.get("key") and not saved.get("server-key"):
+            priv_k = saved["key"]
         client = {
             "name": label, "type": "sudoku", "server": ip, "port": port,
             "key": priv_k, "aead-method": str(lst.get("aead-method", "chacha20-poly1305")),
@@ -377,7 +410,7 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
     }
 
 
-def parse_custom_config_state(raw_yaml: str, env: dict = None) -> tuple:
+def parse_custom_config_state(raw_yaml: str, env: dict = None, source_inbounds=None) -> tuple:
     """Parse listeners, proxies, and proxy-providers from a full server YAML config."""
     if env is None:
         env = read_env()
@@ -392,6 +425,9 @@ def parse_custom_config_state(raw_yaml: str, env: dict = None) -> tuple:
         existing_by_name[n["name"]] = rc_inb
     for i in load_inbounds():
         existing_by_name[i["name"]] = i
+    for i in source_inbounds or []:
+        if isinstance(i, dict) and i.get("kind") == "sudoku" and i.get("name"):
+            existing_by_name[i["name"]] = i
 
     raw_listeners = extract_top_level_yaml_section(raw_yaml, "listeners")
     new_inbounds = []
@@ -611,6 +647,15 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
         client = {"name": label, "type": "snell", "server": ip, "port": port,
                   "psk": psk, "version": SNELL_VERSION, "udp": True}
 
+    elif kind == "naive":
+        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or "user"
+        pw = adv("password", _ok_secret, "密码无效（1-128 位，不能有空格）") or secrets.token_urlsafe(18)
+        listener = {**base, "type": "naive", "users": [{"username": user, "password": pw}],
+                    "certificate": CERT, "private-key": KEY, "network": ["tcp", "udp"]}
+        client = {"name": label, "type": "naive", "server": domain, "port": port,
+                  "username": user, "password": pw, "sni": domain, "protocol": "https",
+                  "udp": True, "udp-over-tcp": True}
+
     elif kind == "trusttunnel":
         user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or form.get("tt_user", "").strip() or "user"
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", user):
@@ -676,14 +721,17 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
     elif kind == "sudoku":
         aead = adv("aead", lambda v: v in SUDOKU_AEADS, "不支持的 AEAD 加密") or "chacha20-poly1305"
         table = adv("table", lambda v: v in SUDOKU_TABLES, "不支持的表格类型") or "prefer_ascii"
-        pure_dl = True
-        priv_k, pub_k = sudoku_keypair()
-        listener = {**base, "type": "sudoku", "key": pub_k, "aead-method": aead,
-                    "padding-min": 2, "padding-max": 7, "table-type": table,
-                    "enable-pure-downlink": pure_dl}
+        version = adv("version", lambda v: v in ("1", "2"), "Sudoku 版本无效") or "2"
+        listener = {**base, "type": "sudoku", "table-type": table}
         client = {"name": label, "type": "sudoku", "server": ip, "port": port,
-                  "key": priv_k, "aead-method": aead, "padding-min": 2, "padding-max": 7,
-                  "table-type": table, "enable-pure-downlink": pure_dl, "udp": True}
+                  "table-type": table, "udp": True}
+        if version == "2":
+            _sudoku_v2_keys(listener, client)
+        else:
+            priv_k, pub_k = sudoku_keypair()
+            legacy = {"aead-method": aead, "padding-min": 2, "padding-max": 7, "enable-pure-downlink": True}
+            listener.update(legacy, key=pub_k)
+            client.update(legacy, key=priv_k)
 
     elif kind == "tuic":
         uid = adv("uuid", _ok_uuid, "UUID 格式无效") or str(uuidlib.uuid4())
@@ -828,6 +876,8 @@ def rotate_inbound_credentials(inb: dict) -> dict:
         lst["users"] = {uid: pw}
         cli["uuid"] = uid
         cli["password"] = pw
+    elif kind == "sudoku" and lst.get("users"):
+        _sudoku_v2_keys(lst, cli)
     elif kind == "sudoku":
         priv_k, pub_k = sudoku_keypair()
         lst["key"] = pub_k
@@ -846,7 +896,7 @@ def rotate_inbound_credentials(inb: dict) -> dict:
             u_key = next(iter(lst["users"].keys()))
         lst["users"] = {u_key: pw}
         cli["password"] = pw
-    else:  # trusttunnel, shadowquic, http, socks, mixed
+    else:  # naive, trusttunnel, shadowquic, http, socks, mixed
         pw = secrets.token_urlsafe(18)
         u_name = str(cli.get("username") or "user")
         if isinstance(lst.get("users"), dict) and lst["users"]:

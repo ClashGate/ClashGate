@@ -11,7 +11,7 @@ const {
   busyKey,
   copiedKey,
   showToast,
-  ADV_FIELDS,
+  ADV_FIELDS, visibleFields,
   PROTOCOLS,
   inboundForm,
   showAddInboundModal,
@@ -595,7 +595,7 @@ onMounted(() => {
 
                     <!-- Custom server: options locked by safe defaults can be typed in; blank = default -->
                     <div v-if="state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div v-for="f in ADV_FIELDS[inboundForm.kind]" :key="inboundForm.kind + f.key" :class="{ 'sm:col-span-2': f.wide }">
+                      <div v-for="f in visibleFields" :key="inboundForm.kind + f.key" :class="{ 'sm:col-span-2': f.wide }">
                         <label :for="'adv-' + f.key" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t(f.desc) }}</label>
                         <select
                           v-if="f.options"

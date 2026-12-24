@@ -6,6 +6,8 @@ import localesFa from './locales/fa.json'
 const KEY = 'clashgate_lang'
 export const EN = {
  "复用「添加已有面板」与 SingGate 双向互联并生成出站": "Use Add an existing panel to link SingGate and create outbounds on both sides.",
+ "新增 NaiveProxy，新建 Sudoku 节点默认使用 v2": "Added NaiveProxy. New Sudoku nodes default to v2.",
+ "HTTPS 代理，支持 UDP over TCP，需证书": "HTTPS proxy with UDP over TCP, requires a certificate",
  "修复混合集群回滚、免登和订阅更新，移除独立对接入口": "Fixed rollback, single sign-on and subscription refresh in mixed clusters. Removed separate pairing.",
  "新增 SingGate 双向对接、免登录和兼容节点导入，关于页新增友链": "Added two-way SingGate connection, quick sign-in, compatible node imports, and a related project link on About.",
  "不兼容": "Incompatible",
@@ -555,7 +557,6 @@ export const EN = {
  "更新成员面板": "Update member panel",
  "确定让「{name}」自动更新面板与内核？更新期间对方会短暂重启（约 1 分钟）。": "Update panel and core on “{name}”? That member will restart briefly (~1 minute).",
  "匿名统计": "Anonymous telemetry",
- "已加入客户端的集群节点在对方退群或删节点后自动清理（离线成员仍保留）；备份与恢复不再包含 HTTPS 证书并兼容旧备份；新增隐私优先的服务端匿名统计（TelemetryDeck，不含敏感信息，可在设置页一键关闭）": "Imported cluster client nodes now auto-prune when a peer leaves the cluster or deletes a node (while keeping offline peers); backup & restore now exclude HTTPS certificates while staying compatible with legacy archives; added privacy-first server-side anonymous telemetry (TelemetryDeck, no sensitive data, opt-out toggle in Settings)",
  "打开面板": "Open panel",
  "打开中…": "Opening…",
  "打开面板失败": "Failed to open panel",

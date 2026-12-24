@@ -53,7 +53,9 @@ export function useInbounds(p) {
     snell: [{ key: 'psk', desc: 'PSK', wide: true }],
     anytls: [USER, PW],
     shadowquic: [USER, PW],
+    naive: [USER, PW],
     sudoku: [
+      { key: 'version', desc: '版本', options: [{ value: '', desc: 'v2' }, { value: '1', desc: 'v1' }] },
       { key: 'aead', desc: 'AEAD 加密', options: [{ value: '', desc: 'chacha20-poly1305（默认）' }, { value: 'aes-128-gcm', desc: 'aes-128-gcm' }] },
       { key: 'table', desc: '表格类型', options: [{ value: '', desc: 'prefer_ascii（默认）' }, { value: 'prefer_entropy', desc: 'prefer_entropy' }] },
     ],
@@ -74,7 +76,8 @@ export function useInbounds(p) {
     { value: 'snell', label: 'Snell V6', defaultName: 'SnellV6', desc: '轻量私有协议，内置 PSK 流量整形' },
     { value: 'anytls', label: 'AnyTLS', defaultName: 'AnyTLS', desc: '随机填充与指纹伪装 TLS 协议，需证书' },
     { value: 'shadowquic', label: 'ShadowQUIC', defaultName: 'ShadowQUIC', desc: '免证书 QUIC 协议，内置 JLS 伪装' },
-    { value: 'sudoku', label: 'Sudoku', defaultName: 'Sudoku', desc: '数独流量变换抗审查协议' },
+    { value: 'naive', label: 'NaiveProxy', defaultName: 'NaiveProxy', desc: 'HTTPS 代理，支持 UDP over TCP，需证书' },
+    { value: 'sudoku', label: 'Sudoku v2', defaultName: 'Sudoku', desc: '数独流量变换抗审查协议' },
     { value: 'tuic', label: 'TUIC', defaultName: 'TUIC', desc: '低延迟 QUIC 协议，需证书' },
     { value: 'trusttunnel', label: 'TrustTunnel', defaultName: 'TrustTunnel', desc: 'HTTP/2 与 HTTP/3 隐蔽隧道，需证书' },
     { value: 'mieru', label: 'Mieru', defaultName: 'Mieru', desc: '抗 DPI 流量混淆协议' },
@@ -105,6 +108,9 @@ export function useInbounds(p) {
     adv: advDefaults('vless-reality'),
   })
 
+  const visibleFields = computed(() => (ADV_FIELDS[inboundForm.kind] || []).filter(
+    (f) => f.key !== 'aead' || inboundForm.adv.version === '1'
+  ))
   const currentProtocol = computed(() => PROTOCOL_MAP[inboundForm.kind] || PROTOCOLS[0])
   const currentDefaultName = computed(() => DEFAULT_NAMES[inboundForm.kind] || 'VlessReality')
   // Protocols that show one extra option field (SNI or a select) in the add-node form.
@@ -177,7 +183,7 @@ export function useInbounds(p) {
       req_id: pendingAddReqId,
     }
     if (state.custom_server_enabled) {
-      for (const f of ADV_FIELDS[inboundForm.kind] || []) {
+      for (const f of visibleFields.value) {
         const v = String(inboundForm.adv[f.key] || '').trim()
         if (v) payload['adv_' + f.key] = v
       }
@@ -217,7 +223,7 @@ export function useInbounds(p) {
   }
 
   return {
-    ADV_FIELDS,
+    ADV_FIELDS, visibleFields,
     PROTOCOLS,
     DEFAULT_NAMES,
     PROTOCOL_MAP,

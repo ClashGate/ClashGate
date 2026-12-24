@@ -70,7 +70,7 @@ MCP_TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "description": "Protocol kind (e.g. vless-reality, hysteria2, shadowsocks, anytls, tuic, snell, trusttunnel, shadowquic, mieru, sudoku, http, socks, vless-enc, vless-xhttp)."},
+                "kind": {"type": "string", "description": "Protocol kind (e.g. vless-reality, hysteria2, shadowsocks, anytls, tuic, snell, naive, trusttunnel, shadowquic, mieru, sudoku, http, socks, vless-enc, vless-xhttp)."},
                 "name": {"type": "string"},
                 "port": {"type": ["integer", "string"]},
                 "sni": {"type": "string"},

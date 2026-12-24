@@ -83,7 +83,7 @@ def check_reality_dest(host: str, timeout: float = 6.0):
 
 TYPES = (
     "vless-reality", "vless-enc", "vless-xhttp", "shadowsocks", "hysteria2", "snell",
-    "anytls", "tuic", "trusttunnel", "shadowquic", "mieru", "sudoku", "http", "socks",
+    "anytls", "tuic", "naive", "trusttunnel", "shadowquic", "mieru", "sudoku", "http", "socks",
 )
 DEFAULT_NODE_NAMES = {
     "vless-reality": "VlessReality",
@@ -97,6 +97,7 @@ DEFAULT_NODE_NAMES = {
     "trusttunnel": "TrustTunnel",
     "shadowquic": "ShadowQUIC",
     "mieru": "Mieru",
+    "naive": "NaiveProxy",
     "sudoku": "Sudoku",
     "http": "HTTP",
     "socks": "SOCKS5",
@@ -113,12 +114,13 @@ PROTOCOL_DESCRIPTIONS = {
     "trusttunnel": "基于标准 HTTP/2 与 HTTP/3 的高隐蔽 TLS 隧道协议",
     "shadowquic": "免证书的新一代 QUIC 协议，内置随机 JLS 伪装",
     "mieru": "抗深度包检测（DPI）的混淆传输代理协议",
-    "sudoku": "基于数独流量特征变换与 chacha20 加密的抗审查协议",
+    "naive": "HTTPS 代理，支持 UDP over TCP，需证书",
+    "sudoku": "数独流量变换抗审查协议",
     "http": "通用 HTTP / HTTPS 代理协议",
     "socks": "通用 SOCKS5 代理协议，支持 UDP 转发",
 }
 ANYTLS_FP_POOL = ("chrome", "safari", "firefox", "ios")
-CERT_TYPES = ("hysteria2", "trusttunnel", "anytls", "tuic", "vless-xhttp")
+CERT_TYPES = ("naive", "hysteria2", "trusttunnel", "anytls", "tuic", "vless-xhttp")
 # 1.45: VLESS XHTTP is an advanced node; only the custom server mode offers it.
 CUSTOM_ONLY_TYPES = ("vless-xhttp",)
 XHTTP_MODES = ("auto", "stream-one", "stream-up", "packet-up")
@@ -501,7 +503,7 @@ def port_is_available(port: int, protos=("tcp",)) -> bool:
 def _protos_for_kind(kind: str):
     if kind in ("hysteria2", "tuic", "shadowquic"):
         return ("udp",)
-    if kind in ("shadowsocks", "snell", "trusttunnel", "mieru", "socks"):
+    if kind in ("shadowsocks", "snell", "naive", "sudoku", "trusttunnel", "mieru", "socks"):
         return ("tcp", "udp")
     return ("tcp",)
 

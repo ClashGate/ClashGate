@@ -421,7 +421,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "key": f"inb:{i['id']}",
                 "name": i["name"],
                 "kind": i["kind"],
-                "kind_label": KIND_ZH.get(i["kind"], i["kind"]),
+                "kind_label": ("Sudoku v2" if i["kind"] == "sudoku" and i.get("client", {}).get("server-key")
+                               else KIND_ZH.get(i["kind"], i["kind"])),
                 "port": i["port"],
                 "listening": i["port"] in listening and not is_pending,
                 "pending_reload": is_pending,
