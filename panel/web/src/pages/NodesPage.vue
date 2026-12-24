@@ -293,8 +293,13 @@ onMounted(() => {
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <span class="cg-live" :class="m.ok ? 'is-ok' : 'is-warn'"></span>
               <span class="font-bold text-sm text-slate-900 cg-wrap">{{ m.name || m.url }}</span>
+              <span
+                v-if="m.product === 'singgate'"
+                class="px-2 py-0.5 text-[11px] font-semibold rounded-md border"
+                :class="m.ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-amber-50 text-amber-800 border-amber-200/80'"
+              >SingGate</span>
             </div>
-            <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).length }) }}</span>
+            <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).filter(n => !n.incompatible).length }) }}</span>
             <span v-else-if="m.reason === 'old_version'" class="text-xs text-amber-700">{{ t('版本过低') }}</span>
             <span v-else class="text-xs text-amber-700">{{ t('暂无法获取节点') }}</span>
           </div>
@@ -303,11 +308,14 @@ onMounted(() => {
             {{ m.reason === 'old_version' ? t('对方版本过低，请升级至 v1.60 及以上版本后重试。') : (m.error || t('对方暂不可达，或面板版本较旧暂不支持节点列表接口。')) }}
           </div>
           <div v-else-if="!(m.nodes || []).length" class="px-4 py-3 text-xs text-slate-500">
-            {{ t('该成员暂无入站节点') }}
+            {{ t('无节点') }}
+          </div>
+          <div v-else-if="!(m.nodes || []).some(n => !n.incompatible)" class="px-4 py-3 text-xs text-slate-500">
+            {{ t('所有节点均不兼容') }}
           </div>
           <div v-else class="divide-y divide-slate-100">
             <div
-              v-for="item in m.nodes"
+              v-for="item in (m.nodes || []).filter(n => !n.incompatible)"
               :key="(m.instance || m.name) + ':' + item.key"
               class="px-4 py-3 transition flex flex-wrap items-center justify-between gap-3"
               :class="item.pending_delete ? 'bg-slate-50/60' : 'hover:bg-emerald-50/35'"
@@ -333,8 +341,7 @@ onMounted(() => {
                 </div>
               </div>
 
-              <span v-if="item.incompatible" class="text-xs text-slate-500">{{ t('不兼容') }}</span>
-              <div v-else-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
+              <div v-if="!item.pending_delete" class="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
                 <button
                   type="button"
                   @click="copyClusterNodeConfig(m, item)"
@@ -361,6 +368,9 @@ onMounted(() => {
                   <CgSpinner v-if="busyKey === `cl-del-${m.instance}:${item.key}`" :size="13" inherit />{{ busyKey === `cl-del-${m.instance}:${item.key}` ? t('移出中…') : t('移出客户端') }}
                 </button>
               </div>
+            </div>
+            <div v-if="(m.nodes || []).some(n => n.incompatible)" class="px-4 py-2.5 text-xs text-slate-400">
+              {{ t('其他节点不兼容') }}
             </div>
           </div>
         </div>

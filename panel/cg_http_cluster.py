@@ -319,17 +319,23 @@ class ClusterRoutesMixin:
                 "instance": link.get("instance", ""),
                 "id": link.get("id", ""),
                 "name": link.get("name", ""),
+                "product": link.get("product", ""),
                 "url": link.get("url", ""),
                 "version": ver,
             }
             try:
                 resp = cluster_call(link, "/api/cluster/inbounds", {}, timeout=8)
                 resp_ver = str(resp.get("version") or base["version"]).strip()
-                resp_name = str(resp.get("name") or base["name"]).strip()
-                # Refresh cached version/seen in cluster.json when the peer upgraded.
+                resp_name = str(resp.get("node_name") or resp.get("name") or base["name"]).strip()
+                # Refresh cached version/name/seen in cluster.json when the peer upgraded or renamed.
                 upd = {}
                 if resp_ver and resp_ver != ver:
                     upd["version"] = resp_ver[:16]
+                if resp_name and resp_name != base["name"]:
+                    try:
+                        upd["name"] = validate_peer_name(resp_name)
+                    except ValueError:
+                        pass
                 if not link.get("ok"):
                     upd["ok"] = True
                     upd["error"] = ""
@@ -512,8 +518,6 @@ class ClusterRoutesMixin:
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
-        if link.get("product") == "singgate":
-            return self._cjson(422, {"ok": False, "code": "incompatible"})
         cmd_bin = CLASHGATE_BIN if os.path.isfile(CLASHGATE_BIN) else "/usr/local/bin/clashgate"
         if not os.path.isfile(cmd_bin):
             return self._cjson(500, {"ok": False, "code": "error", "msg": "未找到 clashgate 管理脚本"})

@@ -371,7 +371,12 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <div v-for="m in state.cluster.members" :key="m.id" class="p-4 flex flex-wrap items-center justify-between gap-3">
                       <div class="space-y-1 min-w-0 flex-[1_1_12rem]">
                         <div class="flex items-center gap-2 flex-wrap">
-                          <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}{{ m.product === 'singgate' ? ' · SingGate' : '' }}</span>
+                          <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}</span>
+                          <span
+                            v-if="m.product === 'singgate'"
+                            class="px-2 py-0.5 text-[11px] font-semibold rounded-md border"
+                            :class="m.ok === false || (m.missing && m.missing.length) ? 'bg-amber-50 text-amber-800 border-amber-200/80' : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'"
+                          >SingGate</span>
                           <span
                             v-if="m.ok === false"
                             class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"

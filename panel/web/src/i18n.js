@@ -5,6 +5,10 @@ import localesFa from './locales/fa.json'
 
 const KEY = 'clashgate_lang'
 export const EN = {
+ "优化 SingGate 集群成员名称、绿色状态标签、隐藏不兼容节点并支持远程更新": "Improved SingGate peer names, green status badges, hidden incompatible cluster nodes, and remote upgrades.",
+ "无节点": "No nodes",
+ "所有节点均不兼容": "All nodes are incompatible",
+ "其他节点不兼容": "Other nodes are incompatible",
  "混合集群支持与 SingGate 双向互通 NaiveProxy 节点": "Added bidirectional NaiveProxy support in mixed SingGate clusters.",
  "复用「添加已有面板」与 SingGate 双向互联并生成出站": "Use Add an existing panel to link SingGate and create outbounds on both sides.",
  "移除重复的延迟测试，服务端出站页面的节点卡片更名为「出站节点」": "Removed duplicate latency checks and renamed the card to Outbound nodes.",
