@@ -6,7 +6,7 @@
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.71**. Next version number: **1.72**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.72**. Next version number: **1.73**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -310,8 +310,9 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.69 | Removed residual bridge handlers and UI, fixed mixed enrollment cleanup and ticket revocation, restricted node conversion to compatible options and skipped mixed configuration targets. Test branch only. |
 | 1.70 | Added NaiveProxy with UoT and Sudoku v2 on Mihomo v1.19.36. Fixed certificate path rewriting during sync. |
 | 1.71 | Added transport choices, Sudoku v2 HTTPMask and generated defaults, live outbound latency checks, YAML formatting and enhanced node import. |
+| 1.72 | Removed the duplicate latency card and endpoint. Renamed the manual proxy card to Outbound nodes. |
 
-Next version: **1.72**.
+Next version: **1.73**.
 
 ---
 
@@ -371,3 +372,7 @@ Next version: **1.72**.
 - Both add-node forms offer Sudoku v2 only. Keep existing v1 records, manual YAML and backend compatibility. No migration or version gate. Show transport and HTTPMask directly. Custom mode adds editable fields without a disclosure. Generate valid values for blank fields, never invent a fallback destination. The built-in Sudoku HTTPMask listener serves HTTP over TCP. Disable it for QUIC-only mode. NaiveProxy listens on TCP for HTTPS or UDP for QUIC.
 - Live delay measurements use the local controller and a fixed HTTPS 204 endpoint. Never use draft credentials. Pass keep-fixed=true on group tests. Keep probe network calls and YAML processing outside LOCK.
 - YAML formatting edits only the browser buffer. Use fixed yq expressions with stdin and file/environment operators disabled. Keep JSON-lines compatibility. The owner requested a single combined 1.71 release and skipped tests for this iteration.
+
+### 1.72 on test
+
+- Keep latency testing in the existing dashboard. The ClashGate server outbounds page should not duplicate it or call a separate delay API. Label the manual proxy card “Outbound nodes” and retain “Server outbounds” for the page.

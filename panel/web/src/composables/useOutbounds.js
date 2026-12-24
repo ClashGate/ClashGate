@@ -69,8 +69,8 @@ export function useOutbounds(p) {
 
   function deleteProxy(name) {
     openConfirmDialog({
-      title: t('删除服务端出站'),
-      message: t('确定删除服务端出站「{name}」？', { name }),
+      title: t('删除出站节点'),
+      message: t('确定删除出站节点「{name}」？', { name }),
       confirmText: t('确认删除'),
       tone: 'rose',
       onConfirm: () => postAction('/proxies/delete', { name }, `del-proxy-${name}`),

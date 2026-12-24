@@ -1,1 +1,1 @@
-import{i as e,m as t}from"./shared-Y6OcsyCR.js";t(e).mount(`#app`),document.documentElement.classList.add(`cg-ready`);
+import{p as e,r as t}from"./shared-DnEYlESv.js";e(t).mount(`#app`),document.documentElement.classList.add(`cg-ready`);

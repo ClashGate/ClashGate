@@ -365,7 +365,6 @@ TABLE = [
     ("填充率应在 0 到 1 之间", "Padding rate must be between 0 and 1"),
     ("HTTPMask Host 无效，请填写域名或域名:端口", "Enter a domain or domain:port for HTTPMask Host"),
     ("回落地址应为主机:端口或 HTTP(S) 网址", "Enter a host:port or HTTP(S) URL for fallback"),
-    ("无法读取运行中的出站", "Could not read active outbounds"),
     ("请输入不超过 2 MiB 的 YAML", "Enter YAML up to 2 MiB"),
     ("请稍后重试", "Try again shortly"),
     ("YAML 处理失败，请检查配置和内核版本", "Could not process YAML. Check the configuration and core version."),

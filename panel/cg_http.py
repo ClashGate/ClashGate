@@ -221,55 +221,7 @@ from cg_http_certs import CertRoutesMixin, _CERT_TASK, _CERT_TASK_LOCK
 from cg_mcp import McpRoutesMixin
 
 
-_PROBE_SLOTS = threading.BoundedSemaphore(8)
 _YAML_SLOTS = threading.BoundedSemaphore(2)
-_DELAY_QUERY = "?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000&expected=204"
-
-
-def _delay_inventory():
-    """Return names from the live controller, never credentials, URLs or draft entries."""
-    current = cg_cluster._controller("GET", "/proxies", probe=True)
-    if not isinstance(current, dict) or not isinstance(current.get("proxies"), dict):
-        raise ValueError("无法读取运行中的出站")
-    nodes, groups = [], []
-    for name, info in current["proxies"].items():
-        if not isinstance(info, dict) or not name:
-            continue
-        if isinstance(info.get("all"), list):
-            groups.append({"name": name, "members": info["all"]})
-        elif name not in ("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL"):
-            nodes.append({"name": name, "cluster": is_cluster_outbound(name)})
-    providers = cg_cluster._controller("GET", "/providers/proxies", probe=True) or {}
-    for provider, info in (providers.get("providers") or {}).items():
-        if not isinstance(info, dict) or info.get("vehicleType") == "Compatible":
-            continue
-        for proxy in info.get("proxies") or []:
-            if isinstance(proxy, dict) and proxy.get("name"):
-                nodes.append({"name": proxy["name"], "provider": provider})
-    return {"nodes": nodes, "groups": groups, "providersUnavailable": "providers" not in providers}
-
-
-def _delay_target(form):
-    def segment(key):
-        value = form.get(key, "")
-        if not value or value in (".", "..") or len(value) > 1024 or any(ord(c) < 32 for c in value):
-            raise ValueError("无法读取运行中的出站")
-        return quote(value, safe="")
-
-    name = segment("name")
-    group = form.get("group") == "1"
-    if group:
-        path = f"/group/{name}/delay" + _DELAY_QUERY + "&keep-fixed=true"
-    elif form.get("provider"):
-        path = f"/providers/proxies/{segment('provider')}/{name}/healthcheck" + _DELAY_QUERY
-    else:
-        path = f"/proxies/{name}/delay" + _DELAY_QUERY
-    data = cg_cluster._controller("GET", path, timeout=7, probe=True)
-    if not isinstance(data, dict):
-        raise ValueError("无法读取运行中的出站")
-    if group:
-        return {"delays": {k: v for k, v in data.items() if isinstance(v, int) and v > 0}}
-    return {"delay": data.get("delay") or 0}
 
 
 def _core_yaml(raw, *, as_json=False):
@@ -1089,17 +1041,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_save_custom_config(s, form)
         if path == "/config/reset-template":
             return self.do_reset_template_config(s)
-        if path in ("/api/outbound-delay", "/api/format-yaml"):
+        if path == "/api/format-yaml":
             try:
-                if path == "/api/format-yaml":
-                    payload = {"yaml": _core_yaml(form.get("raw", ""))}
-                else:
-                    if not _PROBE_SLOTS.acquire(blocking=False):
-                        raise ValueError("请稍后重试")
-                    try:
-                        payload = _delay_inventory() if form.get("list") == "1" else _delay_target(form)
-                    finally:
-                        _PROBE_SLOTS.release()
+                payload = {"yaml": _core_yaml(form.get("raw", ""))}
                 return self.send(200, json.dumps({"ok": True, **payload}), "application/json; charset=utf-8")
             except ValueError as e:
                 return self.send(400, json.dumps({"ok": False, "msg": str(e)}), "application/json; charset=utf-8")

@@ -1,5 +1,4 @@
 <script setup>
-import OutboundDelay from '../OutboundDelay.vue'
 import YamlFormat from '../YamlFormat.vue'
 import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
@@ -29,11 +28,10 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
 <template>
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <div class="space-y-4 min-w-0">
-          <OutboundDelay />
           <!-- Manual server outbounds (proxies) -->
           <section class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex items-center gap-2.5">
-              <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务端出站 (proxies)') }}</h2>
+              <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('出站节点') }}</h2>
               <span
                 class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums"
               >
@@ -45,7 +43,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
               v-if="state.proxies.length === 0"
               class="cg-empty py-6 px-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 text-center text-xs text-slate-500"
             >
-              {{ t('暂无手工服务端出站，在下方粘贴单行 JSON 或多行 YAML 即可添加') }}
+              {{ t('暂无出站节点，在下方粘贴单行 JSON 或多行 YAML 即可添加') }}
             </div>
 
             <div
@@ -90,7 +88,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
 
             <form @submit.prevent="submitAddProxies" class="space-y-3">
               <textarea
-                :aria-label="t('服务端出站 (proxies)')"
+                :aria-label="t('出站节点')"
                 v-model="proxiesRaw"
                 name="proxies_raw"
                 dir="ltr"
@@ -104,7 +102,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
                   :disabled="busyKey === 'add-proxies'"
                   class="cg-btn-primary cg-btn-sm"
                 >
-                  <CgSpinner v-if="busyKey === 'add-proxies'" :size="13" light />{{ busyKey === 'add-proxies' ? t('添加中…') : t('添加服务端出站') }}
+                  <CgSpinner v-if="busyKey === 'add-proxies'" :size="13" light />{{ busyKey === 'add-proxies' ? t('添加中…') : t('添加出站节点') }}
                 </button>
                 <YamlFormat v-model="proxiesRaw" />
                 <label
