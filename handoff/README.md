@@ -1,6 +1,6 @@
 # ClashGate Agent Handoff Guide
 
-### 1.69 on test · mixed cluster review
+### 1.75 on test · mixed cluster review
 
 **Cluster → Add an existing panel** takes one HTTPS panel origin and the other panel's password. Either side can start. Both must be able to reach and verify the advertised HTTPS origins. Pair directly, introduce reachable members and install reciprocal server exits. Retain native VLESS Encryption between ClashGate instances. Use AnyTLS for SingGate links. The mixed inbound always exits directly.
 
