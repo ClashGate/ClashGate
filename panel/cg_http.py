@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import socket
+import subprocess
 import ssl
 import threading
 import time
@@ -208,7 +209,7 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
         "deploy_recommended_cert": _recommended_deploy_cert_mode(env),
         "has_cf_token": bool((env.get("CF_TOKEN") or "").strip()),
         "members": [{"id": l["id"], "name": l.get("name", ""), "url": l.get("url", ""), "version": l.get("version", ""),
-                     "ok": l.get("ok", True), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
+                     "ok": l.get("ok", True), "product": l.get("product", "clashgate"), "error": tr(l.get("error", "")), "missing": list(l.get("missing") or []),
                      "created": l.get("created", 0), "seen": l.get("seen", 0)} for l in st["links"]],
         "pending": [{"id": cluster_pending_id(p), "name": p.get("name", ""), "url": p.get("url", ""), "error": tr(p.get("error", ""))}
                     for p in st["pending"]],
@@ -218,6 +219,57 @@ def public_cluster_state(locked: bool, lang: str = "zh") -> dict:
 from cg_http_cluster import ClusterRoutesMixin
 from cg_http_certs import CertRoutesMixin, _CERT_TASK, _CERT_TASK_LOCK
 from cg_mcp import McpRoutesMixin
+
+
+_YAML_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _core_yaml(raw, *, as_json=False):
+    """Only fixed expressions. The text being edited is data on stdin, never a command."""
+    if not raw.strip() or len(raw.encode()) > 2 * 1024 * 1024:
+        raise ValueError("请输入不超过 2 MiB 的 YAML")
+    cmd = [resolve_mihomo_bin(), "yq", "eval", "--security-disable-env-ops", "--security-disable-file-ops",
+           "-M", "-p", "yaml", "-o", "json" if as_json else "yaml", "-I", "0" if as_json else "2",
+           "explode(.)" if as_json else '(.. | select(kind == "map" or kind == "seq")) style = ""', "-"]
+    if not _YAML_SLOTS.acquire(blocking=False):
+        raise ValueError("请稍后重试")
+    try:
+        result = subprocess.run(cmd, input=raw, capture_output=True, encoding="utf-8", errors="replace", timeout=6)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("YAML 处理失败，请检查配置和内核版本") from None
+    finally:
+        _YAML_SLOTS.release()
+    if result.returncode or not result.stdout.strip():
+        line = re.search(r"\bline\s+(\d+)\b", result.stderr)
+        if line:
+            raise ValueError(f"YAML 语法错误（第 {line[1]} 行）")
+        raise ValueError("YAML 处理失败，请检查配置和内核版本")
+    if len(result.stdout.encode()) > 8 * 1024 * 1024:
+        raise ValueError("YAML 展开后过大")
+    return result.stdout
+
+
+def _import_proxies(raw):
+    # Preserve the panel's JSON-lines input. Resolve YAML aliases and block scalars
+    # before passing the resulting nodes through the existing field validation.
+    if re.search(r"(?m)(?:^|\s)[&*][\w.-]+|:\s*[|>][+-]?\s*$|^\s*<<:", raw):
+        try:
+            expanded = json.loads(_core_yaml(raw, as_json=True))
+        except json.JSONDecodeError:
+            raise ValueError("YAML 处理失败，请检查配置和内核版本") from None
+        return parse_mihomo_proxies(json.dumps(expanded, ensure_ascii=False))
+    try:
+        return parse_mihomo_proxies(raw)
+    except ValueError as original:
+        if not raw.strip() or re.match(r"^\s*[A-Za-z][\w+.-]*://", raw):
+            raise
+        try:
+            expanded = json.loads(_core_yaml(raw, as_json=True))
+        except (ValueError, RecursionError):
+            raise original
+        if not isinstance(expanded, (list, dict)):
+            raise original
+        return parse_mihomo_proxies(json.dumps(expanded, ensure_ascii=False))
 
 
 class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequestHandler):
@@ -421,7 +473,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 "key": f"inb:{i['id']}",
                 "name": i["name"],
                 "kind": i["kind"],
-                "kind_label": KIND_ZH.get(i["kind"], i["kind"]),
+                "kind_label": ("Sudoku v2" if i["kind"] == "sudoku" and i.get("client", {}).get("server-key")
+                               else KIND_ZH.get(i["kind"], i["kind"])),
                 "port": i["port"],
                 "listening": i["port"] in listening and not is_pending,
                 "pending_reload": is_pending,
@@ -988,6 +1041,12 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_save_custom_config(s, form)
         if path == "/config/reset-template":
             return self.do_reset_template_config(s)
+        if path == "/api/format-yaml":
+            try:
+                payload = {"yaml": _core_yaml(form.get("raw", ""))}
+                return self.send(200, json.dumps({"ok": True, **payload}), "application/json; charset=utf-8")
+            except ValueError as e:
+                return self.send(400, json.dumps({"ok": False, "msg": str(e)}), "application/json; charset=utf-8")
         if path == "/api/convert-readable":
             return self.do_convert_readable(form)
         m = re.fullmatch(r"/inbounds/([0-9a-f]{12})/delete", path)
@@ -1007,7 +1066,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
     def do_convert_readable(self, form):
         raw = form.get("raw", "")
         try:
-            items = parse_mihomo_proxies(raw)
+            items = _import_proxies(raw)
             readable = "proxies:\n" + dump_yaml_proxies(items)
             single = "proxies:\n" + "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in items)
             payload = {"ok": True, "count": len(items), "readable": readable.rstrip("\n"), "single": single}
@@ -1605,9 +1664,12 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
 
     def do_add_proxies(self, s, form):
         raw = form.get("proxies_raw", "")
+        try:
+            added = _import_proxies(raw)
+        except Exception as e:
+            return self.respond_mutation(s, f"添加服务端 proxies 节点失败：{e}", False)
         with LOCK:
             try:
-                added = parse_mihomo_proxies(raw)
                 taken = cluster_proxy_names()
                 for p in added:
                     if p["name"] in taken or is_cluster_outbound(p["name"]):

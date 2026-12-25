@@ -5,7 +5,7 @@
 # MIHOMO_BIN overrides the core binary; otherwise the pinned version is downloaded to tests/.cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MIHOMO_VERSION=v1.19.34
+MIHOMO_VERSION=v1.19.36
 BUILD=1
 [[ ${1:-} == --no-build ]] && BUILD=0
 step() { printf '\n== %s\n' "$*"; }

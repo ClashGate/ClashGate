@@ -1,6 +1,12 @@
 # ClashGate Agent Handoff Guide
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current version: **1.65**. Next version number: **1.66**. Public repository: https://github.com/ClashGate/ClashGate
+### 1.69 on test · mixed cluster review
+
+**Cluster → Add an existing panel** takes one HTTPS panel origin and the other panel's password. Either side can start. Both must be able to reach and verify the advertised HTTPS origins. Pair directly, introduce reachable members and install reciprocal server exits. Retain native VLESS Encryption between ClashGate instances. Use AnyTLS for SingGate links. The mixed inbound always exits directly.
+
+This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
+
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.75**. Next version number: **1.76**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -46,7 +52,7 @@ The default certificate source is the Let's Encrypt production environment (`TLS
 
 Subscription URL: `https://<domain>:<panel-port>/sub/<token>/mihomo.yaml` (the filename `mihomo.yaml` is allowed).
 
-Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsocks, Hysteria2, Snell v6, AnyTLS, TUIC, TrustTunnel, ShadowQUIC, Mieru, Sudoku, HTTP, SOCKS5. Custom server mode also offers VLESS XHTTP (`CUSTOM_ONLY_TYPES`).
+Inbound protocols the panel can add: VLESS Reality, VLESS Encryption, Shadowsocks, Hysteria2, Snell v6, AnyTLS, TUIC, TrustTunnel, ShadowQUIC, Mieru, NaiveProxy, Sudoku v2, HTTP, SOCKS5. Custom server mode also offers VLESS XHTTP (`CUSTOM_ONLY_TYPES`).
 
 ### systemd units
 
@@ -155,7 +161,7 @@ Hidden flags for development and testing (do not put these in user docs): `--dom
 - Mihomo v1.19 uses `geoip.metadb` (do not rely only on the older `country.mmdb`). Install and `clashgate update` both call `ensure_geodata`, which pre-downloads `geoip.metadb`, `GeoSite.dat`, and `ASN.mmdb` into `/etc/clashgate` with system curl. Panel startup and `validate_config` also fill in any missing files.
 - When the panel or scripts run `mihomo -t`, they must **symlink** these geo files (and certs, ruleset, and similar) into the temporary directory. The core must not download them during validation (its built-in DNS may fail to resolve at that point).
 
-The core version pinned by the test suite is `MIHOMO_VERSION` in `tests/run.sh` (currently `v1.19.34`).
+The core version pinned by the test suite is `MIHOMO_VERSION` in `tests/run.sh` (currently `v1.19.36`).
 
 ---
 
@@ -298,12 +304,27 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.63 | Cluster SSO quick-open: a member asks this panel (`/api/cluster/sso`, link-authenticated) for a single-use token (`cluster_issue_sso_token`: short TTL, at most 64 outstanding) and opens `/cluster-login?token=`, which creates a session bound to that member (`cluster_peer`); `session()` drops it as soon as the member is gone from `cluster.json`, and an existing password session is kept. SSH one-click deploy (`cg_deploy.py`, cluster page): the system `ssh` client (password through `SSH_ASKPASS`, key through a 0600 temp file, `sudo -n` for non-root), optional Cloudflare A / AAAA records, the non-interactive installer, optional copy of this panel's config (`build_deploy_config_bundle`), then pairing into the cluster; the certificate mode is recommended per target (`deploy_recommended_cert`). Home page server info card (`host_info`) and status-rail polish. The cluster-wide password sync added here was reverted in 1.64. |
 | 1.64 | Cluster config sync (cluster page): `/cluster/sync-config` sends `build_cluster_sync_bundle()` to the chosen members, each confirmed with that member's own panel password (checked on the member, rate-limited like logins); the member applies it with `apply_cluster_sync_bundle()`, which keeps its certificates, IP / domain, panel port, node name, cluster links and imported cluster client nodes, moves conflicting node ports (reported back) and rolls everything back if `mihomo -t` or the reload fails; the login password hash is replaced only after a successful apply, and other sessions are revoked. Changing the panel password changes only this panel again. Status rail: the pending card is gone (three fixed columns; a banner below when drafts exist). Server info card trimmed (empty IPv4 / IPv6 rows hidden). |
 | 1.65 | Bug fixes. i18n: about 65 messages from 1.60-1.64 (backup, SSH deploy, config sync, member upgrade, MCP toggle, `重载失败：{}`) had no `TABLE` entry and showed in Chinese on en / ru / fa panels; added, plus `请求体过大（超过 {}MB 限制）` (the 16 MB routes) and the deploy auto-join failure with its password note; new guard test `test_user_messages_are_translated`. Backups never carry the cluster identity: `cluster.json`, `listeners.cluster.yaml` and `proxies.cluster.yaml` are not exported and are skipped when an older archive has them (`_BACKUP_MACHINE_FILES`); cluster entries are stripped from the exported `config.yaml` / `custom_config.yaml` and imported member nodes from `client_routing.json` (`_export_bytes`); on restore the target keeps its node name and imported cluster client nodes, a custom config gets the target's cluster entries (`custom_conf_with_cluster`) and routing files lose references to members the target does not have (`_sanitize_routing_yaml_for_target`) (`_for_this_machine`). SSH deploy checks host keys: `StrictHostKeyChecking=accept-new` with `/etc/clashgate/ssh_known_hosts` (trust on first use); a changed key stops with the `ssh-keygen -R` command to run after a reinstall. Two stale tests fixed (the cluster job handler moved to `cg_http_cluster.py`; the IP-certificate retry is `5 * 3600`, below the 6 h timer minus its 30 min jitter). This guide restored (deleted in 1.63) with the note at the top. |
+| 1.66 | Historical separate enrollment and related-project card. The separate enrollment has been removed. |
+| 1.67 | Historical directory and mediated quick-open. Retired. |
+| 1.68 | Restored Add an existing panel and introduced direct mixed membership with AnyTLS exits. |
+| 1.69 | Removed residual bridge handlers and UI, fixed mixed enrollment cleanup and ticket revocation, restricted node conversion to compatible options and skipped mixed configuration targets. Test branch only. |
+| 1.70 | Added NaiveProxy with UoT and Sudoku v2 on Mihomo v1.19.36. Fixed certificate path rewriting during sync. |
+| 1.71 | Added transport choices, Sudoku v2 HTTPMask and generated defaults, live outbound latency checks, YAML formatting and enhanced node import. |
+| 1.72 | Removed the duplicate latency card and endpoint. Renamed the manual proxy card to Outbound nodes. |
+| 1.73 | Added bidirectional NaiveProxy support (`https` / `quic` + `udp-over-tcp`) to mixed SingGate/ClashGate cluster inventory (`panel/cg_cluster_nodes.py`), paired with SingGate `v0.45-test.5`. |
 
-Next version: **1.66**.
+| 1.74 | Synced SingGate peer machine names, added green-status SingGate badges, hid incompatible cluster nodes with concise placeholders, and allowed SingGate peers to trigger remote upgrade. |
+| 1.75 | Stopped generating cross-product AnyTLS listeners (`cg-cluster-anytls`) and `|Cluster` proxy outbounds for `singgate` peers in `panel/cg_cluster.py`, preserving native ClashGate ↔ ClashGate VLESS Enc mesh (paired with SingGate `v0.45-test.7`). |
+
+Next version: **1.76**.
 
 ---
 
 ## 9. Deferred / do not
+
+- **Maintenance mode & no cross-product AnyTLS relays (owner decision, 1.75):** ClashGate is now in maintenance mode while primary feature development focuses on SingGate. Do NOT generate AnyTLS listeners or `|Cluster` outbounds for `singgate` peers (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; `SingGate ↔ SingGate` keeps native AnyTLS mesh; cross-product pairing remains panel-management-only for SSO open panel, remote upgrade, and node inventory).
+- **Testing pace:** for ordinary iterations, run only the checks relevant to the change. Before publishing a Release, verify the build and the main user flow; do not repeat the full suite without a specific reason.
+
 
 - **Keep `handoff/README.md`** (owner decision, 1.65): see the note at the top. A cleanup must not remove it.
 - **The cluster belongs to the machine, not to its configuration** (owner decision, 1.65): backups and cluster config sync never carry `cluster.json`, the cluster fragments, the node name or the imported cluster client nodes. Restoring or syncing onto another server must not give it this server's identity or links.
@@ -334,3 +355,29 @@ Next version: **1.66**.
 - Do not add features, options, subcommands, or extra scope on your own. Do not do work that was not requested.
 - Do not rewrite user docs to “explain the design”; keep them short. This handoff guide is for agents; do not copy its process notes into the README.
 - This repository is public: do not put private server addresses, domains, passwords, accounts, or internal tooling details in the repo.
+
+
+### Mixed cluster behavior and verification in 1.69
+
+- Treat membership as a direct link. The old keyed bridge and its directory did not create direct exits between all members. Do not restore those routes, endpoints, stored sessions or configuration instructions.
+- The existing cluster protocol uses hello and join with a reverse origin check. Reserve the AnyTLS port in memory until the join commits. Keep one listener with separate per-member credentials. Never replace a live mixed link on a duplicate join. Roll back a failed attempt with its own link key. One-time introduction tickets depend on a current sponsor.
+- Member removal broadcasts forget and asks the target to leave all links. Leaving disconnects only the departing machine. Online checks reconcile stale links. Keep signed-in password sessions intact during quick-open and revoke membership-bound sessions when their link disappears. SSH deployment still needs SSH credentials.
+- Config sync verifies the destination password per selected ClashGate member and includes the source password. Preserve certificate and cluster identity. Skip SingGate targets before requiring passwords or sending any bundle. Never send mixed upgrades. Incompatible nodes are marked and cannot be imported or copied. Keep unavailable snapshots distinct from confirmed deletions. Refresh compatible imported nodes from the authenticated source.
+- `panel/cg_cluster_nodes.py` is the common node conversion boundary. Keep the standard-library module in deployments and rebuild the tracked Vue assets for UI changes. Check `tests/test_cluster_nodes.py`, the relevant cluster, version and SSO cases in `tests/test_panel.py`, the guard and i18n checks.
+- The paired SingGate test `TestExistingPanelClashGateInterop` accepts `CLASHGATE_FIXTURE_REPO`, `SINGGATE_TEST_CORE` and `MIHOMO_TEST_CORE`. It uses loopback HTTPS with a trusted test certificate. The OS reload hooks and public addressing are replaced. Both directions of joining, introductions, one-time SSO, mixed sync exclusion and removal were checked. Separately, real sing-box 1.14.10 and Mihomo 1.19.35 carried TCP payloads in both directions through the rendered AnyTLS exits with local certificates and test inputs.
+- The ClashGate native four-panel scenario also passed with real Mihomo traffic. The local runner used one loopback address with distinct ports, local geo files and explicit proxy routing for the test target. Public ACME, cloud firewalls, live deployments and cross-core UDP remain unverified.
+
+### Protocol defaults in 1.70
+
+- New Sudoku nodes default to v2. Keep existing v1 nodes on v1 during rotation. Only custom mode offers v1 creation. A v2 listener stores a private key and user credentials. Preserve the matching client record during custom edits and sync. Never copy a v2 listener key into a subscription.
+- NaiveProxy uses the panel certificate, HTTPS and UDP over TCP. The listener also accepts QUIC. Test both protocols with Mihomo v1.19.36 or later.
+
+### 1.71 on test
+
+- Both add-node forms offer Sudoku v2 only. Keep existing v1 records, manual YAML and backend compatibility. No migration or version gate. Show transport and HTTPMask directly. Custom mode adds editable fields without a disclosure. Generate valid values for blank fields, never invent a fallback destination. The built-in Sudoku HTTPMask listener serves HTTP over TCP. Disable it for QUIC-only mode. NaiveProxy listens on TCP for HTTPS or UDP for QUIC.
+- Live delay measurements use the local controller and a fixed HTTPS 204 endpoint. Never use draft credentials. Pass keep-fixed=true on group tests. Keep probe network calls and YAML processing outside LOCK.
+- YAML formatting edits only the browser buffer. Use fixed yq expressions with stdin and file/environment operators disabled. Keep JSON-lines compatibility. The owner requested a single combined 1.71 release and skipped tests for this iteration.
+
+### 1.72 on test
+
+- Keep latency testing in the existing dashboard. The ClashGate server outbounds page should not duplicate it or call a separate delay API. Label the manual proxy card “Outbound nodes” and retain “Server outbounds” for the page.

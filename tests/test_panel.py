@@ -64,6 +64,9 @@ def frontend_script_text():
 def mihomo_t(path, home=None):
     home = home or tempfile.mkdtemp()
     os.makedirs(home + "/ui", exist_ok=True)
+    for name in ("geoip.metadb", "GeoSite.dat", "ASN.mmdb"):
+        if os.path.isfile(CS + "/" + name) and not os.path.lexists(home + "/" + name):
+            os.symlink(CS + "/" + name, home + "/" + name)
     r = subprocess.run([MIHOMO, "-t", "-d", home, "-f", path], capture_output=True, text=True, timeout=180)
     return r.returncode, (r.stdout + r.stderr)[-800:]
 
@@ -85,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -421,6 +424,55 @@ class CustomInboundOptionsTest(unittest.TestCase):
         form.update({"adv_" + k: v for k, v in adv.items()})
         return P.build_inbound(kind, form, self.env, advanced=advanced)
 
+    def test_sudoku_versions(self):
+        import cg_deploy
+        for advanced in (True, False):
+            node = self.build("sudoku", advanced=advanced)
+            lst, cli = node["listener"], node["client"]
+            self.assertNotIn("aead-method", cli)
+            self.assertEqual(len({lst["key"], lst["users"][0]["key"], cli["key"], cli["server-key"]}), 4)
+            with self.assertRaises(ValueError):
+                P.listener_to_inbound(lst, self.env)
+            with self.assertRaises(ValueError):
+                P.listener_to_inbound(dict(lst, users=[]), self.env, {node["name"]: node})
+            raw = "listeners:\n" + P.dump_yaml_proxies([lst])
+            parsed, _, _ = P.parse_custom_config_state(raw, self.env, source_inbounds=[node])
+            self.assertEqual(parsed[0]["client"], cli)
+            synced = cg_deploy._adapt_inbound_for_target(node, 32123, "192.0.2.1", "example.org")
+            self.assertEqual(synced["listener"]["key"], lst["key"])
+            self.assertEqual(synced["client"]["server"], "192.0.2.1")
+            self.assertNotIn("certificate", synced["listener"])
+            self.assertEqual(P.listener_to_inbound(lst, self.env, {node["name"]: node})["client"], cli)
+            updated = P.rotate_inbound_credentials(node)
+            for key in ("key", "server-key"):
+                self.assertNotEqual(updated["client"][key], cli[key])
+            self.assertNotEqual(updated["listener"]["users"], lst["users"])
+            with self.assertRaises(ValueError):
+                P.listener_to_inbound(updated["listener"], self.env, {node["name"]: node})
+        legacy = self.build("sudoku", version="1")
+        updated = P.rotate_inbound_credentials(legacy)
+        self.assertNotIn("users", updated["listener"])
+        self.assertNotIn("server-key", updated["client"])
+        self.assertNotEqual(legacy["client"]["key"], updated["client"]["key"])
+        with self.assertRaises(ValueError):
+            self.build("sudoku", version="3")
+
+    def test_naive_proxy(self):
+        import cg_deploy
+        node = self.build("naive", username="alice")
+        lst, cli = node["listener"], node["client"]
+        self.assertEqual(lst["users"], [{"username": "alice", "password": cli["password"]}])
+        self.assertEqual(cli["protocol"], "https")
+        self.assertTrue(cli["udp"] and cli["udp-over-tcp"])
+        self.assertEqual(P.listener_to_inbound(lst, self.env)["client"], cli)
+        updated = P.rotate_inbound_credentials(node)
+        self.assertNotEqual(updated["client"]["password"], cli["password"])
+        self.assertEqual(updated["listener"]["users"][0]["password"], updated["client"]["password"])
+        synced = cg_deploy._adapt_inbound_for_target(node, 32123, "192.0.2.1", "example.org")
+        self.assertEqual(synced["client"]["sni"], "example.org")
+        self.assertEqual(synced["listener"]["private-key"], P.KEY)
+        self.assertNotIn("key", synced["listener"])
+
     def test_typed_options_are_used(self):
         ss = self.build("shadowsocks", cipher="chacha20-ietf-poly1305", **{"pass" + "word": "my-pass"})
         self.assertEqual((ss["listener"]["cipher"], ss["listener"]["password"]), ("chacha20-ietf-poly1305", "my-pass"))
@@ -439,7 +491,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         self.assertNotIn("encryption", vr["client"])
         so = self.build("socks", username="alice", **{"pass" + "word": "pw-alice"})
         self.assertEqual(so["listener"]["users"], [{"username": "alice", "password": "pw-alice"}])
-        su = self.build("sudoku", aead="aes-128-gcm", table="prefer_entropy")
+        su = self.build("sudoku", version="1", aead="aes-128-gcm", table="prefer_entropy")
         self.assertEqual((su["listener"]["aead-method"], su["listener"]["table-type"]), ("aes-128-gcm", "prefer_entropy"))
 
     def test_blank_or_not_custom_keeps_the_defaults(self):
@@ -1275,7 +1327,7 @@ class ClusterTest(unittest.TestCase):
         self.assertEqual(json.loads(read(P.CLUSTER_JSON))["inbound"]["port"], a["port"])
         self.assertIn(a["port"], P.used_ports(P.read_env()))
         src = read(os.path.join(REPO, "panel/cg_cluster.py")) + read(os.path.join(REPO, "panel/cg_http_cluster.py"))
-        self.assertEqual(src.count('"in": {"uuid": inb["uuid"]}'), 2)   # cluster_pair and the join handler
+        self.assertEqual(src.count('else {"uuid": inb["uuid"]}'), 2)   # native branch in cluster_pair and join
         self.assertNotIn('"in": {k: inb[k]', src)
 
     def test_old_links_move_to_the_shared_inbound(self):
@@ -1487,6 +1539,8 @@ class ClusterTest(unittest.TestCase):
         self.assertIn('rel="noopener noreferrer"', page)
         # 1.46: link to the project's repository; the credits show the projects' own logos, bundled
         # (the CSP allows images from the panel only)
+        self.assertLess(page.index('id="about-friends"'), page.index("{{ t('鸣谢') }}"))
+        self.assertIn('href="https://github.com/ClashGate/SingGate"', page)
         self.assertIn("const REPO_URL = 'https://github.com/ClashGate/ClashGate'", page)
         self.assertIn(':href="REPO_URL" target="_blank" rel="noopener noreferrer"', page)
         for logo in ("mihomo.png", "xray.png"):

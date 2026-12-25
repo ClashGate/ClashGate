@@ -11,7 +11,7 @@ const {
   busyKey,
   copiedKey,
   showToast,
-  ADV_FIELDS,
+  ADV_FIELDS, visibleFields,
   PROTOCOLS,
   inboundForm,
   showAddInboundModal,
@@ -94,6 +94,15 @@ const nodeCounts = computed(() => {
   for (const i of state.inbounds) c[nodeState(i)] += 1
   return c
 })
+
+function fieldPlaceholder(key) {
+  if (key === 'host') return t('留空使用本机域名')
+  if (key === 'fallback') return t('留空不启用')
+  if (key === 'httpmask_host') return t('留空随机抽取内置域名')
+  if (key === 'conns') return t('留空随机 2–4')
+  if (key === 'padding_rate') return t('留空随机 0.01–0.05')
+  return t('留空自动生成')
+}
 
 // Smooth height animation when switching protocols inside the modal.
 const optWrapEl = ref(null)
@@ -284,8 +293,13 @@ onMounted(() => {
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <span class="cg-live" :class="m.ok ? 'is-ok' : 'is-warn'"></span>
               <span class="font-bold text-sm text-slate-900 cg-wrap">{{ m.name || m.url }}</span>
+              <span
+                v-if="m.product === 'singgate'"
+                class="px-2 py-0.5 text-[11px] font-semibold rounded-md border"
+                :class="m.ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-amber-50 text-amber-800 border-amber-200/80'"
+              >SingGate</span>
             </div>
-            <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).length }) }}</span>
+            <span v-if="m.ok" class="text-xs text-slate-500 tabular-nums">{{ t('{n} 个节点', { n: (m.nodes || []).filter(n => !n.incompatible).length }) }}</span>
             <span v-else-if="m.reason === 'old_version'" class="text-xs text-amber-700">{{ t('版本过低') }}</span>
             <span v-else class="text-xs text-amber-700">{{ t('暂无法获取节点') }}</span>
           </div>
@@ -294,11 +308,14 @@ onMounted(() => {
             {{ m.reason === 'old_version' ? t('对方版本过低，请升级至 v1.60 及以上版本后重试。') : (m.error || t('对方暂不可达，或面板版本较旧暂不支持节点列表接口。')) }}
           </div>
           <div v-else-if="!(m.nodes || []).length" class="px-4 py-3 text-xs text-slate-500">
-            {{ t('该成员暂无入站节点') }}
+            {{ t('无节点') }}
+          </div>
+          <div v-else-if="!(m.nodes || []).some(n => !n.incompatible)" class="px-4 py-3 text-xs text-slate-500">
+            {{ t('所有节点均不兼容') }}
           </div>
           <div v-else class="divide-y divide-slate-100">
             <div
-              v-for="item in m.nodes"
+              v-for="item in (m.nodes || []).filter(n => !n.incompatible)"
               :key="(m.instance || m.name) + ':' + item.key"
               class="px-4 py-3 transition flex flex-wrap items-center justify-between gap-3"
               :class="item.pending_delete ? 'bg-slate-50/60' : 'hover:bg-emerald-50/35'"
@@ -351,6 +368,9 @@ onMounted(() => {
                   <CgSpinner v-if="busyKey === `cl-del-${m.instance}:${item.key}`" :size="13" inherit />{{ busyKey === `cl-del-${m.instance}:${item.key}` ? t('移出中…') : t('移出客户端') }}
                 </button>
               </div>
+            </div>
+            <div v-if="(m.nodes || []).some(n => n.incompatible)" class="px-4 py-2.5 text-xs text-slate-400">
+              {{ t('其他节点不兼容') }}
             </div>
           </div>
         </div>
@@ -499,7 +519,7 @@ onMounted(() => {
               <div ref="optWrapEl" class="cg-opt-wrap">
                 <div ref="optInnerEl" class="pb-1">
                   <div
-                    v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
+                    v-if="sniEditable || ['tuic', 'trusttunnel', 'mieru', 'naive', 'sudoku', 'http', 'socks'].includes(inboundForm.kind) || (state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length)"
                     class="pt-4 space-y-4"
                   >
                     <div v-if="sniEditable">
@@ -515,7 +535,7 @@ onMounted(() => {
                       />
                     </div>
 
-                    <!-- Non-locked protocol options (TUIC / TrustTunnel / Mieru / HTTP / SOCKS5) -->
+                    <!-- Transport options available in both server modes -->
                     <template v-if="inboundForm.kind === 'tuic'">
                       <div>
                         <label for="tuic_cc" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('拥塞控制') }}</label>
@@ -546,6 +566,48 @@ onMounted(() => {
                         </select>
                       </div>
                     </template>
+
+                    <div v-else-if="inboundForm.kind === 'naive'">
+                      <label for="naive_protocol" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('传输协议') }}</label>
+                      <select
+                        id="naive_protocol"
+                        v-model="inboundForm.naive_protocol"
+                        name="naive_protocol"
+                        class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                      >
+                        <option value="https">{{ t('HTTPS（默认）') }}</option>
+                        <option value="quic">QUIC (HTTP/3)</option>
+                      </select>
+                    </div>
+
+                    <div v-else-if="inboundForm.kind === 'sudoku'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label for="sudoku_udp_mode" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('传输协议') }}</label>
+                        <select
+                          id="sudoku_udp_mode"
+                          v-model="inboundForm.sudoku_udp_mode"
+                          name="sudoku_udp_mode"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                        >
+                          <option value="on">{{ t('TCP + UDP（默认）') }}</option>
+                          <option value="off">{{ t('仅 TCP') }}</option>
+                          <option value="force">{{ t('仅 QUIC') }}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="sudoku_httpmask" class="block text-xs font-semibold text-slate-700 mb-1.5">HTTPMask</label>
+                        <select
+                          id="sudoku_httpmask"
+                          v-model="inboundForm.sudoku_httpmask"
+                          name="sudoku_httpmask"
+                          :disabled="inboundForm.sudoku_udp_mode === 'force'"
+                          class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 disabled:opacity-60"
+                        >
+                          <option value="0">{{ inboundForm.sudoku_udp_mode === 'force' ? t('仅 QUIC 时不可用') : t('关闭（默认）') }}</option>
+                          <option value="1">{{ t('启用') }}</option>
+                        </select>
+                      </div>
+                    </div>
 
                     <template v-else-if="inboundForm.kind === 'mieru'">
                       <div>
@@ -594,7 +656,7 @@ onMounted(() => {
 
                     <!-- Custom server: options locked by safe defaults can be typed in; blank = default -->
                     <div v-if="state.custom_server_enabled && (ADV_FIELDS[inboundForm.kind] || []).length" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div v-for="f in ADV_FIELDS[inboundForm.kind]" :key="inboundForm.kind + f.key" :class="{ 'sm:col-span-2': f.wide }">
+                      <div v-for="f in visibleFields" :key="inboundForm.kind + f.key" :class="{ 'sm:col-span-2': f.wide }">
                         <label :for="'adv-' + f.key" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t(f.desc) }}</label>
                         <select
                           v-if="f.options"
@@ -611,7 +673,11 @@ onMounted(() => {
                           dir="ltr"
                           autocomplete="off"
                           spellcheck="false"
-                          :placeholder="f.key === 'host' ? t('留空使用本机域名') : t('留空自动生成')"
+                          :type="f.step ? 'number' : 'text'"
+                          :min="f.min"
+                          :max="f.max"
+                          :step="f.step"
+                          :placeholder="fieldPlaceholder(f.key)"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 font-mono"
                         />
                       </div>

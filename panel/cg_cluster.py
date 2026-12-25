@@ -15,6 +15,9 @@ import uuid as uuidlib
 from urllib.parse import urlparse
 
 
+from cg_cluster_nodes import mixed_client, validate_snapshot
+
+
 def bind():
     """Pull path constants and helpers from the loaded panel module.
 
@@ -46,6 +49,8 @@ def bind():
 # with a one-time ticket, so no further passwords are needed). Requests between panels are HTTPS with
 # normal certificate verification, and each side checks that the other's announced panel URL really
 # reaches it (hello + instance id) before it writes an outbound for it.
+CLUSTER_ANYTLS = 1
+CLUSTER_ANYTLS_LISTENER = "cg-cluster-anytls"
 CLUSTER_PROTOCOL = 2          # 2: two-way links and full mesh (1 was the one-way pre-release)
 CLUSTER_MIN_VERSION = "1.15"
 CLUSTER_LISTENER_PREFIX = "cg-cluster-"
@@ -69,7 +74,7 @@ CLUSTER_TICKET_TTL = 300
 CLUSTER_TOMBSTONE_TTL = 30 * 86400
 CLUSTER_SSO_TTL = 60
 _CLUSTER_OP_LOCK = threading.Lock()   # one user-started cluster job at a time (never held with LOCK while waiting on a remote)
-_CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry); in memory only
+_CLUSTER_TICKETS = {}                 # sha256(ticket) -> (instance allowed to join, expiry, sponsor); in memory only
 _CLUSTER_TICKETS_LOCK = threading.Lock()
 _CLUSTER_SSO_TOKENS = {}              # sha256(token) -> (peer_instance, expiry); single-use in memory only
 _CLUSTER_SSO_LOCK = threading.Lock()
@@ -101,6 +106,9 @@ def load_cluster() -> dict:
             if (isinstance(inb, dict) and isinstance(inb.get("port"), int) and 1 <= inb["port"] <= 65535
                     and _ENC_RE.fullmatch(str(inb.get("decryption") or "")) and _ENC_RE.fullmatch(str(inb.get("encryption") or ""))):
                 out["inbound"] = {k: inb[k] for k in ("port", "decryption", "encryption")}
+            port = raw.get("anytls_port")
+            if isinstance(port, int) and 1 <= port <= 65535:
+                out["anytls_port"] = port
             now = time.time()
             out["removed"] = {k: v for k, v in (raw.get("removed") or {}).items()
                               if _INST_RE.fullmatch(str(k)) and isinstance(v, (int, float)) and now - v < CLUSTER_TOMBSTONE_TTL}
@@ -236,6 +244,10 @@ def cluster_instance_id() -> str:
 def cluster_proxy_from_link(l: dict) -> dict:
     """Outbound to the other panel (Mihomo docs: config/proxies/vless, `encryption`)."""
     out = l.get("out") or {}
+    if l.get("product") == "singgate":
+        return {"name": cluster_outbound_name(l["name"]), "type": "anytls",
+                "server": out["server"], "port": int(out["port"]), "password": out["password"],
+                "sni": out["server"], "udp": True, "skip-cert-verify": False}
     return {
         "name": cluster_outbound_name(str(l.get("name") or "")),
         "type": "vless",
@@ -252,7 +264,7 @@ def cluster_proxy_from_link(l: dict) -> dict:
 
 def _link_legacy(l: dict) -> bool:
     """A link made before 1.42: it has its own inbound (port + keys) instead of a user in the shared one."""
-    return "port" in (l.get("in") or {})
+    return l.get("product") != "singgate" and "port" in (l.get("in") or {})
 
 
 def cluster_listeners(st: dict) -> list:
@@ -266,6 +278,7 @@ def cluster_listeners(st: dict) -> list:
         out.append({"name": CLUSTER_SHARED_LISTENER, "type": "vless", "port": int(inb["port"]), "listen": "0.0.0.0",
                     "users": users, "decryption": str(inb["decryption"]),
                     "proxy": "DIRECT"})   # exits only, see cluster_listener_from_link
+    # 1.75: SingGate peers no longer build cross-product AnyTLS mesh relays; each product keeps its own native mesh.
     out += [cluster_listener_from_link(l) for l in st.get("links") or [] if _link_legacy(l)]
     return out
 
@@ -289,7 +302,8 @@ def cluster_listener_from_link(l: dict) -> dict:
 
 def render_cluster_proxies(st: dict) -> str:
     """Member outbounds as multi-line YAML (1.41; one JSON object per line before)."""
-    return dump_yaml_proxies([cluster_proxy_from_link(l) for l in st.get("links") or []])
+    return dump_yaml_proxies([cluster_proxy_from_link(l) for l in st.get("links") or []
+                              if l.get("product") != "singgate"])
 
 
 def render_cluster_listeners(st: dict) -> str:
@@ -320,6 +334,8 @@ def save_cluster(st: dict):
             "pending": st.get("pending") or [], "removed": st.get("removed") or {}}
     if st.get("inbound"):
         data["inbound"] = st["inbound"]
+    if st.get("anytls_port"):
+        data["anytls_port"] = st["anytls_port"]
     data["names_v"] = 2 if st.get("names_v", 2) == 2 else 1
     atomic_write(CLUSTER_JSON, json.dumps(data, indent=2, ensure_ascii=False) + "\n", 0o600)
     atomic_write(FRAG_CLUSTER_PROXIES, render_cluster_proxies(data), 0o640)
@@ -349,7 +365,8 @@ def _read_frag(path: str, files: dict = None) -> str:
 
 def cluster_proxy_names(st: dict = None) -> set:
     """The member outbound names ("<name>|Cluster") of the current links."""
-    return {cluster_outbound_name(str(l.get("name") or "")) for l in (st or load_cluster())["links"]}
+    return {cluster_outbound_name(str(l.get("name") or "")) for l in (st or load_cluster())["links"]
+            if l.get("product") != "singgate"}
 
 
 def cluster_ports(st: dict = None) -> set:
@@ -361,7 +378,8 @@ def cluster_ports(st: dict = None) -> set:
 def cluster_reserved_ports() -> set:
     """cluster_ports plus the shared inbound's port while it has no member: it stays this panel's."""
     st = load_cluster()
-    return cluster_ports(st) | ({int(st["inbound"]["port"])} if st.get("inbound") else set())
+    return (cluster_ports(st) | ({int(st["inbound"]["port"])} if st.get("inbound") else set())
+            | ({st["anytls_port"]} if st.get("anytls_port") else set()))
 
 
 def cluster_ufw_specs(st: dict = None) -> set:
@@ -781,6 +799,9 @@ def cluster_http(base: str, path: str, data: dict = None, timeout: int = 15) -> 
 
 def cluster_hello(base: str) -> dict:
     status, obj, server = cluster_http(base, "/api/cluster/hello")
+    if (status == 200 and obj and obj.get("product") == "singgate"
+            and obj.get("anytls_cluster") == CLUSTER_ANYTLS and _INST_RE.fullmatch(str(obj.get("instance") or ""))):
+        return obj
     if status == 200 and obj and obj.get("clashgate"):
         if int(obj.get("cluster") or 0) >= CLUSTER_PROTOCOL and _INST_RE.fullmatch(str(obj.get("instance") or "")):
             return obj
@@ -802,6 +823,8 @@ class ClusterRemoteError(ClusterError):
 def _remote_error(status: int, obj, fallback: str) -> ClusterError:
     code = str((obj or {}).get("code") or "")
     msg = str((obj or {}).get("msg") or "")[:300]
+    if code == "already":
+        return ClusterRemoteError("该面板已加入集群", code, msg, status)
     if code == "bad_password":
         return ClusterRemoteError("对方面板密码错误", code, msg, status)
     if code == "rate_limited" or status == 429:
@@ -852,6 +875,34 @@ def cluster_call(l: dict, path: str, extra: dict = None, timeout: int = 30, fall
     if status != 200 or not obj or not obj.get("ok"):
         raise _remote_error(status, obj, fallback)
     return obj
+
+
+def cluster_anytls_new_inbound() -> dict:
+    with LOCK:
+        st = load_cluster()
+        port = st.get("anytls_port")
+        if not port:
+            port = pick_port(read_env(), "anytls")
+            _CLUSTER_PORT_HOLD.add(port)
+        return {"port": port, "password": secrets.token_hex(32)}
+
+
+def commit_anytls_port(st, port):
+    # A failed password or cancelled exchange must not reserve a port on disk.
+    if st.get("anytls_port", port) != port:
+        raise ClusterError("另一个集群操作正在进行，请稍候再试")
+    st["anytls_port"] = port
+
+
+def cluster_anytls_node(form: dict, password_field: str = "password") -> dict:
+    password = str(form.get(password_field) or "")
+    try:
+        port = int(form.get("port") or 0)
+    except (ValueError, TypeError):
+        raise ClusterError("集群请求参数无效") from None
+    if not 1 <= port <= 65535 or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", password):
+        raise ClusterError("集群请求参数无效")
+    return {"port": port, "password": password}
 
 
 def ensure_cluster_inbound() -> dict:
@@ -1203,17 +1254,22 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
     self_url = local_cluster_url()
     if not self_url:
         raise ClusterError("本机没有可用的面板地址（域名或服务器 IP），其他面板无法连回本机")
-    inb = _cluster_new_inbound()
-    key = secrets.token_urlsafe(32)
+    mixed = hello.get("product") == "singgate"
+    inb = cluster_anytls_new_inbound() if mixed else _cluster_new_inbound()
+    key = secrets.token_hex(32) if mixed else secrets.token_urlsafe(32)
+    status = None
     try:
         cluster_stage(f"正在和「{rname}」交换节点" if _deferring() else f"「{rname}」正在创建集群节点并让配置生效")
         status, obj, _ = cluster_http(base, "/api/cluster/join", {
             **auth, "instance": my_inst, "name": local_node_name(), "url": self_url, "version": VERSION,
-            "key": key, "port": inb["port"], "uuid": inb["uuid"], "encryption": inb["_enc"],
+            "key": key, "port": inb["port"],
+            **({"transport": "anytls", "node_password": inb["password"]} if mixed else
+               {"uuid": inb["uuid"], "encryption": inb["_enc"]}),
             **({"defer": "1"} if _deferring() else {})}, timeout=120)
         if status != 200 or not obj or not obj.get("ok"):
             raise _remote_error(status, obj, "对方面板没能创建集群节点")
-        node = _parse_node(obj.get("node") if isinstance(obj.get("node"), dict) else {})
+        raw_node = obj.get("node") if isinstance(obj.get("node"), dict) else {}
+        node = cluster_anytls_node(raw_node) if mixed else _parse_node(raw_node)
         try:
             rname = validate_peer_name(obj.get("name") or rname)
         except ValueError:
@@ -1221,34 +1277,39 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
         link = {"id": secrets.token_hex(6), "instance": r_inst, "name": rname, "url": base, "key": key,
                 "version": str(obj.get("version") or hello.get("version") or ""), "created": int(time.time()),
                 "seen": int(time.time()), "ok": True, "error": "", "missing": [],
-                "in": {"uuid": inb["uuid"]},   # a user in the shared cluster inbound (1.42)
+                **({"product": "singgate"} if mixed else {}),
+                "in": {"password": inb["password"]} if mixed else {"uuid": inb["uuid"]},
                 "out": {"server": urlparse(base).hostname, **node}}
 
         def add(st):
+            if mixed:
+                commit_anytls_port(st, inb["port"])
             if _link_by(st, instance=r_inst):
                 raise ClusterError(f"「{rname}」已经在集群里了")
             if cluster_name_taken(rname):
                 raise ClusterError(f"对方的本机名称「{rname}」和本机已有的出站或分流组重名，请先在对方面板的集群页改个名字")
             st["links"].append(link)
             st["pending"] = [p for p in st["pending"] if p.get("instance") != r_inst]
-            st["removed"].pop(r_inst, None)
-        try:
-            if not _deferring():
-                cluster_stage("本机正在让集群配置生效")
-            _cluster_commit(add)
-            if _deferring():
-                if isinstance(getattr(_CLUSTER_BATCH, "new", None), dict):
-                    _CLUSTER_BATCH.new[r_inst] = (base, my_inst, key)
-                if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):
-                    _CLUSTER_BATCH.touch.add(r_inst)
-        except Exception as e:
-            try:   # do not leave a half link on the other side
-                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=60)
+            link["created"] = max(link["created"], int(st["removed"].pop(r_inst, 0)) + 1)
+        if not _deferring():
+            cluster_stage("本机正在让集群配置生效")
+        _cluster_commit(add)
+        if _deferring():
+            if isinstance(getattr(_CLUSTER_BATCH, "new", None), dict):
+                _CLUSTER_BATCH.new[r_inst] = (base, my_inst, key)
+            if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):
+                _CLUSTER_BATCH.touch.add(r_inst)
+    except Exception as e:
+        # A timeout or malformed successful response may follow a remote commit.
+        # Only this attempt's key can undo that link. A rejected login needs no leave.
+        if status == 200 or (mixed and status is None):
+            try:
+                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=30)
             except ClusterError:
                 pass
-            if isinstance(e, (ClusterError, ClusterCancelled)):
-                raise
-            raise ClusterError(f"添加失败：{e}")
+        if isinstance(e, (ClusterError, ClusterCancelled)):
+            raise
+        raise ClusterError(f"添加失败：{e}")
     finally:
         _CLUSTER_PORT_HOLD.discard(inb["port"])
     members = [m for m in (obj.get("members") or []) if isinstance(m, dict) and _INST_RE.fullmatch(str(m.get("instance") or ""))]
@@ -1280,6 +1341,10 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
             for i in instances:
                 st["removed"][i] = int(time.time())
         return gone
+    with _CLUSTER_TICKETS_LOCK:
+        for k, entry in list(_CLUSTER_TICKETS.items()):
+            if entry[0] in instances or entry[2] in instances:
+                _CLUSTER_TICKETS.pop(k, None)
     if not any(l.get("instance") in instances for l in load_cluster()["links"]):
         if tombstone:
             with LOCK:
@@ -1560,6 +1625,7 @@ def cluster_sync() -> dict:
             try:
                 ticket = cluster_issue_ticket(q, p)
                 cluster_call(p, "/api/cluster/connect", {"target_url": q["url"], "target_instance": q["instance"],
+                                                         "target_since": int(q.get("created") or 0),
                                                          "ticket": ticket, **({"defer": "1"} if _deferring() else {})},
                              timeout=180, fallback="成员之间互联失败")
                 if isinstance(getattr(_CLUSTER_BATCH, "touch", None), set):   # both staged the new link
@@ -1656,11 +1722,16 @@ def cluster_watch_once() -> dict:
                     if inb_resp.get("ok") and isinstance(inb_resp.get("nodes"), list):
                         resp_name = str(inb_resp.get("name") or name or l.get("name") or "").strip()
                         norm_nodes = []
-                        for it in inb_resp["nodes"]:
+                        raw_nodes = inb_resp["nodes"]
+                        if l.get("product") == "singgate":
+                            validate_snapshot(raw_nodes)
+                        for it in raw_nodes:
                             if not isinstance(it, dict):
                                 continue
                             nd = dict(it)
                             raw_cli = nd.pop("client", None)
+                            if l.get("product") == "singgate":
+                                raw_cli = mixed_client(it)
                             if (not nd.get("pending_reload") and not nd.get("pending_delete")
                                     and isinstance(raw_cli, dict) and raw_cli.get("type") and raw_cli.get("server")):
                                 nd["_client"] = {k: v for k, v in raw_cli.items() if k != "skip-cert-verify"}

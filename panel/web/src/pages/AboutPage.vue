@@ -8,14 +8,14 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
-  { v: '1.65', desc: '修复备份恢复、SSH 部署与集群配置同步的提示在英文、俄文、波斯文界面下仍显示中文的问题；备份不再包含本机的集群身份，恢复到其他服务器不会顶替原服务器；SSH 部署会记住并校验服务器的主机密钥' },
-  { v: '1.64', desc: '新增集群配置一键同步（二次确认、逐机密码校验与节点端口冲突自动解决）；优化集群页面布局，修改密码恢复仅修改本机；移除首页状态栏待应用卡片（固定三列，有草稿时下方直接提示）；精简首页服务器信息卡片与设置页文案' },
-  { v: '1.63', desc: '集群成员支持一键免密打开面板（退群自动失效）；新增通过 SSH 一键部署新 VPS 并同步配置加入集群（支持证书智能推荐与 Cloudflare 自动解析）；首页新增服务器信息卡片，优化顶部状态栏卡片 UI' },
-  { v: '1.62', desc: '已加入客户端的集群节点在对方退群或删节点后自动清理（离线成员仍保留）；备份与恢复不再包含 HTTPS 证书并兼容旧备份；新增隐私优先的服务端匿名统计（TelemetryDeck，不含敏感信息，可在设置页一键关闭）' },
-  { v: '1.61', desc: '集群成员节点支持一键复制配置与添加到本机客户端订阅（支持自动同步最新凭证与随时移出）；修复升级 1.60 后集群缓存旧版本导致节点不可见，以及备份回滚、IPv6 证书、弹框层级与深色/玻璃/圣诞主题等多处问题' },
-  { v: '1.60', desc: '新增内置 MCP 接口（50 个工具，含服务端/客户端分流）、一键备份恢复、添加节点弹框与单节点流量统计；节点页只读展示集群成员节点（低于 1.60 提示版本过低）；集群成员支持一键远程更新，设置页卡片高度统一' },
-  { v: '1.59', desc: '修复 1.58 懒加载分包缺少 type="module" 导致的白屏问题，并拆分共享分包避免切换页面时重复挂载入口' },
-  { v: '1.58', desc: "支持 Let's Encrypt IP 证书（免域名免 Cloudflare，约 6 天通过 ARI 自动续期）；修复带缩进 YAML 节点转换、IPv6 URL、证书校验与续期提示等多处 Bug" },
+  { v: '1.75', desc: '取消与 SingGate 之间的跨产品 AnyTLS 互联中继，保留同产品 VLESS Enc 互联' },
+  { v: '1.74', desc: '优化 SingGate 集群成员名称、绿色状态标签、隐藏不兼容节点并支持远程更新' },
+  { v: '1.73', desc: '混合集群支持与 SingGate 双向互通 NaiveProxy 节点' },
+  { v: '1.72', desc: '移除重复的延迟测试，服务端出站页面的节点卡片更名为「出站节点」' },
+  { v: '1.71', desc: '新增出站延迟测试、YAML 格式化、NaiveProxy 传输选择和 Sudoku v2 HTTPMask' },
+  { v: '1.70', desc: '新增 NaiveProxy，新建 Sudoku 节点默认使用 v2' },
+  { v: '1.69', desc: '修复混合集群回滚、免登和订阅更新，移除独立对接入口' },
+  { v: '1.68', desc: '复用「添加已有面板」与 SingGate 双向互联并生成出站' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
@@ -80,7 +80,19 @@ const CREDITS = [
       </ol>
     </section>
 
-    <section class="cg-surface rounded-2xl p-5 sm:p-6 lg:col-span-2">
+    <div class="space-y-4 lg:col-span-2">
+    <section id="about-friends" class="cg-surface rounded-2xl p-5 sm:p-6">
+      <h3 class="text-base font-bold text-slate-900 tracking-tight">{{ t('友链') }}</h3>
+      <a href="https://github.com/ClashGate/SingGate" target="_blank" rel="noopener noreferrer" class="cg-credit mt-4">
+        <CgIcon name="external" :size="18" class="cg-credit-go" />
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-slate-900">SingGate</span>
+          <span class="block text-xs text-slate-500 font-mono" dir="ltr">github.com/ClashGate/SingGate</span>
+        </span>
+      </a>
+    </section>
+
+    <section class="cg-surface rounded-2xl p-5 sm:p-6">
       <h3 class="text-base font-bold text-slate-900 tracking-tight">{{ t('鸣谢') }}</h3>
       <p class="text-xs text-slate-500 mt-1">{{ t('ClashGate 建立在这些开源项目之上') }}</p>
       <div class="mt-5 space-y-3">
@@ -104,6 +116,7 @@ const CREDITS = [
         </a>
       </div>
     </section>
+    </div>
   </div>
 </div>
 </template>

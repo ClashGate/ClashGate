@@ -83,7 +83,7 @@ def check_reality_dest(host: str, timeout: float = 6.0):
 
 TYPES = (
     "vless-reality", "vless-enc", "vless-xhttp", "shadowsocks", "hysteria2", "snell",
-    "anytls", "tuic", "trusttunnel", "shadowquic", "mieru", "sudoku", "http", "socks",
+    "anytls", "tuic", "naive", "trusttunnel", "shadowquic", "mieru", "sudoku", "http", "socks",
 )
 DEFAULT_NODE_NAMES = {
     "vless-reality": "VlessReality",
@@ -97,6 +97,7 @@ DEFAULT_NODE_NAMES = {
     "trusttunnel": "TrustTunnel",
     "shadowquic": "ShadowQUIC",
     "mieru": "Mieru",
+    "naive": "NaiveProxy",
     "sudoku": "Sudoku",
     "http": "HTTP",
     "socks": "SOCKS5",
@@ -113,12 +114,13 @@ PROTOCOL_DESCRIPTIONS = {
     "trusttunnel": "基于标准 HTTP/2 与 HTTP/3 的高隐蔽 TLS 隧道协议",
     "shadowquic": "免证书的新一代 QUIC 协议，内置随机 JLS 伪装",
     "mieru": "抗深度包检测（DPI）的混淆传输代理协议",
-    "sudoku": "基于数独流量特征变换与 chacha20 加密的抗审查协议",
+    "naive": "HTTPS 代理，支持 UDP over TCP，需证书",
+    "sudoku": "数独流量变换抗审查协议",
     "http": "通用 HTTP / HTTPS 代理协议",
     "socks": "通用 SOCKS5 代理协议，支持 UDP 转发",
 }
 ANYTLS_FP_POOL = ("chrome", "safari", "firefox", "ios")
-CERT_TYPES = ("hysteria2", "trusttunnel", "anytls", "tuic", "vless-xhttp")
+CERT_TYPES = ("naive", "hysteria2", "trusttunnel", "anytls", "tuic", "vless-xhttp")
 # 1.45: VLESS XHTTP is an advanced node; only the custom server mode offers it.
 CUSTOM_ONLY_TYPES = ("vless-xhttp",)
 XHTTP_MODES = ("auto", "stream-one", "stream-up", "packet-up")
@@ -498,17 +500,26 @@ def port_is_available(port: int, protos=("tcp",)) -> bool:
     return True
 
 
-def _protos_for_kind(kind: str):
+def _protos_for_kind(kind: str, listener=None):
+    if listener and kind == "sudoku":
+        mode = listener.get("udp-mode")
+        if mode == "off":
+            return ("tcp",)
+        if mode == "force":
+            return ("udp",)
+    if listener and kind == "naive":
+        network = listener.get("network") or ["tcp"]
+        return tuple(proto for proto in ("tcp", "udp") if proto in network)
     if kind in ("hysteria2", "tuic", "shadowquic"):
         return ("udp",)
-    if kind in ("shadowsocks", "snell", "trusttunnel", "mieru", "socks"):
+    if kind in ("shadowsocks", "snell", "naive", "sudoku", "trusttunnel", "mieru", "socks"):
         return ("tcp", "udp")
     return ("tcp",)
 
 
-def pick_port(env, kind: str = "") -> int:
+def pick_port(env, kind: str = "", listener=None) -> int:
     used = used_ports(env)
-    protos = _protos_for_kind(kind) if kind else ("tcp",)
+    protos = _protos_for_kind(kind, listener) if kind else ("tcp",)
     for _ in range(1000):
         p = random.randint(20000, 39999)
         if p not in used and port_is_available(p, protos):
@@ -837,6 +848,8 @@ def _load_sessions_file() -> dict:
             continue
         if isinstance(csrf, str) and csrf and exp > now:
             entry = {"csrf": csrf, "exp": exp}
+            if item.get("bridge_peer"):
+                continue
             peer = item.get("cluster_peer")
             if isinstance(peer, str) and peer:
                 entry["cluster_peer"] = peer
@@ -857,6 +870,8 @@ def _save_sessions_file(sessions: dict):
             continue
         if isinstance(csrf, str) and csrf and exp > now:
             entry = {"csrf": csrf, "exp": exp}
+            if item.get("bridge_peer"):
+                continue
             peer = item.get("cluster_peer")
             if isinstance(peer, str) and peer:
                 entry["cluster_peer"] = peer
@@ -1365,8 +1380,10 @@ def validate_config(path=CONF, bin_path: str = "", ensure_geo: bool = True):
         return rc, out
 
 
-def ufw_specs_for_node(kind: str, port: int) -> set:
+def ufw_specs_for_node(kind: str, port: int, listener=None) -> set:
     p = int(port)
+    if kind in ("naive", "sudoku"):
+        return {f"{p}/{proto}" for proto in _protos_for_kind(kind, listener)}
     if kind in ("vless-reality", "vless-enc", "vless-xhttp", "http"):
         return {f"{p}/tcp"}
     if kind in ("hysteria2", "tuic", "shadowquic"):
@@ -1379,7 +1396,7 @@ def collect_ufw_specs(nodes: list, inbounds: list) -> set:
     for n in nodes:
         specs |= ufw_specs_for_node("vless-reality", n["port"])
     for i in inbounds:
-        specs |= ufw_specs_for_node(i["kind"], i["port"])
+        specs |= ufw_specs_for_node(i["kind"], i["port"], i.get("listener"))
     return specs
 
 

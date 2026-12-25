@@ -14,7 +14,7 @@
 # Env: MIHOMO_BIN (core binary; default: download the pinned official release into the temp dir),
 #      NODE_CHECK_URL (default https://www.gstatic.com/generate_204), NODE_CHECK_TIMEOUT (ms, default 5000).
 set -euo pipefail
-MIHOMO_VERSION=v1.19.34   # keep in step with tests/run.sh
+MIHOMO_VERSION=v1.19.36   # keep in step with tests/run.sh
 TEST_URL=${NODE_CHECK_URL:-https://www.gstatic.com/generate_204}
 TIMEOUT_MS=${NODE_CHECK_TIMEOUT:-5000}
 GROUP=CG-NODE-CHECK

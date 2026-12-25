@@ -373,6 +373,11 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-bold text-sm text-slate-900 cg-wrap" dir="auto">{{ m.name }}</span>
                           <span
+                            v-if="m.product === 'singgate'"
+                            class="px-2 py-0.5 text-[11px] font-semibold rounded-md border"
+                            :class="m.ok === false || (m.missing && m.missing.length) ? 'bg-amber-50 text-amber-800 border-amber-200/80' : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'"
+                          >SingGate</span>
+                          <span
                             v-if="m.ok === false"
                             class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200/80"
                           >{{ t('连接失败') }}</span>
@@ -401,7 +406,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                           @click="openClusterMember(m)"
                           class="cg-btn-sm cg-btn-secondary"
                         ><CgSpinner v-if="busyKey === `cl-open-${m.id}`" :size="13" />{{ busyKey === `cl-open-${m.id}` ? t('打开中…') : t('打开面板') }}</button>
-                        <button
+                        <button v-if="m.product !== 'singgate'"
                           type="button"
                           :disabled="!!busyKey || !!clusterBusy"
                           @click="upgradeClusterMember(m)"
@@ -490,7 +495,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                   </form>
                 </section>
 
-                <section id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6" data-cg-card="cluster-config-sync">
+                <section v-if="state.cluster.members.some(m => m.product !== 'singgate')" id="cluster-sync-config-card" class="cg-surface rounded-2xl p-5 sm:p-6" data-cg-card="cluster-config-sync">
                   <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
                     <div class="min-w-0 flex-1">
                       <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('同步集群配置') }}</h2>

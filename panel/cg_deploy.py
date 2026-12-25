@@ -776,8 +776,10 @@ def _listener_kind_for_port(lst: dict) -> str:
         return "snell"
     if ltype == "trusttunnel":
         return "trusttunnel"
-    if ltype == "mieru":
-        return "mieru"
+    if ltype in ("naive", "sudoku", "mieru"):
+        return ltype
+    if ltype == "soduku":
+        return "sudoku"
     if ltype in ("socks", "socks5", "mixed"):
         return "socks"
     return "vless-reality"
@@ -959,10 +961,10 @@ def _adapt_inbound_for_target(item: dict, new_port: int, target_ip: str, target_
     lst = out.get("listener") if isinstance(out.get("listener"), dict) else {}
     cli = out.get("client") if isinstance(out.get("client"), dict) else {}
     kind = str(out.get("kind") or "")
-    uses_cert = bool(lst.get("certificate") or lst.get("key"))
+    uses_cert = bool(lst.get("certificate") or lst.get("private-key"))
     if uses_cert:
         lst["certificate"] = CERT
-        lst["key"] = KEY
+        lst["private-key"] = KEY
     out["port"] = int(new_port)
     lst["port"] = int(new_port)
     cli["port"] = int(new_port)
@@ -1034,7 +1036,7 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
         for i in old_inbs:
             p_old = int(i.get("port") or 0)
             if p_old and p_old not in target_cluster_ports:
-                for pr in cg_config._protos_for_kind(str(i.get("kind") or "")):
+                for pr in cg_config._protos_for_kind(str(i.get("kind") or ""), i.get("listener")):
                     own_proto_ports.add((p_old, pr))
 
         assigned_proto_ports = set()
@@ -1060,8 +1062,8 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                     return "被目标 VPS 其他进程占用"
             return ""
 
-        def _resolve_port(desired: int, kind: str, node_name: str) -> int:
-            protos = cg_config._protos_for_kind(kind)
+        def _resolve_port(desired: int, kind: str, node_name: str, listener=None) -> int:
+            protos = cg_config._protos_for_kind(kind, listener)
             reason = _conflict_reason(desired, protos)
             if not reason:
                 for pr in protos:
@@ -1223,18 +1225,18 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                         if lname.startswith(CLUSTER_LISTENER_PREFIX):
                             continue
                         lst_copy = copy.deepcopy(lst)
-                        if lst_copy.get("certificate") or lst_copy.get("key"):
+                        if lst_copy.get("certificate") or lst_copy.get("private-key"):
                             if not certs_present():
                                 warnings.append(f"节点「{lname}」需要 HTTPS 证书，目标服务器当前无可用证书，已跳过")
                                 continue
                             lst_copy["certificate"] = CERT
-                            lst_copy["key"] = KEY
+                            lst_copy["private-key"] = KEY
                         kind = _listener_kind_for_port(lst_copy)
                         try:
                             p_want = int(lst_copy.get("port") or 0)
                         except (TypeError, ValueError):
                             p_want = 0
-                        lst_copy["port"] = _resolve_port(p_want, kind, lname or kind)
+                        lst_copy["port"] = _resolve_port(p_want, kind, lname or kind, lst_copy)
                         updated_lst.append(lst_copy)
                     l_body = dump_yaml_proxies(updated_lst)
                     raw_custom = replace_top_level_yaml_section(
@@ -1263,7 +1265,8 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                 atomic_write(CUSTOM_CONF, raw_custom, 0o640)
                 sync_env_from_custom_config(raw_custom)
                 env_after = read_env()
-                new_inbs, new_prox, new_prov = parse_custom_config_state(raw_custom, env_after)
+                new_inbs, new_prox, new_prov = parse_custom_config_state(
+                    raw_custom, env_after, source_inbounds=bundle.get("inbounds") or [])
                 atomic_write(NODES_TSV, "", 0o640)
                 atomic_write(FRAG_REALITY, "", 0o640)
                 atomic_write(INBOUNDS, json.dumps(new_inbs, indent=2, ensure_ascii=False), 0o600)
@@ -1304,14 +1307,14 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                     name = str(inb.get("name") or inb["listener"].get("name") or "")
                     kind = str(inb.get("kind") or _listener_kind_for_port(inb["listener"]))
                     lst = inb["listener"]
-                    if (lst.get("certificate") or lst.get("key")) and not certs_present():
+                    if (lst.get("certificate") or lst.get("private-key")) and not certs_present():
                         warnings.append(f"节点「{name}」需要 HTTPS 证书，目标服务器当前无可用证书，已跳过")
                         continue
                     try:
                         p_want = int(inb.get("port") or lst.get("port") or 0)
                     except (TypeError, ValueError):
                         p_want = 0
-                    resolved_p = _resolve_port(p_want, kind, name or kind)
+                    resolved_p = _resolve_port(p_want, kind, name or kind, lst)
                     synced_inbs.append(_adapt_inbound_for_target(inb, resolved_p, target_ip, target_domain))
 
                 atomic_write(NODES_TSV, render_nodes_tsv(synced_nodes), 0o640)

@@ -70,13 +70,16 @@ MCP_TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "description": "Protocol kind (e.g. vless-reality, hysteria2, shadowsocks, anytls, tuic, snell, trusttunnel, shadowquic, mieru, sudoku, http, socks, vless-enc, vless-xhttp)."},
+                "kind": {"type": "string", "description": "Protocol kind (e.g. vless-reality, hysteria2, shadowsocks, anytls, tuic, snell, naive, trusttunnel, shadowquic, mieru, sudoku, http, socks, vless-enc, vless-xhttp)."},
                 "name": {"type": "string"},
                 "port": {"type": ["integer", "string"]},
                 "sni": {"type": "string"},
                 "tuic_cc": {"type": "string"},
                 "tt_cc": {"type": "string"},
                 "mieru_transport": {"type": "string"},
+                "naive_protocol": {"type": "string", "enum": ["https", "quic"]},
+                "sudoku_udp_mode": {"type": "string", "enum": ["on", "off", "force"]},
+                "sudoku_httpmask": {"type": "string", "enum": ["0", "1"]},
                 "http_tls": {"type": "string"},
                 "socks_tls": {"type": "string"},
                 "adv": {"type": "object", "description": "Optional adv_* fields (only used when custom_server_enabled is true)."},
@@ -602,7 +605,8 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
 
         if name == "add_node":
             form = {}
-            for k in ("kind", "name", "port", "sni", "tuic_cc", "tt_cc", "mieru_transport", "http_tls", "socks_tls"):
+            for k in ("kind", "name", "port", "sni", "tuic_cc", "tt_cc", "mieru_transport",
+                      "naive_protocol", "sudoku_udp_mode", "sudoku_httpmask", "http_tls", "socks_tls"):
                 if k in args and args[k] is not None:
                     form[k] = str(args[k])
             adv = args.get("adv")
