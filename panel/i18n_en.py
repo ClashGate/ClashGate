@@ -294,6 +294,7 @@ TABLE = [
     ("连接不上对方面板，请检查地址、端口和对方防火墙（{}）", "Cannot connect to the other panel. Check the address, port and its firewall ({})"),
     ("连接对方面板超时，请检查地址、端口和对方防火墙", "Connecting to the other panel timed out. Check the address, port and its firewall"),
     ("重载 Mihomo 失败：{}", "Failed to reload the core: {}"),
+    ("集群配置无法读取，已停止清理", "Cannot read cluster configuration. Cleanup stopped."),
     ("集群成员不存在", "This cluster member does not exist"),
     ("集群连接凭据无效", "Invalid cluster credentials"),
     ("面板地址必须以 https:// 开头", "The panel address must start with https://"),
