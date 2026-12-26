@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -1254,6 +1254,51 @@ class ClusterTest(unittest.TestCase):
         body = page[page.index("function resetTemplateConfig"):]
         self.assertIn("openConfirmDialog(", body[:300])
         self.assertIn("selectTab('inbounds')", body)
+
+    def test_check_needs_explicit_departure_for_offline_peer(self):
+        st, a, b = self._two_members()
+        now = int(time.time())
+        for created, removed, keep in [(1, {}, True), (now + 1, {a["instance"]: now}, True),
+                                       (1, {a["instance"]: now}, False)]:
+            a["created"] = created
+            P.save_cluster(st)
+            def status(link, path, *args, **kwargs):
+                if link["instance"] == a["instance"]:
+                    raise P.ClusterError("offline")
+                return {"name": b["name"], "members": [], "removed": removed}
+            with mock.patch.dict(P.cluster_sync.__globals__, {"cluster_call": status, "cluster_migrate_links": lambda **k: None,
+                                                              "apply_cluster_live": lambda *a: None}):
+                P.cluster_sync()
+            self.assertEqual(len(P.load_cluster()["links"]), 2 if keep else 1)
+
+    def test_check_repairs_orphans_after_last_member(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        P.atomic_write(P.CONF, P.assemble_config(), 0o640)
+        self.assertTrue(P.has_cluster_entries(read(P.CONF)))
+        st["links"] = []
+        P.save_cluster(st)
+        h = object.__new__(P.Panel)
+        h.headers = {}
+        got = {}
+        h.respond_mutation = lambda s, msg, ok=True, detail="": got.update(ok=ok, msg=msg)
+        with mock.patch.dict(P.apply_cluster_live.__globals__, {"reload_core": lambda *a, **kw: (0, "")}):
+            h.do_cluster_sync({}, {})
+        self.assertTrue(got["ok"], got)
+        self.assertFalse(P.has_cluster_entries(read(P.CONF)))
+
+    def test_leave_notifies_healthy_member_without_waiting_for_slow_one(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        reached = threading.Event()
+        def notify(link, path, timeout):
+            if link["instance"] == a["instance"]:
+                if not reached.wait(2):
+                    raise P.ClusterError("slow")
+            else:
+                reached.set()
+        with mock.patch.dict(P.cluster_leave_all.__globals__, {"cluster_call": notify, "apply_cluster_live": lambda *a: None}):
+            self.assertEqual(P.cluster_leave_all(), (2, []))
 
     def test_leaving_drops_the_links_here_first(self):
         """1.41: Leaving the cluster changes this panel's config first and tells the members in the background."""

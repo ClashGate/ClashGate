@@ -173,7 +173,7 @@ class ClusterRoutesMixin:
             return err
         inst = str(form.get("instance") or "")
         try:
-            _drop_links({inst})
+            _drop_links({inst}, tombstone=True)
         except Exception as e:
             return self._cjson(500, {"ok": False, "code": "apply_failed", "msg": str(e)[:300]})
         if form.get("all") == "1":
@@ -191,8 +191,10 @@ class ClusterRoutesMixin:
             name = None
         fields = {"seen": int(time.time()), "version": str(form.get("version") or link.get("version") or "")[:16]}
         _update_link(link["instance"], **fields, **({"name": name} if name else {}))
+        st = load_cluster()
         return self._cjson(200, {"ok": True, "version": VERSION, "name": local_node_name(),
-                                 "members": cluster_members_view(load_cluster(), skip=link["instance"])})
+                                 "removed": st["removed"] if link.get("product") != "singgate" else {},
+                                 "members": cluster_members_view(st, skip=link["instance"])})
 
     def _local_inbounds_summary(self) -> list:
         """Lightweight inbound list + cached traffic + live client config (for authenticated cluster peers)."""
@@ -979,6 +981,9 @@ class ClusterRoutesMixin:
 
     def do_cluster_sync(self, s, form=None):
         def job():
+            # Reconcile even if the last member left while this panel was offline.
+            refresh_cluster_fragments()
+            _prune_cluster_client_nodes(keep_instances={l["instance"] for l in load_cluster()["links"]})
             if not load_cluster()["links"]:
                 with LOCK:   # no members: nothing can be waiting either (load_cluster already drops them)
                     save_cluster(load_cluster())

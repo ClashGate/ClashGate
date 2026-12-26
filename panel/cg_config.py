@@ -1490,7 +1490,7 @@ def _sync_custom_conf_proxies(proxies: list):
         with open(CUSTOM_CONF) as f:
             raw = f.read()
         st = load_cluster()
-        p_body = dump_yaml_proxies(list(proxies) + [cluster_proxy_from_link(l) for l in st["links"]])
+        p_body = dump_yaml_proxies(list(proxies) + [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
         new_block = ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n"
         updated = replace_top_level_yaml_section(raw, "proxies", new_block)
         atomic_write(CUSTOM_CONF, updated, 0o640)

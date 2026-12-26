@@ -87,17 +87,21 @@ _INST_RE = re.compile(r"[0-9a-f]{32}")
 _ENC_RE = re.compile(r"mlkem768x25519plus\.[A-Za-z0-9._=-]+")
 
 
-def load_cluster() -> dict:
+def load_cluster(*, strict=False) -> dict:
     # names_v 2 (1.49): member outbounds carry CLUSTER_OUTBOUND_SUFFIX. A cluster.json written before
     # has none (1) until refresh_cluster_fragments renames them once.
     out = {"instance": "", "links": [], "pending": [], "removed": {}, "inbound": None, "names_v": 2}
     try:
         with open(CLUSTER_JSON) as f:
             raw = json.load(f)
+        if strict and (not isinstance(raw, dict) or not isinstance(raw.get("links"), list)):
+            raise ClusterError("集群配置无法读取，已停止清理")
         if isinstance(raw, dict):
             out["instance"] = str(raw.get("instance") or "")
             out["links"] = [l for l in (raw.get("links") or []) if isinstance(l, dict) and l.get("id")
                             and isinstance(l.get("in"), dict) and isinstance(l.get("out"), dict)]
+            if strict and len(out["links"]) != len(raw["links"]):
+                raise ClusterError("集群配置无法读取，已停止清理")
             out["pending"] = [p for p in (raw.get("pending") or []) if isinstance(p, dict)]
             # nothing to rename when there are no links
             out["names_v"] = 2 if raw.get("names_v") == 2 or not out["links"] else 1
@@ -115,6 +119,8 @@ def load_cluster() -> dict:
     except FileNotFoundError:
         pass
     except (ValueError, OSError) as e:
+        if strict:
+            raise ClusterError("集群配置无法读取，已停止清理") from e
         sys.stderr.write(f"cluster.json unreadable: {e}\n")
     return out
 
@@ -272,7 +278,7 @@ def cluster_listeners(st: dict) -> list:
     dedicated inbound of every link not moved yet."""
     out = []
     users = [{"username": str(l["id"]), "uuid": str(l["in"]["uuid"]), "flow": CLUSTER_FLOW}
-             for l in st.get("links") or [] if not _link_legacy(l) and (l.get("in") or {}).get("uuid")]
+             for l in st.get("links") or [] if l.get("product") != "singgate" and not _link_legacy(l) and (l.get("in") or {}).get("uuid")]
     inb = st.get("inbound")
     if users and inb:
         out.append({"name": CLUSTER_SHARED_LISTENER, "type": "vless", "port": int(inb["port"]), "listen": "0.0.0.0",
@@ -600,7 +606,7 @@ def custom_conf_with_cluster(raw: str, old_names: set = None, renames: dict = No
     prox = [p for p in (prox if isinstance(prox, list) else [])
             if not (isinstance(p, dict) and (str(p.get("name") or "") in drop or is_cluster_outbound(p.get("name"))))]
     l_body = dump_yaml_proxies(lst + cluster_listeners(st))
-    p_body = dump_yaml_proxies(prox + [cluster_proxy_from_link(l) for l in st["links"]])
+    p_body = dump_yaml_proxies(prox + [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
     raw = replace_top_level_yaml_section(raw, "listeners", ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n")
     return replace_top_level_yaml_section(raw, "proxies", ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n")
 
@@ -1144,8 +1150,8 @@ def refresh_cluster_fragments() -> bool:
     restarted). Compares the entries, not the text: fragments that only differ in format (1.41:
     multi-line YAML instead of one JSON object per line) are rewritten without reloading the core.
     True when the core was reloaded."""
+    st = load_cluster(strict=True)
     _drop_stray_member_outbounds()
-    st = load_cluster()
     if not st["links"]:
         # 1.49: no members, yet the live config still has cluster entries (a member that left while this
         # panel was offline, a custom config loaded again from a copy saved in a cluster): drop them.
@@ -1163,7 +1169,7 @@ def refresh_cluster_fragments() -> bool:
         # name one follow it (custom mode) and a member selected in Zashboard stays selected.
         _cluster_commit(lambda s: None)   # _cluster_commit renames them (and the references) itself
         return True
-    want = (cluster_listeners(st), [cluster_proxy_from_link(l) for l in st["links"]])
+    want = (cluster_listeners(st), [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
     stale = (_frag_items(_read_frag(FRAG_CLUSTER_LISTENERS)), _frag_items(_read_frag(FRAG_CLUSTER_PROXIES))) != want
     if not stale:
         if (_read_frag(FRAG_CLUSTER_LISTENERS), _read_frag(FRAG_CLUSTER_PROXIES)) != (
@@ -1362,6 +1368,7 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
         except Exception as e:
             sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
         return []
+    _drop_stray_member_outbounds()
     gone = _cluster_commit(drop)
     cluster_revoke_sso_tokens(instances)
     try:
@@ -1381,21 +1388,26 @@ def cluster_leave_all(notify: bool = True, background: bool = False) -> tuple:
     returns at once. A member that is not reached drops its link by itself at its next check (this panel
     answers bad_token), or its owner removes it. Returns (number of links, names that could not be told;
     always empty in the background)."""
-    links = load_cluster()["links"]
+    links = load_cluster(strict=True)["links"]
     if not links:
+        refresh_cluster_fragments()
         return 0, []
     cluster_stage("本机正在删除互联")
     _drop_links({l["instance"] for l in links})
 
     def tell() -> list:
-        missed = []
-        for l in links:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def notify_peer(l):
             try:
                 cluster_call(l, "/api/cluster/leave", timeout=30)
-            except ClusterError as e:
-                missed.append(l.get("name", ""))
+            except Exception as e:
                 sys.stderr.write(f"cluster: could not tell '{l.get('name')}' that this panel left: {e}\n")
-        return missed
+                return l.get("name", "")
+            return None
+
+        with ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
+            return [name for name in pool.map(notify_peer, links) if name is not None]
 
     if not notify:
         return len(links), []
@@ -1508,13 +1520,15 @@ def cluster_sync() -> dict:
     views = {}
     st = load_cluster()
     removed = dict(st["removed"])
+    departures = {}
     for l in list(st["links"]):
         cluster_stage(f"正在检查「{l.get('name', '')}」")
         try:
             obj = cluster_call(l, "/api/cluster/status", {"name": local_node_name(), "url": local_cluster_url(), "version": VERSION}, timeout=20)
         except ClusterRemoteError as e:
             if e.code == "bad_token":   # the other side removed us: forget the link here too
-                _drop_links({l["instance"]})
+                _drop_links({l["instance"]}, tombstone=True)
+                removed.update(load_cluster()["removed"])
                 rep["dropped"].append(l.get("name", ""))
                 continue
             _update_link(l["instance"], ok=False, error=str(e))
@@ -1528,10 +1542,28 @@ def cluster_sync() -> dict:
             name = validate_peer_name(obj.get("name"))
         except ValueError:
             name = None
+        if l.get("product") != "singgate" and isinstance(obj.get("removed"), dict):
+            now = int(time.time())
+            for inst, ts in obj["removed"].items():
+                if isinstance(ts, int) and now - CLUSTER_TOMBSTONE_TTL < ts <= now + 60:
+                    departures[inst] = max(departures.get(inst, 0), ts)
         views[l["instance"]] = [m for m in (obj.get("members") or [])
                                 if isinstance(m, dict) and _INST_RE.fullmatch(str(m.get("instance") or ""))]
         _update_link(l["instance"], ok=True, error="", seen=int(time.time()),
                      version=str(obj.get("version") or ""), **({"name": name} if name else {}))
+
+    # An offline peer may have missed leave. Require an explicit departure from
+    # another native member. A live link or a newer pairing takes precedence.
+    for peer in load_cluster()["links"]:
+        inst = peer["instance"]
+        if (inst not in views and peer.get("product") != "singgate" and inst in departures
+                and peer.get("created", 0) <= departures[inst]):
+            _drop_links({inst}, tombstone=True)
+            removed.update(load_cluster()["removed"])
+            name = peer.get("name", "")
+            if name in rep["offline"]:
+                rep["offline"].remove(name)
+            rep["dropped"].append(name)
 
     # 1.42: members that answered and still use a dedicated inbound here move to the shared one
     try:
@@ -1683,7 +1715,7 @@ def cluster_watch_once() -> dict:
     except Exception as e:
         sys.stderr.write(f"cluster watch: refresh failed: {e}\n")
     try:
-        active_insts = {l.get("instance") for l in load_cluster()["links"] if l.get("instance")}
+        active_insts = {l.get("instance") for l in load_cluster(strict=True)["links"] if l.get("instance")}
         _prune_cluster_client_nodes(keep_instances=active_insts)
     except Exception as e:
         sys.stderr.write(f"cluster watch: client nodes prune failed: {e}\n")
@@ -1696,7 +1728,7 @@ def cluster_watch_once() -> dict:
                                    {"name": local_node_name(), "url": local_cluster_url(), "version": VERSION}, timeout=15)
             except ClusterRemoteError as e:
                 if e.code == "bad_token":   # the other side has no link with us any more
-                    _drop_links({l["instance"]})
+                    _drop_links({l["instance"]}, tombstone=True)
                     rep["dropped"].append(l.get("name", ""))
                     continue
                 _update_link(l["instance"], ok=False, error=str(e))
