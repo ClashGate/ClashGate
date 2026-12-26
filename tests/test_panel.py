@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -768,6 +768,7 @@ class ClusterTest(unittest.TestCase):
                 mock.patch.dict(P._cluster_commit.__globals__, {"apply_cluster_live": lambda *x, **k: None}):
             rep = P.cluster_watch_once()
         self.assertEqual(rep["dropped"], [a["name"]])
+        self.assertNotIn(a["instance"], P.load_cluster()["removed"])
         self.assertEqual(rep["renamed"], ["大阪-新"])
         self.assertEqual([l["name"] for l in P.load_cluster()["links"]], ["大阪-新"])
         self.assertEqual({p for _, p in asked}, {"/api/cluster/status"})
@@ -1086,7 +1087,7 @@ class ClusterTest(unittest.TestCase):
                     P._CLUSTER_BATCH.new[b["instance"]] = ("https://osaka.example.com:8443", "c" * 32, "key-b")
         self.assertIn("已撤销", str(cm.exception))
         self.assertEqual(read(P.CLUSTER_JSON), before)
-        self.assertEqual(told, [("https://osaka.example.com:8443", "/api/cluster/leave", {"instance": "c" * 32, "key": "key-b"})])
+        self.assertEqual(told, [("https://osaka.example.com:8443", "/api/cluster/leave", {"instance": "c" * 32, "key": "key-b", "rollback": "1"})])
         self.assertFalse(P._deferring() or P._STAGED["on"])
 
     def test_join_and_connect_stage_when_asked(self):

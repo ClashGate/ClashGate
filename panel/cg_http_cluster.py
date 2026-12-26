@@ -173,7 +173,9 @@ class ClusterRoutesMixin:
             return err
         inst = str(form.get("instance") or "")
         try:
-            _drop_links({inst}, tombstone=True)
+            # Expulsion and pairing rollback revoke only this link. The caller
+            # remains a valid member of the other panels' cluster.
+            _drop_links({inst}, tombstone=form.get("all") != "1" and form.get("rollback") != "1")
         except Exception as e:
             return self._cjson(500, {"ok": False, "code": "apply_failed", "msg": str(e)[:300]})
         if form.get("all") == "1":

@@ -1,5 +1,9 @@
 # ClashGate Agent Handoff Guide
 
+### 1.77 on test · rejoin safety
+
+A revoked link alone does not establish which side left. Drop that local link and skip stale introductions in this pass. Only explicit departures and removals should be advertised to other members. No departure broadcast on rollback or on receipt of leave(all). Prefer 1.77 over the intermediate 1.76 build. The three-panel local HTTPS test covered a missed leave with the leaver shut down, surviving traffic and final listener cleanup.
+
 ### 1.76 on test · departure reconciliation
 
 On exit, remove local links and notify paired peers concurrently. The manual check repairs live entries even at zero members, prunes orphan imports and exchanges recent departure timestamps between ClashGate peers. A timeout alone never removes a link. A newer pairing supersedes a departure. Keep native VLESS relays on ClashGate only, including custom mode and consistency checks. Cross-product membership and explicit node imports remain supported. Test channel only.
@@ -10,7 +14,7 @@ On exit, remove local links and notify paired peers concurrently. The manual che
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.76**. Next version number: **1.77**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.77**. Next version number: **1.78**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -320,6 +324,7 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.74 | Synced SingGate peer machine names, added green-status SingGate badges, hid incompatible cluster nodes with concise placeholders, and allowed SingGate peers to trigger remote upgrade. |
 | 1.75 | Stopped generating cross-product AnyTLS listeners (`cg-cluster-anytls`) and `|Cluster` proxy outbounds for `singgate` peers in `panel/cg_cluster.py`, preserving native ClashGate ↔ ClashGate VLESS Enc mesh (paired with SingGate `v0.45-test.7`). |
 | 1.76 | Concurrent leave notifications and manual reconciliation of orphaned native relays and imports. |
+| 1.77 | Distinguish revoked links and rollback from voluntary departure during rejoin. |
 
 Next version: **1.76**.
 

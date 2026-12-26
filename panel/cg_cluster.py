@@ -1100,7 +1100,7 @@ class cluster_batch:
         except Exception as e:
             for base, my_inst, key in new.values():   # do not leave half links on the other panels
                 try:
-                    cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=60)
+                    cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key, "rollback": "1"}, timeout=60)
                 except ClusterError:
                     pass
             if exc_type is None:
@@ -1310,7 +1310,7 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
         # Only this attempt's key can undo that link. A rejected login needs no leave.
         if status == 200 or (mixed and status is None):
             try:
-                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=30)
+                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key, "rollback": "1"}, timeout=30)
             except ClusterError:
                 pass
         if isinstance(e, (ClusterError, ClusterCancelled)):
@@ -1521,14 +1521,15 @@ def cluster_sync() -> dict:
     st = load_cluster()
     removed = dict(st["removed"])
     departures = {}
+    revoked = set()
     for l in list(st["links"]):
         cluster_stage(f"正在检查「{l.get('name', '')}」")
         try:
             obj = cluster_call(l, "/api/cluster/status", {"name": local_node_name(), "url": local_cluster_url(), "version": VERSION}, timeout=20)
         except ClusterRemoteError as e:
             if e.code == "bad_token":   # the other side removed us: forget the link here too
-                _drop_links({l["instance"]}, tombstone=True)
-                removed.update(load_cluster()["removed"])
+                _drop_links({l["instance"]})
+                revoked.add(l["instance"])
                 rep["dropped"].append(l.get("name", ""))
                 continue
             _update_link(l["instance"], ok=False, error=str(e))
@@ -1602,7 +1603,7 @@ def cluster_sync() -> dict:
     for holder, mem in views.items():
         for m in mem:
             inst = m["instance"]
-            if inst == me or _link_by(load_cluster(), instance=inst):
+            if inst == me or inst in revoked or _link_by(load_cluster(), instance=inst):
                 continue
             u = unknown.setdefault(inst, {"name": str(m.get("name") or ""), "url": str(m.get("url") or ""), "via": []})
             u["via"].append(holder)
@@ -1728,7 +1729,7 @@ def cluster_watch_once() -> dict:
                                    {"name": local_node_name(), "url": local_cluster_url(), "version": VERSION}, timeout=15)
             except ClusterRemoteError as e:
                 if e.code == "bad_token":   # the other side has no link with us any more
-                    _drop_links({l["instance"]}, tombstone=True)
+                    _drop_links({l["instance"]})
                     rep["dropped"].append(l.get("name", ""))
                     continue
                 _update_link(l["instance"], ok=False, error=str(e))
