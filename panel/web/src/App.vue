@@ -376,7 +376,7 @@ const navItems = computed(() => [
                     ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-xs'
                     : confirmDialog.tone === 'emerald'
                       ? 'cg-btn-primary'
-                      : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
+                      : 'bg-amber-600 hover:bg-amber-500 text-white shadow-xs'
                 "
               >
                 {{ confirmDialog.confirmText || t('确认') }}
@@ -597,7 +597,7 @@ const navItems = computed(() => [
             :class="{ 'is-update': panelHasUpdate }"
             :title="panelHasUpdate ? updateHint(panelUpdate.latest) : undefined"
           >
-            <CgSpinner v-if="busyKey === '/action/upgrade-self' || upgradeInProgress || busyKey === '/action/check-update'" :size="13" />
+            <CgSpinner v-if="busyKey === '/action/upgrade-self' || upgradeInProgress || busyKey === '/action/check-update'" :size="13" :light="panelHasUpdate" />
             <span>{{
               busyKey === '/action/upgrade-self' || upgradeInProgress
                 ? t('升级中…')

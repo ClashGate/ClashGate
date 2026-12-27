@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -2773,7 +2773,7 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("证书 IP 不匹配", str(cm.exception))
         # Short-lived ~6-day IP certs must not trigger the 14-day domain warning.
         certs_js = read(os.path.join(REPO, "panel/web/src/composables/useCerts.js"))
-        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs_js)
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 1 : 14))", certs_js)
         ctl = read(os.path.join(REPO, "scripts/certctl.sh"))
         self.assertIn("--certificate-profile", ctl)
         self.assertIn("want_profile=shortlived", ctl)
@@ -3560,7 +3560,7 @@ ss() { builtin printf '%s\n' \
         body = body[:body.index("\n  })\n")]
         for cond in ("state.mode === 'no-cert'", "certs_present === false", "certIsTemp.value", "d < 0", "d < certWarnDays.value"):
             self.assertIn(cond, body)
-        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))", certs)
+        self.assertIn("const certWarnDays = computed(() => (certIsIp.value ? 1 : 14))", certs)
 
     def test_uninstall_leaves_cluster_first(self):
         un = read(os.path.join(REPO, "scripts/cmd/clashgate.sh"))
@@ -3804,8 +3804,9 @@ class GeoDataTest(unittest.TestCase):
         self.assertEqual(P._http_host_header("[2001:db8::1]"), "[2001:db8::1]")
         self.assertEqual(P._http_host_header("example.com"), "example.com")
         certs_vue = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
-        self.assertIn('id="cert-switch-domain-card"', certs_vue)
-        self.assertIn("certSwitchCmd", certs_vue)
+        self.assertIn('id="cert-dns-form-card"', certs_vue)
+        self.assertIn('id="cert-mode-select"', certs_vue)
+        self.assertIn("formatPanelURL", certs_vue)
         core_sh = read(os.path.join(REPO, "scripts/lib/core.sh"))
         self.assertIn("assemble-config", core_sh)
         self.assertIn("validate-config", core_sh)
@@ -4648,6 +4649,107 @@ class GeoDataTest(unittest.TestCase):
                 else:
                     P.atomic_write(p, data, 0o640)
             P._reset_cluster_cache()
+
+
+class AuditV180Test(unittest.TestCase):
+    def test_rewrite_inbounds_host_and_panel_base_url(self):
+        import cg_inbounds
+        import tempfile
+        self.assertEqual(P.panel_base_url({"DOMAIN": "Panel.EXAMPLE.com", "PANEL_PORT": "443"}, {}), "https://panel.example.com")
+        self.assertEqual(P.panel_base_url({"DOMAIN": "*.Panel.EXAMPLE.com", "PANEL_PORT": "8443"}, {}), "https://panel.example.com:8443")
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "inbounds.json")
+            data = [
+                {"name": "hy2-1", "kind": "hysteria2", "client": {"server": "old.example.com", "sni": "old.example.com"}},
+                {"name": "xhttp-1", "kind": "vless-xhttp", "client": {"server": "old.example.com", "servername": "old.example.com", "ws-opts": {"headers": {"Host": "old.example.com"}}}},
+                {"name": "reality-1", "kind": "vless-reality", "client": {"server": "old.example.com", "servername": "www.apple.com", "reality-opts": {"public-key": "k"}}},
+                {"name": "ss-1", "kind": "shadowsocks", "client": {"server": "old.example.com"}},
+            ]
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            changed = cg_inbounds._rewrite_inbounds_host(path, "old.example.com", "2001:db8::1")
+            self.assertEqual(changed, 2)
+            out = json.load(open(path, encoding="utf-8"))
+            self.assertEqual(out[0]["client"]["server"], "2001:db8::1")
+            self.assertEqual(out[0]["client"]["sni"], "2001:db8::1")
+            self.assertEqual(out[1]["client"]["ws-opts"]["headers"]["Host"], "[2001:db8::1]")
+            self.assertEqual(out[2]["client"]["server"], "old.example.com")
+            self.assertEqual(out[3]["client"]["server"], "old.example.com")
+
+    def test_cg_manual_rejects_tmp_and_bad_base64(self):
+        import cg_manual
+        import tempfile
+        with tempfile.NamedTemporaryFile(dir="/tmp", delete=True) as tf:
+            tf.write(b"abc")
+            tf.flush()
+            with self.assertRaises(ValueError):
+                cg_manual.read_file(tf.name)
+        with self.assertRaises(ValueError):
+            cg_manual.Pair(
+                "/etc/clashgate", {},
+                b"-----BEGIN CERTIFICATE-----\n!!!bad!!!\n-----END CERTIFICATE-----\n",
+                b"-----BEGIN PRIVATE KEY-----\n!!!bad!!!\n-----END PRIVATE KEY-----\n",
+                "2001:0db8::1", "2001:db8::1",
+            )
+
+    def test_do_cert_select_saved_token_and_draft_guard(self):
+        from unittest import mock
+        h = object.__new__(P.Panel)
+        replies = []
+        h.lang = lambda: "zh"
+        h.cfg = {"port": 8443}
+        h.is_ajax = lambda: True
+        h.send = lambda code, body, *a, **kw: replies.append((code, json.loads(body)))
+        with mock.patch.dict(P.Panel.do_cert_select.__globals__, {
+            "is_custom_config_mode": lambda: False,
+            "load_pending_reload": lambda: {"items": [{"op": "add", "name": "n1"}]},
+        }):
+            h.do_cert_select({"csrf": "x"}, {"cert_mode": "port", "host": "a.example.com"})
+        self.assertFalse(replies[-1][1]["ok"])
+        self.assertIn("尚未应用的修改", replies[-1][1]["msg"])
+
+        seen_env = {}
+        def fake_cert_job(s, form, job):
+            ok, msg, detail = job()
+            replies.append((200 if ok else 400, {"ok": ok, "msg": msg, "detail": detail}))
+        def fake_run(cmd, timeout=0, env=None):
+            seen_env.update(env or {})
+            return 0, ""
+        h._cert_job = fake_cert_job
+        with mock.patch.dict(P.Panel.do_cert_select.__globals__, {
+            "is_custom_config_mode": lambda: False,
+            "load_pending_reload": lambda: {"items": []},
+            "read_env": lambda: {"DOMAIN": "a.example.com", "SERVER_IP": "1.2.3.4", "CF_TOKEN": "saved-tok-123"},
+            "run": fake_run,
+        }):
+            h.do_cert_select({"csrf": "x"}, {"cert_mode": "dns", "host": "a.example.com", "cf_token": ""})
+        self.assertEqual(seen_env.get("CS_PANEL_TOKEN"), "saved-tok-123")
+        self.assertTrue(replies[-1][1]["ok"])
+
+    def test_do_cert_manual_unlinks_stale_source_and_sync_error(self):
+        from unittest import mock
+        from pathlib import Path
+        cert_dir = Path(P.CS_ROOT) / "certs"
+        cert_dir.mkdir(parents=True, exist_ok=True)
+        src_p = cert_dir / "source.json"
+        err_p = cert_dir / "sync-error"
+        src_p.write_text('{"cert":"/a","key":"/b"}', encoding="utf-8")
+        err_p.write_text("old error", encoding="utf-8")
+        h = object.__new__(P.Panel)
+        captured = []
+        h.respond_mutation = lambda s, msg, ok=True, detail="": captured.append((ok, msg))
+        fake_info = {"crt": b"C", "key": b"K", "issuer": "Test", "expires": "2099-01-01", "days": 100}
+        with mock.patch.dict(P.Panel.do_cert_manual.__globals__, {
+            "read_env": lambda: {"DOMAIN": "a.example.com", "CERT_MODE": "manual"},
+            "cert_task_lock": lambda *a, **kw: None,
+            "check_manual_cert": lambda *a, **kw: fake_info,
+            "install_manual_cert": lambda *a, **kw: None,
+            "restart_mihomo_for_cert": lambda: True,
+        }):
+            h.do_cert_manual({"csrf": "x"})
+        self.assertTrue(captured and captured[0][0])
+        self.assertFalse(src_p.exists())
+        self.assertFalse(err_p.exists())
 
 
 if __name__ == "__main__":

@@ -184,9 +184,12 @@ class ClusterRoutesMixin:
         return self._cjson(200, {"ok": True})
 
     def do_cluster_address_proof(self, form):
+        if self._cluster_rate_limited(per_ip_only=True):
+            return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试。"})
         try:
             return self._cjson(200, address_proof(form))
         except ClusterError:
+            self._cluster_note_fail()
             return self._cjson(403, {"ok": False, "code": "address_unverified"})
 
     def do_cluster_status(self, form):

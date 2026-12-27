@@ -467,12 +467,12 @@ PYEOF
 rm -f /etc/clashgate/sessions.json
 systemctl restart clashgate
 . /etc/clashgate/clashgate.env
-H="$DOMAIN"
+H="${{DOMAIN#\*.}}"
 [[ $H == *:* ]] && UH="[$H]" || UH="$H"
 LO=127.0.0.1
 [[ ${{SERVER_IP:-}} == *:* || $H == *:* ]] && LO='[::1]'
 for i in $(seq 1 20); do
-  if curl -sk --max-time 3 --resolve "$H:$PANEL_PORT:$LO" "https://$UH:$PANEL_PORT/healthz" 2>/dev/null | grep -q '^ok$'; then
+  if curl -sk --max-time 3 --connect-to "$UH:$PANEL_PORT:$LO:$PANEL_PORT" "https://$UH:$PANEL_PORT/healthz" 2>/dev/null | grep -q '^ok$'; then
     break
   fi
   sleep 1
@@ -689,7 +689,7 @@ def cluster_deploy_remote(opts: dict, lang: str = "zh") -> tuple:
     if rc != 0 or "CG_INSTALL_OK" not in out:
         clean_tail = _sanitize_output(out, (ssh_secret, cf_token, tmp_pw))
         if cert_mode in ("ip", "port") and re.search(
-                r"80 端口(已)?被(其他程序)?占用|port 80 (?:is )?(?:in use|busy|occupied)|порт 80 занят|:80[^\n]*address already in use", clean_tail, re.I):
+                r"80 端口(已)?被(其他程序)?占用|port 80 (?:is )?(?:in use|busy|occupied|already used)|порт 80 занят|:80[^\n]*address already in use", clean_tail, re.I):
             from cg_config import cert_failure_reason
             return cert_failure_reason("80 端口被占用", "port", target_pub_ip if cert_mode == "ip" else domain), False, ""
         lines = [l for l in clean_tail.splitlines() if l.strip()]

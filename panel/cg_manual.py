@@ -1,6 +1,7 @@
 """Shared certificate selection for the installer, CLI and authenticated HTTPS panel."""
 import argparse
 import base64
+import binascii
 import concurrent.futures
 import hashlib
 import ipaddress
@@ -23,8 +24,11 @@ def read_file(name, root=None):
     if not p.is_absolute() or '..' in p.parts:
         raise ValueError('请填写证书链和私钥的绝对路径')
     p = p.resolve(strict=True)
-    if root and any(d == p or d in p.parents for d in (Path(root).resolve(), Path('/proc'), Path('/sys'), Path('/dev'))):
-        raise ValueError('请选择 ClashGate 目录以外的证书和私钥')
+    blocked = [Path('/proc'), Path('/sys'), Path('/dev'), Path('/tmp').resolve(), Path('/var/tmp').resolve()]
+    if root:
+        blocked.append(Path(root).resolve())
+    if any(d == p or d in p.parents for d in blocked):
+        raise ValueError('请选择 ClashGate 目录及临时目录以外的证书和私钥')
     with os.fdopen(os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise ValueError('请选择普通文件')
@@ -65,7 +69,7 @@ def ip(value):
 
 
 def domain(value):
-    return len(value) <= 253 and re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?', value)
+    return len(value) <= 253 and re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})', value)
 
 
 def local_ips(server):
@@ -110,7 +114,7 @@ class Pair:
                 secret.write_bytes(self.key)
                 ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(str(crt), str(secret), password='')
                 info = ssl._ssl._test_decode_cert(str(crt))
-        except (OSError, RuntimeError, KeyError):
+        except (OSError, RuntimeError, KeyError, binascii.Error):
             raise ValueError('证书或私钥无法读取、格式错误或不匹配') from None
         if not ssl.cert_time_to_seconds(info['notBefore']) <= time.time() < ssl.cert_time_to_seconds(info['notAfter']):
             raise ValueError('证书已过期或尚未生效')
@@ -126,16 +130,18 @@ class Pair:
             elif kind == 'IP Address' and ip(name) and ip(name) in (self.local | {ip(current)}):
                 self.hosts.append(ip(name))
         self.hosts = list(dict.fromkeys(self.hosts))
-        self.current = current.lower()
+        raw_cur = (current or '').strip().lower().removeprefix('*.').strip('[]')
+        self.current = ip(raw_cur) or raw_cur
         if self.covers(self.current) and self.current not in self.hosts:
             self.hosts.insert(0, self.current)
         if not self.hosts and not self.wild:
             raise ValueError('证书中未找到可用域名或本机 IP')
 
     def covers(self, host):
-        if ip(host):
-            return ip(host) in self.hosts
-        return bool(domain(host) and (host in self.hosts or '*.' + host.partition('.')[2] in self.wild))
+        norm = (host or '').strip().lower().strip('[]')
+        if ip(norm):
+            return ip(norm) in self.hosts
+        return bool(domain(norm) and (norm in self.hosts or '*.' + norm.partition('.')[2] in self.wild))
 
     def choices(self):
         host = ''
@@ -168,8 +174,12 @@ def main():
     args = parser.parse_args()
     src = dict(cert=args.cert, key=args.key) if args.cert or args.key else {}
     folder = Path(args.dest)
-    pair = Pair(args.root, src, None if src else read_file(folder/'fullchain.pem'),
-                None if src else read_file(folder/'privkey.pem'), args.current, args.server)
+    try:
+        chain_data = None if src else read_file(folder / 'fullchain.pem')
+        key_data = None if src else read_file(folder / 'privkey.pem')
+    except OSError:
+        raise ValueError('证书或私钥无法读取、格式错误或不匹配') from None
+    pair = Pair(args.root, src, chain_data, key_data, args.current, args.server)
     host = args.host.lower() or pair.choices()['host']
     if not host and args.interactive:
         print(*['%d. %s' % (i, h) for i, h in enumerate(pair.hosts, 1)], *pair.wild, sep='\n', file=sys.stderr)

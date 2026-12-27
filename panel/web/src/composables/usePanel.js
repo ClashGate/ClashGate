@@ -256,6 +256,7 @@ export function usePanel() {
 
   function handleKeydown(ev) {
     if (!ev || ev.key !== 'Escape') return
+    if (cluster.clusterTask.show || certs.certRegenLock.value) return
     if (langOpen.value) langOpen.value = false
     else if (confirmDialog.show) closeConfirmDialog()
     else if (routing.renameDialog.show) routing.closeRenameDialog()
@@ -465,6 +466,7 @@ export function usePanel() {
   function pickLang(code) {
     setLang(code)
     langOpen.value = false
+    if (pageMode.value === 'dashboard') refreshServerStateSilent()
   }
 
   // detail: raw program output for a failed action, shown folded under "Details". A toast with details
@@ -629,12 +631,16 @@ export function usePanel() {
     for (const key of ['manual_source', 'manual_error', 'server_ip', 'panel_port']) {
       if (newState[key] !== undefined) state[key] = newState[key]
     }
-    if (newState.cert_mode !== undefined) {
-      if (newState.cert_mode !== state.cert_mode && certs.certModeForm.mode === (state.cert_mode || 'port')) {
-        certs.certModeForm.mode = newState.cert_mode || 'port'
-      }
-      state.cert_mode = newState.cert_mode
+    const prevMode = state.cert_mode || 'port'
+    const prevDomain = state.domain || ''
+    const prevBaseline = prevMode === 'port' && certs.isIpHost(prevDomain) ? 'ip' : prevMode
+    const nextMode = newState.cert_mode !== undefined ? (newState.cert_mode || 'port') : prevMode
+    const nextDomain = newState.domain !== undefined ? (newState.domain || '') : prevDomain
+    const nextBaseline = nextMode === 'port' && certs.isIpHost(nextDomain) ? 'ip' : nextMode
+    if ((newState.cert_mode !== undefined || newState.domain !== undefined) && nextBaseline !== prevBaseline && certs.certModeForm.mode === prevBaseline) {
+      certs.certModeForm.mode = nextBaseline
     }
+    if (newState.cert_mode !== undefined) state.cert_mode = newState.cert_mode
     if (newState.domain !== undefined) state.domain = newState.domain
     if (newState.cf_token !== undefined) {
       const prevCf = state.cf_token

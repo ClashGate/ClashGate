@@ -12,7 +12,9 @@ export function useCluster(p) {
   function report(d) {
     const message = d.msg || (d.ok ? t('操作成功') : t('操作失败'))
     if (clusterTask.show && clusterTask.kind === 'deploy') {
-      openConfirmDialog({ title: d.ok ? t('操作成功') : t('操作失败'), message,
+      const fullMessage = (!d.ok && d.detail) ? `${message}\n\n${d.detail}` : message
+      clusterTask.show = false
+      openConfirmDialog({ title: d.ok ? t('操作成功') : t('操作失败'), message: fullMessage,
         notice: true, confirmText: t('关闭'), tone: d.ok ? 'emerald' : 'rose' })
     } else showToast(message, !!d.ok, d.detail || '')
   }

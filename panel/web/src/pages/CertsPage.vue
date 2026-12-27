@@ -3,6 +3,7 @@ import { t } from '../i18n.js'
 import { usePanel } from '../composables/usePanel.js'
 import CgIcon from '../CgIcon.vue'
 import CgSpinner from '../CgSpinner.vue'
+import { vCgRadioGroup } from '../radio-group.js'
 
 const {
   state,
@@ -21,6 +22,7 @@ const {
   certIssuerDisplay,
   certExpiresDisplay,
   certDaysValue,
+  certHoursValue,
   certIsTemp,
   certRegenDisabled,
   certTokenOnly,
@@ -170,7 +172,7 @@ const {
                   class="mt-1.5 text-sm font-bold tabular-nums"
                   :class="certDaysValue !== null && certDaysValue < certWarnDays ? 'text-amber-900' : 'text-slate-900'"
                 >
-                  {{ certDaysValue !== null ? t('{n} 天', { n: certDaysValue }) : '—' }}
+                  {{ certDaysValue === 0 && certHoursValue ? t('{n} 小时', { n: certHoursValue }) : certDaysValue !== null ? t('{n} 天', { n: certDaysValue }) : '—' }}
                 </div>
               </div>
             </div>
@@ -189,6 +191,10 @@ const {
                 </p>
               </div>
 
+              <div v-if="state.custom_config_mode" id="cert-custom-mode-notice" class="rounded-xl bg-amber-50/90 border border-amber-200/80 px-4 py-3 text-xs text-amber-900 leading-relaxed">
+                {{ t('已启用自定义服务端配置，请先在面板「设置」页关闭后再更换域名') }}
+              </div>
+
               <form @submit.prevent="submitCertMode" class="space-y-4" novalidate>
                 <div>
                   <label for="cert-mode-select" class="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -198,7 +204,8 @@ const {
                     id="cert-mode-select"
                     v-model="certModeForm.mode"
                     name="cert_mode"
-                    class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    :disabled="state.custom_config_mode"
+                    class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 disabled:opacity-50"
                   >
                     <option value="ip">{{ t('IP 证书') }}</option>
                     <option value="port">{{ t('端口模式') }}</option>
@@ -209,7 +216,7 @@ const {
 
                 <label v-if="['port','dns'].includes(certModeForm.mode)" class="block text-xs font-semibold">
                   {{ t('域名') }}
-                  <input v-model="target" placeholder="panel.example.com" dir="ltr" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" />
+                  <input v-model="target" :disabled="state.custom_config_mode" placeholder="panel.example.com" dir="ltr" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm disabled:opacity-50" />
                 </label>
                 <div v-if="certModeForm.mode === 'dns'">
                   <label for="cf-token" class="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -221,12 +228,13 @@ const {
                       ref="cfTokenEl"
                       v-model="certModeForm.cf_token"
                       name="cf_token"
+                      :disabled="state.custom_config_mode"
                       :type="cfTokenRevealed ? 'text' : 'password'"
                       autocomplete="off"
                       spellcheck="false"
                       dir="ltr"
                       :placeholder="t('请输入或粘贴具备 Zone.DNS 编辑权限的 Cloudflare API Token')"
-                      class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition"
+                      class="cg-input w-full h-10 pl-3.5 pr-10 rounded-xl border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50 focus:bg-white font-mono text-xs transition disabled:opacity-50"
                       :class="cfTokenRevealed ? 'text-slate-800' : 'text-slate-600 tracking-widest'"
                     />
                     <button
@@ -244,26 +252,26 @@ const {
                 </div>
 
                 <div v-else-if="certModeForm.mode === 'manual'" class="space-y-3">
-                  <div class="cg-segmented grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                    <button v-for="kind in ['external','upload']" :key="kind" type="button"
-                      :aria-pressed="manual.source === kind" @click="manual.source = kind"
-                      class="px-2 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"
+                  <div v-cg-radio-group role="radiogroup" :aria-label="t('手动证书')" class="cg-segmented grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                    <button v-for="kind in ['external','upload']" :key="kind" type="button" role="radio"
+                      :aria-checked="manual.source === kind ? 'true' : 'false'" :disabled="state.custom_config_mode" @click="manual.source = kind"
+                      class="px-2 py-2 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                       :class="manual.source === kind ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
                       {{ kind === 'external' ? t('服务器已有证书') : t('上传文件') }}
                     </button>
                   </div>
                   <template v-if="manual.source === 'external'">
                     <label class="block text-xs font-semibold">{{ t('证书链绝对路径') }}
-                      <input v-model="manual.cert" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" />
+                      <input v-model="manual.cert" :disabled="state.custom_config_mode" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm disabled:opacity-50" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" />
                     </label>
                     <label class="block text-xs font-semibold">{{ t('私钥绝对路径') }}
-                      <input v-model="manual.key" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" />
+                      <input v-model="manual.key" :disabled="state.custom_config_mode" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm disabled:opacity-50" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" />
                     </label>
                   </template>
                   <div v-else :key="manual.uploadId" class="space-y-3">
                     <label v-for="field in ['chainFile','keyFile']" :key="field" class="block text-xs font-semibold">
                       {{ field === 'chainFile' ? t('证书链') : t('私钥') }}
-                      <input type="file" class="block mt-1.5 w-full text-xs file:rounded-lg file:border-0 file:px-3 file:py-2 file:mr-2 file:cursor-pointer" accept=".pem,.crt,.key,.cer"
+                      <input type="file" :disabled="state.custom_config_mode" class="cg-file-input block mt-1.5 w-full text-xs rounded-xl border border-slate-200 bg-white text-slate-600 p-1.5 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 file:px-3 file:py-1.5 file:me-2 file:cursor-pointer file:font-semibold disabled:opacity-50" accept=".pem,.crt,.key,.cer"
                         @change="manual[field] = $event.target.files?.[0] || null" />
                     </label>
                   </div>
@@ -281,7 +289,7 @@ const {
                 <button
                   id="cert-mode-submit"
                   type="submit"
-                  :disabled="certRegenDisabled"
+                  :disabled="state.custom_config_mode || certRegenDisabled"
                   class="cg-btn-primary w-full h-10 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                 >
                   <CgSpinner v-if="manual.reading || certRegenLock" :size="14" light />
@@ -318,7 +326,7 @@ const {
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ certModeForm.mode === 'ip' ? t('IP 证书需要准备什么') : t('端口模式需要准备什么') }}</h2>
               </div>
               <ol v-if="certModeForm.mode === 'ip'" class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || 'panel.example.com' }) }}</li>
+                <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || state.server_ip || '1.2.3.4' }) }}</li>
                 <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
               </ol>
               <ol v-else class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">

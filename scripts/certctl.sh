@@ -47,6 +47,28 @@ err() {
   _tr_msg "$*"; builtin echo "certctl: $REPLY" >&2
 }
 
+ACTION=${1:-renew}
+IS_REISSUE=0
+FORCE_ISSUE=0
+AUTO=0
+case $ACTION in
+  reissue)
+    ACTION=issue
+    IS_REISSUE=1
+    FORCE_ISSUE=1 ;;
+  auto)
+    ACTION=renew
+    AUTO=1 ;;
+  deploy|issue|renew) ;;
+  *) err "用法：certctl.sh issue|renew|reissue|auto|deploy"; exit 1 ;;
+esac
+
+# Serialize concurrent runs BEFORE reading clashgate.env so waiting timer jobs never act on stale state.
+if [[ $ACTION != deploy && ${CS_CERT_LOCKED:-0} != 1 ]]; then
+  exec 9>"$LOCK_FILE"
+  flock -w 600 9 || { err "另一个证书任务仍在运行"; exit 1; }
+fi
+
 [[ -r $ENV_FILE ]] || { err "缺少配置文件 $ENV_FILE"; exit 1; }
 while IFS='=' read -r _k _v; do
   _v=${_v%\"}; _v=${_v#\"}
@@ -62,27 +84,20 @@ else
   TLS=${TLS:-production}
 fi
 CERT_MODE=${CERT_MODE:-port}
-ACTION=${1:-renew}
-FORCE_ISSUE=0
-if [[ $ACTION == reissue ]]; then
-  ACTION=issue
-  FORCE_ISSUE=1
+if ((IS_REISSUE)) || [[ $ACTION == deploy ]]; then
   # Optional overrides from the panel / CLI so clashgate.env stays untouched until reissue succeeds
   # (avoids racing clashgate-cert.timer during a domain/mode/token switch).
   if [[ -n ${CS_DOMAIN_OVERRIDE:-} ]]; then
     DOMAIN=$CS_DOMAIN_OVERRIDE
   fi
+fi
+if ((IS_REISSUE)); then
   case ${CS_CERT_MODE_OVERRIDE:-} in
     port|dns) CERT_MODE=$CS_CERT_MODE_OVERRIDE ;;
   esac
   if [[ -n ${CS_CF_TOKEN_OVERRIDE+x} && $CERT_MODE == dns ]]; then
     CF_TOKEN=$CS_CF_TOKEN_OVERRIDE
   fi
-fi
-AUTO=0
-if [[ $ACTION == auto ]]; then   # the daily timer: renew, with back-off after failures (below)
-  ACTION=renew
-  AUTO=1
 fi
 [[ -n "${DOMAIN:-}" ]] || { err "未设置 DOMAIN"; exit 1; }
 BASE_DOMAIN=${DOMAIN#\*.}
@@ -150,6 +165,10 @@ valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and m
   else
     openssl x509 -noout -checkhost "$BASE_DOMAIN" -in "$crt" 2>/dev/null | grep -q 'does match' \
       || { err "证书不包含域名 $BASE_DOMAIN：$crt"; return 1; }
+    if [[ $DOMAIN == \*.* ]]; then
+      openssl x509 -noout -checkhost "wildcard-check.$BASE_DOMAIN" -in "$crt" 2>/dev/null | grep -q 'does match' \
+        || { err "证书不包含域名 $DOMAIN：$crt"; return 1; }
+    fi
   fi
   a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | pubkey_sum -pubin)
   b=$(pubkey_sum -in "$key")
@@ -178,7 +197,10 @@ deploy_live() { # Copy acme.sh output -> /etc/clashgate/certs; idempotent
   [[ -f $LIVE/fullchain.pem && -f $LIVE/privkey.pem ]] || { err "$LIVE 中没有证书"; return 1; }
   local drc=0
   deploy "$LIVE/fullchain.pem" "$LIVE/privkey.pem" || drc=$?
-  if ((drc == 0)); then restart_mihomo; return 0; fi
+  if ((drc == 0)); then
+    [[ ${CS_NO_RESTART_MIHOMO:-0} == 1 ]] || restart_mihomo
+    return 0
+  fi
   ((drc == 2)) && return 0
   return 1
 }
@@ -200,16 +222,9 @@ selfsign() { # selfsign <dir> <CN> <days>: local CA for TLS=internal (dev/test o
 
 is_temp() { [[ -f $DEST/fullchain.pem ]] && openssl x509 -noout -subject -in "$DEST/fullchain.pem" 2>/dev/null | grep -q "$TEMP_CN"; }
 
-case $ACTION in
-  deploy)   # Called by acme.sh inside a locked issue/renew run; do not re-acquire flock here
-    rc=0; deploy_live || rc=$?; exit "$rc" ;;
-  issue|renew|reissue) ;;
-  *) err "用法：certctl.sh issue|renew|reissue|auto|deploy"; exit 1 ;;
-esac
-
-# Serialize concurrent runs from install, systemd timer, and panel requests
-exec 9>"$LOCK_FILE"
-flock -w 600 9 || { err "另一个证书任务仍在运行"; exit 1; }
+if [[ $ACTION == deploy ]]; then
+  rc=0; deploy_live || rc=$?; exit "$rc"
+fi
 
 if [[ $CERT_MODE == manual ]]; then
   valid_pair "$DEST/fullchain.pem" "$DEST/privkey.pem" || exit 1
@@ -233,10 +248,14 @@ if [[ $TLS == internal ]]; then   # Dev-only: local self-signed cert without ACM
   exit 0
 fi
 
-# Count automatic failures only for this certificate and verification mode.
+# Count automatic failures only for this certificate, verification mode, and DNS token.
 # A successful request clears the record. Manual retries remain available.
 auto_fails=0
-scope=$( { printf '%s\n' "$BASE_DOMAIN" "$CERT_MODE"; if [[ -f $DEST/fullchain.pem ]]; then cat "$DEST/fullchain.pem"; fi; } | sha256sum | cut -d' ' -f1)
+scope=$( {
+  printf '%s\n' "$BASE_DOMAIN" "$CERT_MODE"
+  if [[ $CERT_MODE == dns ]]; then printf '%s\n' "${CF_TOKEN:-}"; fi
+  if [[ -f $DEST/fullchain.pem ]]; then cat "$DEST/fullchain.pem"; fi
+} | sha256sum | cut -d' ' -f1)
 if [[ -f $FAILED_FILE ]]; then
   last_at='' saved_scope='' tries=''
   { read -r last_at; read -r _; read -r _; read -r saved_scope tries; } <"$FAILED_FILE" 2>/dev/null || true
@@ -257,14 +276,14 @@ record_result() {
   local rc=$1
   if ((rc == 0)); then
     rm -f "$FAILED_FILE"
-  else
+  elif [[ -z ${CS_DOMAIN_OVERRIDE:-}${CS_CERT_MODE_OVERRIDE:-} ]]; then
     local fails=''
     [[ -f $FAILED_FILE ]] && fails=$(sed -n '3p' "$FAILED_FILE" 2>/dev/null)
     [[ $fails =~ ^[0-9]+$ ]] || fails=0
     {
       date +%s
       builtin echo "$CERT_MODE"
-      builtin echo $((fails + 1))   # failures in a row (the daily timer backs off on it)
+      builtin echo $((fails + 1))   # failures in a row (the timer backs off on it)
       builtin echo "auto=$scope $((auto_fails + AUTO))"
       while IFS= read -r line || [[ -n $line ]]; do   # the token never goes into the file (quoted pattern: literal match)
         [[ -n ${CF_TOKEN:-} ]] && line=${line//"$CF_TOKEN"/***}
@@ -335,36 +354,45 @@ if [[ $ACTION == issue && $CERT_MODE == dns && -n ${CF_TOKEN:-} ]]; then
   cf_zone_check || exit 1
 fi
 
-# Clean up stale domain/IP records in acme.sh after switching domains so --cron stops retrying them
-for d in "$ACME_HOME"/*/; do
-  [[ -d $d ]] || continue
-  n=$(basename "$d"); n=${n%_ecc}
-  case $n in ca|deploy|dnsapi|notify|live|internal) continue ;; esac
-  [[ $n == "$BASE_DOMAIN" ]] && continue
-  [[ -f $d/$n.conf ]] || continue
-  rm -rf "$d" "${d%/}.ari" && say "已移除旧域名的证书记录：$n"
-done
+# Clean up stale domain/IP records in acme.sh ONLY after the new cert succeeds so failed switches keep the live record.
+cleanup_stale_acme_dirs() {
+  local d n
+  for d in "$ACME_HOME"/*/; do
+    [[ -d $d ]] || continue
+    n=$(basename "$d"); n=${n%_ecc}
+    case $n in ca|deploy|dnsapi|notify|live|internal) continue ;; esac
+    [[ $n == "$BASE_DOMAIN" ]] && continue
+    [[ -f $d/$n.conf ]] || continue
+    rm -rf "$d" "${d%/}.ari" && say "已移除旧域名的证书记录：$n"
+  done
+}
 
 dns_hook=${CS_DNS_HOOK:-dns_cf}
 if [[ $CERT_MODE == dns ]]; then want_webroot=$dns_hook; else want_webroot=no; fi
 want_profile=""
 ((IS_IP)) && want_profile=shortlived
+want_alt=no
+[[ $DOMAIN == \*.* ]] && want_alt=$DOMAIN
 
 conf=$ACME_HOME/${BASE_DOMAIN}_ecc/$BASE_DOMAIN.conf
 saved() { [[ -f $conf ]] || return 0; sed -n "s/^$1='\(.*\)'\$/\1/p" "$conf" | tail -n1; }
 saved_api=$(saved Le_API)
 saved_webroot=$(saved Le_Webroot)
 saved_profile=$(saved Le_Certificate_Profile)
+saved_alt=$(saved Le_Alt)
+saved_alt=${saved_alt:-no}
 issued=0
 [[ -n $(saved Le_CertCreateTime) && -f $ACME_HOME/${BASE_DOMAIN}_ecc/fullchain.cer ]] && issued=1
 
-# Already issued with matching CA / method / profile: let acme.sh --cron decide renewal (ARI supported)
-if [[ $ACTION == renew ]] && ((issued)) && [[ $saved_api == "$api" && $saved_webroot == "$want_webroot" && $saved_profile == "$want_profile" ]] && ! is_temp; then
+# Already issued with matching CA / method / profile / SAN: let acme.sh --cron decide renewal (ARI supported)
+if [[ $ACTION == renew ]] && ((issued)) && [[ $saved_api == "$api" && $saved_webroot == "$want_webroot" && $saved_profile == "$want_profile" && $saved_alt == "$want_alt" ]] && ! is_temp; then
   rc=0
   acme --cron "${extra[@]}" || rc=$?
   deploy_live || true   # Self-heal if /etc/clashgate/certs was deleted or modified (no-op if unchanged)
   if ((rc != 0)); then
     err "续期失败；当前证书仍可用到 $(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" 2>/dev/null | cut -d= -f2)"
+  else
+    cleanup_stale_acme_dirs
   fi
   exit "$rc"
 fi
@@ -408,6 +436,8 @@ elif [[ -n $saved_webroot && $saved_webroot != "$want_webroot" ]]; then
   force=(--force); say "证书申请方式已更改（$saved_webroot -> $want_webroot），重新签发"
 elif ((issued)) && [[ $saved_profile != "$want_profile" ]]; then
   force=(--force); say "证书类型已更改（${saved_profile:-default} -> ${want_profile:-default}），重新签发"
+elif ((issued)) && [[ $saved_alt != "$want_alt" ]]; then
+  force=(--force); say "证书域名范围已更改（$saved_alt -> $want_alt），重新签发"
 fi
 
 dom_args=(-d "$BASE_DOMAIN")
@@ -435,4 +465,5 @@ deploy_live || true
 if is_temp || ! valid_pair "$DEST/fullchain.pem" "$DEST/privkey.pem"; then
   err "证书已签发但未能部署到 $DEST"; exit 1
 fi
+cleanup_stale_acme_dirs
 exit 0

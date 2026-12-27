@@ -3,7 +3,18 @@
 
 # ------------------------------------------------------------ cert mode
 preflight_cert() {
-  [[ ${CERT_MODE:-port} != manual ]] || return 0
+  [[ -n ${PANEL_PORT:-} ]] || PANEL_PORT=$(rand_port)
+  [[ -n ${CONTROLLER_PORT:-} ]] || CONTROLLER_PORT=$(rand_port)
+  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((10#$PANEL_PORT >= 1 && 10#$PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
+  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((10#$CONTROLLER_PORT >= 1 && 10#$CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
+  [[ $PANEL_PORT != "$CONTROLLER_PORT" ]] || die "管理面板端口不能与 Mihomo 控制端口（$CONTROLLER_PORT）相同"
+  local busy
+  busy=$(ss -Hltnp "sport = :$PANEL_PORT or sport = :$CONTROLLER_PORT" 2>/dev/null || true)
+  [[ -z $busy ]] || die "端口 $PANEL_PORT / $CONTROLLER_PORT 已被占用，请先停止占用程序：" "$busy"
+  [[ $CERT_MODE != manual ]] || return 0
+  if [[ ${CERT_MODE:-port} == port && ($PANEL_PORT == 80 || $CONTROLLER_PORT == 80) ]]; then
+    die "端口模式需要保留 TCP 80 给证书续期，请更换面板或控制端口"
+  fi
   if [[ -z $DOMAIN && ${USE_IP_CERT:-0} == 1 ]]; then
     DOMAIN=$SERVER_IP
     DOMAIN_SET=1
@@ -19,17 +30,7 @@ preflight_cert() {
   if is_ip "$DOMAIN" && command -v python3 >/dev/null 2>&1; then
     DOMAIN=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$DOMAIN" 2>/dev/null || printf '%s' "$DOMAIN")
   fi
-  [[ -n ${PANEL_PORT:-} ]] || PANEL_PORT=$(rand_port)
-  [[ -n ${CONTROLLER_PORT:-} ]] || CONTROLLER_PORT=$(rand_port)
-  [[ $PANEL_PORT =~ ^[0-9]+$ ]] && ((10#$PANEL_PORT >= 1 && 10#$PANEL_PORT <= 65535)) || die "管理面板端口无效：$PANEL_PORT"
-  [[ $CONTROLLER_PORT =~ ^[0-9]+$ ]] && ((10#$CONTROLLER_PORT >= 1 && 10#$CONTROLLER_PORT <= 65535)) || die "Mihomo 控制端口无效：$CONTROLLER_PORT"
-  [[ $PANEL_PORT != "$CONTROLLER_PORT" ]] || die "管理面板端口不能与 Mihomo 控制端口（$CONTROLLER_PORT）相同"
-  local busy
-  busy=$(ss -Hltnp "sport = :$PANEL_PORT or sport = :$CONTROLLER_PORT" 2>/dev/null || true)
-  [[ -z $busy ]] || die "端口 $PANEL_PORT / $CONTROLLER_PORT 已被占用，请先停止占用程序：" "$busy"
-  if [[ ${CERT_MODE:-port} == manual ]]; then
-    is_ip "$DOMAIN" || [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]] || die "域名或 IP 格式不正确：$DOMAIN"
-  elif [[ ${CERT_MODE:-port} == dns ]]; then
+  if [[ ${CERT_MODE:-port} == dns ]]; then
     if is_ip "$DOMAIN"; then die "IP 证书不支持「DNS API 模式」，请改用「IP 证书模式」或「手动证书模式」"; fi
     [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]] || die "域名格式不正确：$DOMAIN"
     [[ $TLS == internal || -n ${CF_TOKEN:-} ]] || die "DNS API 模式需要提供 Cloudflare API Token"
@@ -192,6 +193,7 @@ setup_manual_cert() {
   log "校验手动证书"
   select_manual_cert "$CONF_DIR/certs" "" "$DOMAIN" || die "已取消安装"
   DOMAIN=$NEW_DOMAIN
+  rm -f "$CONF_DIR/certs/sync-error"
   chown root:mihomo "$CONF_DIR/certs" "$CONF_DIR/certs/"{fullchain,privkey}.pem && chmod 750 "$CONF_DIR/certs" && chmod 640 "$CONF_DIR/certs/"{fullchain,privkey}.pem || die "无法设置证书权限"
   save_env || die "无法保存证书配置"
   info "证书校验通过：$DOMAIN"
@@ -224,6 +226,7 @@ issue_cert() {
     # certificate first), so running the install command again after the fix is a clean install.
     die "证书申请失败，安装已停止。请根据上方错误修复后重新运行安装命令（完整日志：$CS_ETC/cert-install.log）"
   fi
+  rm -f "$CONF_DIR/certs/source.json" "$CONF_DIR/certs/sync-error"
   info "证书已就绪：$CONF_DIR/certs/（$(cert_issuer)，到期 $(cert_enddate)；Mihomo 与面板共用）"
   su -s /bin/sh mihomo -c 'test -r "$1"' _ "$CONF_DIR/certs/privkey.pem" || die "mihomo 用户无法读取证书私钥"
   systemctl enable --now clashgate-cert.timer >/dev/null 2>&1
@@ -243,8 +246,18 @@ cert_days_left() { # Whole days remaining; empty if no certificate
   echo $((($(date -d "$end" +%s) - $(date +%s)) / 86400))
 }
 
-cert_last_run() { # Last automatic renewal result from systemd
-  local res ts
+cert_last_run() { # Last automatic renewal result from cert-failed or systemd
+  local res ts epoch
+  if [[ -f $CS_ROOT/cert-failed ]]; then
+    epoch=$(sed -n '1p' "$CS_ROOT/cert-failed" 2>/dev/null || true)
+    if [[ $epoch =~ ^[0-9]+$ ]]; then
+      ts=$(date -d "@$epoch" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "$epoch")
+    else
+      ts="n/a"
+    fi
+    printf '\033[1;31m失败\033[0m（%s，clashgate log 查看原因）' "$ts"
+    return 0
+  fi
   res=$(systemctl show clashgate-cert.service -p Result --value 2>/dev/null || true)
   ts=$(systemctl show clashgate-cert.service -p ExecMainExitTimestamp --value 2>/dev/null || true)
   [[ -n $ts && $ts != n/a ]] || { echo "尚未运行"; return 0; }
