@@ -648,7 +648,6 @@ do_cert() {
   old_mode=$(sed -n 's/^CERT_MODE="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n1)
   old_mode=${old_mode:-port}
   NEW_DOMAIN=${ACTION_ARG:-}
-  if [[ -s $CUSTOM_CONF ]]; then die "已启用自定义服务端配置，请先在面板「设置」页关闭后再更换域名"; fi
   if has_panel_drafts; then die "面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名"; fi
   if has_tty && [[ -z ${MANUAL_CERT:-} && ${CERT_MODE_SET:-0} != 1 ]]; then
     cert_pick_mode
@@ -716,7 +715,7 @@ do_cert() {
   fi
 
   STEP=0; TOTAL=5
-  CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
+  CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CUSTOM_CONF" "$CONF" "$CS_ROOT/cert-failed")
   cert_backup || { [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true; die "无法备份当前配置，没有做任何修改"; }
   trap 'cert_restore; rm -rf "$CERT_BAK"; [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true; exit 130' INT TERM
   # 1. New certificate: restore everything on failure

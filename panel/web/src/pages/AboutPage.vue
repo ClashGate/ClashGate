@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.81', desc: '支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗' },
   { v: '1.80', desc: '修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示' },
   { v: '1.79', desc: '支持自动识别和同步外部证书，优化集群添加流程' },
   { v: '1.78', desc: '更换面板地址保留节点和订阅令牌，并自动同步集群地址' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.76', desc: '退出集群时并发通知成员，检查时清理残留互联节点并保留离线成员' },
   { v: '1.75', desc: '取消与 SingGate 之间的跨产品 AnyTLS 互联中继，保留同产品 VLESS Enc 互联' },
   { v: '1.74', desc: '优化 SingGate 集群成员名称、绿色状态标签、隐藏不兼容节点并支持远程更新' },
-  { v: '1.73', desc: '混合集群支持与 SingGate 双向互通 NaiveProxy 节点' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

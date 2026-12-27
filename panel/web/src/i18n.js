@@ -81,6 +81,9 @@ export const EN = {
  "没有找到证书，客户端无法更新订阅": "No certificate found; clients cannot update the subscription",
  "证书 {n} 天后过期，自动续期可能没有成功": "The certificate expires in {n} days; automatic renewal may have failed",
  "证书 {n} 天后过期，请更换手动证书": "The certificate expires in {n} days; replace the manual certificate",
+ "配置指引": "Setup guide",
+ "Cloudflare DNS": "Cloudflare DNS",
+ "支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗": "Allow certificate and domain changes in custom server mode and move setup guides into a modal",
  "证书仅剩 {n} 小时过期，自动续期可能没有成功": "The certificate expires in {n} hours; automatic renewal may have failed",
  "证书仅剩 {n} 小时过期，请更换手动证书": "The certificate expires in {n} hours; replace the manual certificate",
  "证书已过期，客户端无法更新订阅": "The certificate has expired; clients cannot update the subscription",
@@ -660,7 +663,6 @@ export const EN = {
   "修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示": "Fixed certificate switching, dual-stack listening, and translations; refined cluster buttons, dark/glass themes, and UI hints",
   "导出或恢复节点、出站、分流与设置（不含证书与集群互联）": "Export or restore nodes, outbounds, routing, and settings (excludes certificates and cluster links)",
   "将本机配置覆盖到所选成员（不含证书与集群互联）。": "Overwrite selected members with this panel's config (excludes certificates and cluster links).",
-  "已启用自定义服务端配置，请先在面板「设置」页关闭后再更换域名": "Custom server config is enabled; disable it in Settings before changing the domain",
   "正在处理…": "Processing…",
   "确定从「{name}」恢复配置？当前节点、出站、分流与设置将被替换（保留现有证书与集群互联），验证失败会自动回滚。": "Restore configuration from “{name}”? Current nodes, outbounds, routing, and settings will be replaced (existing certificates and cluster links are kept). Validation failures roll back automatically.",
   "面板地址": "Panel address"
