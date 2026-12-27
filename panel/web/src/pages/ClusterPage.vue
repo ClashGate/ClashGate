@@ -507,7 +507,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       type="button"
                       :disabled="!state.cluster.members.length || !!busyKey || !!clusterBusy"
                       @click="openConfigSyncModal"
-                      class="cg-btn-primary w-full h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer shrink-0 inline-flex items-center justify-center"
+                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer shrink-0 inline-flex items-center justify-center"
                     >{{ t('同步本机配置') }}</button>
                   </div>
                 </section>
