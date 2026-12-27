@@ -112,6 +112,10 @@ export function usePanel() {
     controller_listening: !!boot.controller_listening,
     certs_present: boot.certs_present !== false,
     mode: boot.mode || (boot.status && boot.status.mode) || 'auto-cert',
+    panel_port: boot.panel_port || location.port || 443,
+    manual_source: boot.manual_source || {},
+    manual_error: boot.manual_error || '',
+    server_ip: boot.server_ip || '',
     cert_mode: boot.cert_mode || (boot.status && boot.status.cert_mode) || 'port',
     domain: boot.domain || (boot.status && boot.status.domain) || '',
     cf_token: boot.cf_token || '',
@@ -252,6 +256,7 @@ export function usePanel() {
 
   function handleKeydown(ev) {
     if (!ev || ev.key !== 'Escape') return
+    if (cluster.clusterTask.show || certs.certRegenLock.value) return
     if (langOpen.value) langOpen.value = false
     else if (confirmDialog.show) closeConfirmDialog()
     else if (routing.renameDialog.show) routing.closeRenameDialog()
@@ -461,6 +466,7 @@ export function usePanel() {
   function pickLang(code) {
     setLang(code)
     langOpen.value = false
+    if (pageMode.value === 'dashboard') refreshServerStateSilent()
   }
 
   // detail: raw program output for a failed action, shown folded under "Details". A toast with details
@@ -622,12 +628,19 @@ export function usePanel() {
     if (newState.controller_listening !== undefined) state.controller_listening = newState.controller_listening
     if (newState.certs_present !== undefined) state.certs_present = newState.certs_present
     if (newState.mode !== undefined) state.mode = newState.mode
-    if (newState.cert_mode !== undefined) {
-      if (newState.cert_mode !== state.cert_mode && certs.certModeForm.mode === (state.cert_mode || 'port')) {
-        certs.certModeForm.mode = newState.cert_mode || 'port'
-      }
-      state.cert_mode = newState.cert_mode
+    for (const key of ['manual_source', 'manual_error', 'server_ip', 'panel_port']) {
+      if (newState[key] !== undefined) state[key] = newState[key]
     }
+    const prevMode = state.cert_mode || 'port'
+    const prevDomain = state.domain || ''
+    const prevBaseline = prevMode === 'port' && certs.isIpHost(prevDomain) ? 'ip' : prevMode
+    const nextMode = newState.cert_mode !== undefined ? (newState.cert_mode || 'port') : prevMode
+    const nextDomain = newState.domain !== undefined ? (newState.domain || '') : prevDomain
+    const nextBaseline = nextMode === 'port' && certs.isIpHost(nextDomain) ? 'ip' : nextMode
+    if ((newState.cert_mode !== undefined || newState.domain !== undefined) && nextBaseline !== prevBaseline && certs.certModeForm.mode === prevBaseline) {
+      certs.certModeForm.mode = nextBaseline
+    }
+    if (newState.cert_mode !== undefined) state.cert_mode = newState.cert_mode
     if (newState.domain !== undefined) state.domain = newState.domain
     if (newState.cf_token !== undefined) {
       const prevCf = state.cf_token

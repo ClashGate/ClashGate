@@ -3,6 +3,8 @@ import base64
 import json
 import os
 import sys
+import re
+from pathlib import Path
 import threading
 import time
 
@@ -71,6 +73,82 @@ class CertRoutesMixin:
         payload["id"] = t.get("id")
         return self.send(200, json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
 
+    def do_cert_select(self, s, form):
+        import cg_manual as manual
+        import tempfile
+        from cg_cluster import announce_addresses
+
+        def error(msg):
+            return self.send(200, json.dumps(dict(ok=False, msg=msg)), "application/json; charset=utf-8")
+
+        mode = form.get('cert_mode')
+        if mode not in ('manual', 'port', 'dns', 'ip') or is_custom_config_mode():
+            return error('请先关闭自定义服务端配置并选择证书模式')
+        if load_pending_reload()["items"]:
+            return error('面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名')
+        env = read_env()
+        current = env.get('DOMAIN', '').removeprefix('*.')
+        server = env.get('SERVER_IP', '')
+        host = form.get('host', '').strip().lower().strip('[]')
+        token = (form.get('cf_token', '').strip() or env.get('CF_TOKEN', '').strip()) if mode == 'dns' else ''
+        if mode == 'dns' and (not token or re.search(r'[\s"\'`$\\]', token)):
+            return error('请检查 Cloudflare API Token')
+        pair = None
+        if mode == 'manual':
+            src = {}
+            if form.get('source') == 'external':
+                src = dict(cert=form.get('cert_file', ''), key=form.get('key_file', ''))
+            try:
+                pair = manual.Pair(CS_ROOT, src, form.get('chain', '').encode(), form.get('key', '').encode(), current, server)
+            except ValueError as exc:
+                return error(str(exc))
+            if form.get('preview') == '1':
+                return self.send(200, json.dumps(dict(ok=True, **pair.choices())), "application/json; charset=utf-8")
+            if pair.fingerprint != form.get('fingerprint'):
+                return error('证书已变化，请重新识别')
+            if not pair.covers(host):
+                return error('请输入证书覆盖的具体域名或本机 IP')
+        elif mode == 'ip':
+            host = manual.ip(server)
+            if not host:
+                return error('无法识别本机公网 IP')
+        elif not manual.domain(host.removeprefix('*.') if mode == 'dns' else host):
+            return error('请填写有效域名')
+
+        lang = self.lang()
+
+        def job():
+            with tempfile.TemporaryDirectory(prefix='cg-cert-') as folder:
+                child = dict(os.environ, CS_PANEL_CERT='1', CLASHGATE_LANG='zh')
+                if token:
+                    child['CS_PANEL_TOKEN'] = token
+                if pair:
+                    pair.stage(folder)
+                    child['CS_PANEL_STAGE'] = folder
+                with LOCK:
+                    if read_env().get('DOMAIN') != env.get('DOMAIN'):
+                        return False, '面板地址已变化，请刷新页面', ''
+                rc, out = run(['bash', CLASHGATE_BIN, 'cert', host, '--cert-mode', mode], timeout=240, env=child)
+                if rc:
+                    for secret in (token, env.get('CF_TOKEN'), env.get('MIHOMO_SECRET')):
+                        if secret:
+                            out = out.replace(secret, '***')
+                    clean = re.sub(r'\x1b\[[0-9;]*m', '', out)
+                    if '80 端口已' in clean or '80 端口被占用' in clean:
+                        return False, 'TCP 80 已被占用，请释放端口或使用域名和 DNS API。', ''
+                    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+                    msg_line = next((ln for ln in lines if ln.startswith(('错误：', 'Error:'))), None)
+                    if msg_line is None:
+                        msg_line = next((ln for ln in reversed(lines) if not ln.startswith('LISTEN ') and 'users:((' not in ln), '请检查服务器配置')
+                    msg_line = msg_line.removeprefix('错误：').removeprefix('Error:').strip()
+                    prefix = _tr_msg('证书更换失败。', lang)
+                    body = _tr_msg(msg_line, lang)[:300]
+                    return False, prefix + body, ''
+            if host != env.get('DOMAIN'):
+                announce_addresses()
+            return True, _tr_msg('证书已更新。', lang) + panel_base_url(read_env(), self.cfg), ''
+        return self._cert_job(s, form, job)
+
     def do_cert_action(self, s, form=None):
         def job():
             env = read_env()
@@ -96,6 +174,8 @@ class CertRoutesMixin:
         domain = env.get("DOMAIN", "")
         if mode == "dns" and is_ip_addr(domain):
             return self.respond_mutation(s, "IP 证书不支持 Cloudflare DNS 模式，请使用端口模式或手动证书", False)
+        if mode == "port" and domain.startswith("*."):
+            return self.respond_mutation(s, "端口模式请填写具体域名（如 jp.example.com，不支持通配符）", False)
         raw_token = (form.get("cf_token") if "cf_token" in form else form.get("token", "")).strip()
         if mode == "dns":
             if not raw_token:
@@ -107,28 +187,41 @@ class CertRoutesMixin:
         if mode == prev_mode and (mode != "dns" or raw_token == prev_token):
             return self.respond_mutation(s, "未切换证书模式，未重新生成证书。", False)
         if mode == "dns" and prev_mode == "dns":
-            return self.do_cert_token(s, form)   # 1.47: same mode, new token: no new certificate
+            return self.do_cert_token(s, {**form, "cf_token": raw_token})   # 1.47: same mode, new token: no new certificate
 
         def job():
-            env_run = certctl_env()
-            env_run["CS_CERT_MODE_OVERRIDE"] = mode
-            if mode == "dns":
-                env_run["CS_CF_TOKEN_OVERRIDE"] = raw_token
-            # Do not mutate clashgate.env until reissue succeeds, so clashgate-cert.timer
-            # cannot observe an uncommitted mode/token mid-switch.
-            rc, out = run([resolve_certctl_path(), "reissue"], timeout=180, env=env_run)
-            for tok in (raw_token, prev_token):
-                if tok:
-                    out = out.replace(tok, "***")
-            with LOCK:
-                if rc != 0:
-                    return False, cert_failure_message(out, mode, domain), raw_detail(out)
-                write_env_var("CERT_MODE", mode)
+            lock_fd = cert_task_lock(30.0)
+            if lock_fd is False:
+                return False, "另一个证书任务正在运行，请稍后再试", ""
+            try:
+                if mode == "port":
+                    sync_ufw(set(), {"80/tcp"})
+                env_run = certctl_env()
+                env_run["CS_CERT_MODE_OVERRIDE"] = mode
+                if lock_fd is not None:
+                    env_run["CS_CERT_LOCKED"] = "1"
                 if mode == "dns":
-                    write_env_var("CF_TOKEN", raw_token)
-                if prev_mode == "manual":
-                    enable_cert_renew_timer()
-            return True, "已切换并重新生成证书。", ""
+                    env_run["CS_CF_TOKEN_OVERRIDE"] = raw_token
+                # Do not mutate clashgate.env until reissue succeeds, so clashgate-cert.timer
+                # cannot observe an uncommitted mode/token mid-switch.
+                rc, out = run([resolve_certctl_path(), "reissue"], timeout=180, env=env_run)
+                for tok in (raw_token, prev_token):
+                    if tok:
+                        out = out.replace(tok, "***")
+                with LOCK:
+                    if rc != 0:
+                        return False, cert_failure_message(out, mode, domain), raw_detail(out)
+                    write_env_var("CERT_MODE", mode)
+                    if mode == "dns":
+                        write_env_var("CF_TOKEN", raw_token)
+                    if prev_mode == "manual":
+                        for name in ('source.json', 'sync-error'):
+                            (Path(CS_ROOT)/'certs'/name).unlink(missing_ok=True)
+                        enable_cert_renew_timer()
+                return True, "已切换并重新生成证书。", ""
+            finally:
+                if lock_fd is not None:
+                    os.close(lock_fd)
         return self._cert_job(s, form, job)
 
     def do_cert_token(self, s, form):
@@ -179,6 +272,8 @@ class CertRoutesMixin:
                     os.remove(CERT_FAILED)   # 1.47: an ACME failure does not concern a manual certificate
                 except FileNotFoundError:
                     pass
+                for name in ('source.json', 'sync-error'):
+                    (Path(cert_dir) / name).unlink(missing_ok=True)
                 if prev_mode != "manual":
                     write_env_var("CERT_MODE", "manual")
                     # Manual certificates are never renewed by acme.sh; stop the daily job.
@@ -231,3 +326,76 @@ class CertRoutesMixin:
             except Exception:
                 pass
         return self.respond_mutation(s, f"已恢复 {res['restored']} 个配置项并重启核心", True)
+
+
+def sync_manual_source():
+    """Only refresh the current identity. Never let an unattended rotation change the URL."""
+    import grp
+    from pathlib import Path
+    import cg_manual as manual
+    from cg_config import _restart_mihomo_for_cert_status
+    dest = Path(CS_ROOT) / 'certs'
+    error = dest / 'sync-error'
+    try:
+        env = read_env()
+        src = manual.source(CS_ROOT)
+        if env.get('CERT_MODE') != 'manual' or not src or is_custom_config_mode():
+            return
+        host = env['DOMAIN'].removeprefix('*.')
+        pair = manual.Pair(CS_ROOT, src, None, None, host, env.get('SERVER_IP', ''))
+        if not pair.covers(host):
+            raise ValueError('外部证书不再覆盖当前面板地址')
+        files = (dest / 'fullchain.pem', dest / 'privkey.pem')
+        new = (pair.chain, pair.key)
+        old_snap = tuple(p.read_bytes() if p.exists() else None for p in files)
+        if old_snap == new:
+            error.unlink(missing_ok=True)
+            return
+        with LOCK:
+            fd = cert_task_lock(0)
+            if fd is False:
+                return
+            try:
+                cur_env = read_env()
+                if (cur_env.get('CERT_MODE') != 'manual' or manual.source(CS_ROOT) != src
+                        or is_custom_config_mode() or cur_env.get('DOMAIN', '').removeprefix('*.') != host):
+                    return
+                old = tuple(p.read_bytes() if p.exists() else None for p in files)
+                if old != new:
+                    group = grp.getgrnam('mihomo').gr_gid
+                    running = run([SYSTEMCTL, 'is-active', '--quiet', 'mihomo'])[0] == 0
+                    try:
+                        # Write privkey.pem before fullchain.pem to match certctl/manual conventions.
+                        for p, data in reversed(list(zip(files, new))):
+                            manual.atomic(p, data, group)
+                        if running and _restart_mihomo_for_cert_status() == "failed":
+                            raise ValueError('Mihomo 加载外部证书失败')
+                    except Exception:
+                        for p, data in reversed(list(zip(files, old))):
+                            if data is None:
+                                p.unlink(missing_ok=True)
+                            else:
+                                manual.atomic(p, data, group)
+                        if running:
+                            _restart_mihomo_for_cert_status()
+                        raise
+                error.unlink(missing_ok=True)
+            finally:
+                if fd is not None:
+                    os.close(fd)
+    except Exception as exc:
+        msg = str(exc) if isinstance(exc, ValueError) else '无法读取或应用外部证书'
+        manual.atomic(error, msg.encode())
+
+
+def start_manual_watch(initial_delay=False):
+    def watch():
+        if initial_delay:
+            time.sleep(6 * 3600)
+        while True:
+            try:
+                sync_manual_source()
+            except Exception as exc:
+                sys.stderr.write('manual certificate sync: ' + type(exc).__name__ + '\n')
+            time.sleep(6 * 3600)
+    threading.Thread(target=watch, name='manual-cert-sync', daemon=True).start()

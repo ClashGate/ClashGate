@@ -451,7 +451,7 @@ class CertCommandTest(unittest.TestCase):
         env = open(env_path).read()
         self.assertIn('CERT_MODE="port"', env)
         self.assertIn('DOMAIN="new.example.com"', env)
-        self.assertIn("确定更换为 new.example.com？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：", r.stderr)
+        self.assertIn("确定更换为 https://new.example.com:25183？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：", r.stderr)
         self.assertNotIn("Cloudflare API Token", r.stderr)   # port mode: no token prompt
         # A "n" at the confirmation changes nothing.
         before = open(env_path).read()

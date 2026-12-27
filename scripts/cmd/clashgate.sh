@@ -24,7 +24,7 @@ Usage: clashgate [subcommand]
   sub               show the subscription link (certificate modes)
   reset-sub         change the subscription link; the old link stops working immediately
   reset-password    reset the panel password (random)
-  cert [domain]     change the domain and get a new certificate; nodes and the subscription link are regenerated
+  cert [domain]     change certificate, preserving nodes and subscription tokens
   restart           restart the core
   update            update core, scripts and panel
   log               show recent logs
@@ -49,7 +49,7 @@ ClashGate (clashgate) - команда управления прокси-сер�
   sub               показать ссылку подписки (режимы с сертификатом)
   reset-sub         сменить ссылку подписки; старая ссылка сразу перестаёт работать
   reset-password    сбросить пароль панели (случайный)
-  cert [домен]      сменить домен и получить новый сертификат; узлы и ссылка подписки создаются заново
+  cert [домен]      сменить сертификат, сохранив узлы и токен подписки
   restart           перезапустить ядро
   update            обновить ядро, скрипты и панель
   log               показать последние журналы
@@ -111,7 +111,7 @@ interactive_setup() {
     printf '请选择安装模式：\n'
     printf '  1) 无证书模式（默认）：仅 VLESS Reality 节点，安装后输出客户端配置\n'
     printf '  2) 自动证书模式：自动申请 Let'\''s Encrypt 证书（端口模式 / DNS API），提供 HTTPS 管理面板和订阅链接\n'
-    printf '  3) 手动证书模式：使用自备域名证书，校验通过后提供 HTTPS 管理面板和订阅链接\n'
+    printf '  3) 手动证书模式：使用已有证书或上传文件，校验通过后提供 HTTPS 管理面板和订阅链接\n'
     while :; do
       c=$(ask '请输入 [1/2/3]（回车默认 1）：' 1)
       case $c in
@@ -141,13 +141,7 @@ interactive_setup() {
   if ((USE_IP_CERT)) && [[ $CERT_MODE == port ]]; then
     : # Public IP will be filled into DOMAIN automatically after detect_ip
   elif [[ $CERT_MODE == manual ]]; then
-    while :; do
-      [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
-      if [[ -n $DOMAIN ]] && (is_ip "$DOMAIN" || [[ $DOMAIN =~ $WILDCARD_DOMAIN_RE ]]); then break; fi
-      [[ -n $DOMAIN ]] && printf '域名格式不正确：%s\n' "$DOMAIN"
-      DOMAIN=$(ask '请输入证书对应的域名或 IP（如 example.com）：' '')
-    done
-    printf '手动证书目录路径：\033[1;36m%s/certs/\033[0m（安装过程中将提示放入 fullchain.pem 与 privkey.pem 并检测有效性）\n' "$CONF_DIR"
+    : # Read SANs once the upload directory exists.
   elif [[ $CERT_MODE == dns ]]; then
     while :; do
       [[ -n $DOMAIN ]] && DOMAIN=$(normalize_domain_input "$DOMAIN")
@@ -209,9 +203,10 @@ verify() {
   [[ ${SERVER_IP:-} == *:* || $h == *:* ]] && lo='[::1]'
   for ((i = 0; i < 10; i++)); do panel_https_ok /healthz >/dev/null && break; sleep 1; done
   ((i < 10)) || { journalctl -u clashgate -n 20 --no-pager >&2; die "面板未在 $p 端口响应 HTTPS"; }
+  [[ -n ${SUB_TOKEN:-} ]] || SUB_TOKEN=$(panel_cfg_get sub_token)
   sub_body=$(panel_https_ok "/sub/$SUB_TOKEN/mihomo.yaml" || true)
   grep -q 'proxies:' <<<"$sub_body" || die "订阅接口没有返回 mihomo 配置"
-  [[ $(curl -sk -o /dev/null -w '%{http_code}' --resolve "$uh:$p:$lo" \
+  [[ $(curl -sk -o /dev/null -w '%{http_code}' --connect-to "$uh:$p:$lo:$p" \
     "$(panel_url)/sub/wrongtoken0000000000000000/mihomo.yaml") == 404 ]] || die "订阅接口未拒绝错误的 token"
 }
 
@@ -279,7 +274,7 @@ do_install() {
     if [[ ${CERT_MODE:-port} == manual ]]; then
       setup_manual_cert
     else
-      install_acme; issue_cert
+      [[ ${CERT_MODE:-port} == port ]] && open_port_80; install_acme; issue_cert
     fi
   fi
   gen_nodes
@@ -353,7 +348,7 @@ update_self() {
       install -m 644 "$LIB_DIR/scripts/init/clashgate-cert.service" \
         "$LIB_DIR/scripts/init/clashgate-cert.timer" /etc/systemd/system/
     fi
-    if [[ ${CERT_MODE:-port} != manual && $TLS != internal && -x $ACME_HOME/acme.sh ]]; then
+    if [[ $TLS != internal && -x $ACME_HOME/acme.sh ]]; then
       local acme_ver
       acme_ver=$(sed -n 's/^ACMESH_VERSION=\([0-9.]*\).*/\1/p' "$LIB_DIR/scripts/lib/common.sh" 2>/dev/null | head -n1)
       acme_ver=${acme_ver:-$ACMESH_VERSION}
@@ -413,7 +408,7 @@ do_status() {
       printf '  证书：\033[1;31m尚未签发\033[0m（旧版本留下的临时自签证书，客户端无法更新订阅；请在面板「HTTPS 证书」页立即申请）\n'
     elif [[ -f $CONF_DIR/certs/fullchain.pem ]]; then
       local days warn_days=14; days=$(cert_days_left)
-      is_ip "$DOMAIN" && warn_days=2
+      is_ip "$DOMAIN" && warn_days=1
       printf '  证书到期：%s（%s，剩余 %s 天）\n' "$(cert_enddate)" "$(cert_issuer)" "$days"
       if [[ -n $days ]] && ((days < warn_days)); then
         printf '  \033[1;33m证书即将到期\033[0m：请在面板「HTTPS 证书」页续期或更新证书\n'
@@ -632,19 +627,6 @@ cert_ask_token() { # DNS API mode: pressing Enter keeps the saved token if prese
   done
 }
 
-cert_wait_manual() { # Manual cert: wait until the user places valid certs in certs.new/
-  local nd=$1 ans
-  install -d -m 750 "$nd"
-  while :; do
-    if [[ -s $nd/fullchain.pem && -s $nd/privkey.pem ]] && cert_pair_ok "$nd/fullchain.pem" "$nd/privkey.pem" "$NEW_DOMAIN"; then
-      return 0
-    fi
-    printf '请将新证书放入 \033[1;36m%s/\033[0m（fullchain.pem 与 privkey.pem）\n' "$nd"
-    ans=$(ask '放好后按回车键开始检测（输入 q 取消）：' '')
-    if [[ $ans == [qQ]* ]]; then echo "已取消"; return 1; fi
-  done
-}
-
 cert_dns_points_here() { # Port mode: Let's Encrypt must reach this host via the new domain; skip issuance if DNS doesn't match (saves rate limits)
   local ips
   [[ -n ${SERVER_IP:-} ]] || detect_ip
@@ -668,10 +650,21 @@ do_cert() {
   NEW_DOMAIN=${ACTION_ARG:-}
   if [[ -s $CUSTOM_CONF ]]; then die "已启用自定义服务端配置，请先在面板「设置」页关闭后再更换域名"; fi
   if has_panel_drafts; then die "面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名"; fi
-  if has_tty; then
+  if has_tty && [[ -z ${MANUAL_CERT:-} && ${CERT_MODE_SET:-0} != 1 ]]; then
     cert_pick_mode
-  elif [[ -z $NEW_DOMAIN ]] && ((!USE_IP_CERT)); then
+  elif [[ $CERT_MODE != manual && -z $NEW_DOMAIN ]] && ((!USE_IP_CERT)); then
     die "请指定新域名：clashgate cert 新域名"
+  fi
+  if [[ $CERT_MODE == manual ]]; then
+    if [[ -n ${CS_PANEL_STAGE:-} ]]; then
+      nd=$CS_PANEL_STAGE
+      [[ -n $NEW_DOMAIN && -s $nd/fullchain.pem && -s $nd/privkey.pem ]] || die "缺少证书文件"
+    else
+      if ! select_manual_cert "$nd" "${old#\*.}" "$NEW_DOMAIN"; then
+        rm -rf "$nd"
+        return 0
+      fi
+    fi
   fi
   if [[ -z $NEW_DOMAIN ]] && ((USE_IP_CERT)); then
     detect_ip
@@ -679,8 +672,13 @@ do_cert() {
   fi
   if [[ -z $NEW_DOMAIN ]]; then cert_ask_domain; fi
   NEW_DOMAIN=$(normalize_domain_input "$NEW_DOMAIN")
-  if ! cert_domain_ok "$NEW_DOMAIN" >&2; then exit 1; fi
-  if [[ $NEW_DOMAIN == "$old" && ${CERT_MODE:-port} == "$old_mode" ]]; then die "新域名与当前域名相同：$old"; fi
+  if ! cert_domain_ok "$NEW_DOMAIN" >&2; then
+    [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
+    exit 1
+  fi
+  if [[ $CERT_MODE != manual && $NEW_DOMAIN == "$old" && ${CERT_MODE:-port} == "$old_mode" ]]; then
+    die "新域名与当前域名相同：$old"
+  fi
   case ${CERT_MODE:-port} in
     port)
       if is_ip "$NEW_DOMAIN"; then
@@ -704,53 +702,74 @@ do_cert() {
     dns)
       if has_tty; then cert_ask_token; fi
       [[ -n ${CF_TOKEN:-} ]] || die "DNS API 模式需要提供 Cloudflare API Token" ;;
-    manual)
-      if has_tty; then
-        cert_wait_manual "$nd" || return 0
-      elif [[ ! -s $nd/fullchain.pem || ! -s $nd/privkey.pem ]]; then
-        die "请先把新域名的证书放入 $nd/（fullchain.pem 与 privkey.pem），再运行 clashgate cert"
-      elif ! cert_pair_ok "$nd/fullchain.pem" "$nd/privkey.pem" "$NEW_DOMAIN"; then
-        die "新证书校验未通过，没有做任何修改"
-      fi ;;
+    manual) ;;
   esac
-  if has_tty && [[ $(ask "确定更换为 $NEW_DOMAIN？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：" n) != [yY]* ]]; then
+  exec 7>/run/clashgate-cert.lock
+  if ! flock -n 7; then
+    [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
+    die "另一个证书任务正在运行，请稍后再试"
+  fi
+  local target_url="https://$(url_host "${NEW_DOMAIN#\*.}"):$(panel_port)"
+  if has_tty && [[ $(ask "确定更换为 $target_url？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：" n) != [yY]* ]]; then
+    [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
     echo "已取消"; return 0
   fi
 
   STEP=0; TOTAL=5
   CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
-  cert_backup || die "无法备份当前配置，没有做任何修改"
-  trap 'cert_restore; rm -rf "$CERT_BAK"; exit 130' INT TERM
+  cert_backup || { [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true; die "无法备份当前配置，没有做任何修改"; }
+  trap 'cert_restore; rm -rf "$CERT_BAK"; [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true; exit 130' INT TERM
   # 1. New certificate: restore everything on failure
   if [[ ${CERT_MODE:-port} == manual ]]; then
     log "启用 $NEW_DOMAIN 的新证书"
     install -d -m 750 "$CONF_DIR/certs"
-    if ! cp -f "$nd/fullchain.pem" "$CONF_DIR/certs/fullchain.pem" || ! cp -f "$nd/privkey.pem" "$CONF_DIR/certs/privkey.pem"; then
+    if ! (cd "$CONF_DIR/certs" &&
+          install -m 640 -o root -g mihomo "$nd/fullchain.pem" fullchain.pem.new &&
+          install -m 640 -o root -g mihomo "$nd/privkey.pem" privkey.pem.new &&
+          mv -f privkey.pem.new privkey.pem && mv -f fullchain.pem.new fullchain.pem &&
+          rm -f source.json && { [[ ! -f $nd/source.json ]] || install -m 600 "$nd/source.json" source.json; }); then
       cert_restore
+      [[ -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
       die "无法写入新证书，已恢复原来的证书"
     fi
     chown root:mihomo "$CONF_DIR/certs" "$CONF_DIR/certs/fullchain.pem" "$CONF_DIR/certs/privkey.pem" 2>/dev/null || true
     chmod 640 "$CONF_DIR/certs/fullchain.pem" "$CONF_DIR/certs/privkey.pem"
-    DOMAIN=$NEW_DOMAIN; save_env
+    DOMAIN=$NEW_DOMAIN; save_env || { cert_restore; [[ -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true; die "无法保存证书配置"; }
   else
     log "申请 $NEW_DOMAIN 的证书（$(DOMAIN=$NEW_DOMAIN cert_mode_label)）"
-    out=$(CS_DOMAIN_OVERRIDE="$NEW_DOMAIN" CS_CERT_MODE_OVERRIDE="${CERT_MODE:-port}" CS_CF_TOKEN_OVERRIDE="${CF_TOKEN:-}" \
+    [[ ${CERT_MODE:-port} == port ]] && open_port_80
+    out=$(CS_CERT_LOCKED=1 CS_NO_RESTART_MIHOMO=1 CS_DOMAIN_OVERRIDE="$NEW_DOMAIN" CS_CERT_MODE_OVERRIDE="${CERT_MODE:-port}" CS_CF_TOKEN_OVERRIDE="${CF_TOKEN:-}" \
       "$LIB_DIR/scripts/certctl.sh" reissue 2>&1) || rc=$?
+    [[ -n ${CF_TOKEN:-} ]] && out=${out//"${CF_TOKEN}"/***}
     ( umask 077; builtin printf '%s\n' "$out" > "$CS_ETC/cert-change.log" )
     if ((rc != 0)); then
       builtin printf '%s\n' "$out" | tail -n 12 >&2 || true
       cert_restore
       die "证书申请失败，未做任何改动（完整输出：$CS_ETC/cert-change.log）"
     fi
-    DOMAIN=$NEW_DOMAIN; save_env
+    DOMAIN=$NEW_DOMAIN; save_env || { cert_restore; die "无法保存证书配置"; }
   fi
   # Keep the live listeners, routes, controller secret and panel credentials.
+  if [[ ${NEW_DOMAIN#\*.} != "${old#\*.}" && -f $CS_ETC/inbounds.json ]]; then
+    PYTHONPATH="$LIB_DIR/panel" "$(py_bin || echo python3)" -c 'import cg_inbounds, sys; cg_inbounds._rewrite_inbounds_host(sys.argv[1], sys.argv[2], sys.argv[3])' \
+      "$CS_ETC/inbounds.json" "${old#\*.}" "${NEW_DOMAIN#\*.}" || true
+  fi
   log "写入服务端配置"
   if ! ( render_controller && assemble_config && validate_conf ); then
     cert_restore
     systemctl restart mihomo || true
+    [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
     die "新配置未通过校验（mihomo -t），已恢复原来的域名、证书和节点"
   fi
+  if ! systemctl restart mihomo || ! systemctl is-active --quiet mihomo; then
+    cert_restore
+    systemctl restart mihomo || true
+    [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
+    die "Mihomo 加载新证书失败，已恢复原配置"
+  fi
+  trap - INT TERM
+  rm -f "$CONF_DIR/certs/sync-error"
+  if [[ $CERT_MODE != manual ]]; then rm -f "$CONF_DIR/certs/source.json"; else rm -f "$CS_ROOT/cert-failed"; fi
   # Certificate mode changed: manual certs are not auto-renewed; other modes use clashgate-cert.timer daily
   if [[ ${CERT_MODE:-port} == manual && $old_mode != manual ]]; then
     systemctl disable --now clashgate-cert.timer >/dev/null 2>&1 || true
@@ -763,11 +782,12 @@ do_cert() {
   render_client
   open_firewall
   log "重启服务"
-  systemctl restart mihomo
-  systemctl restart clashgate
-  verify
-  rm -rf "$nd"
+  if [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]]; then rm -rf "$nd"; fi
   rm -f "$CS_ROOT/template_refresh"
+  if [[ ${CS_PANEL_CERT:-} != 1 ]]; then
+    systemctl restart clashgate
+    verify
+  fi
 
   if [[ ${CERT_MODE:-port} == port ]]; then ports+=(80); fi
   if [[ ! ( $PANEL_PORT == 80 && ${CERT_MODE:-port} == port ) ]]; then ports+=("$PANEL_PORT"); fi
@@ -828,7 +848,7 @@ do_menu() {
   items+=(status info);          labels+=("查看运行状态" "查看节点配置")
   if [[ $MODE == auto-cert ]]; then
     items+=(sub reset-sub reset-password cert)
-    labels+=("查看订阅链接" "更换订阅链接" "重置面板密码（随机）" "更换域名证书")
+    labels+=("查看订阅链接" "更换订阅链接" "重置面板密码（随机）" "更换证书")
   fi
   items+=(restart log update lang uninstall); labels+=("重启内核" "查看日志" "更新内核 + 脚本与面板" "语言 / Language" "卸载")
   while :; do
@@ -938,6 +958,8 @@ while (($#)); do
         *) die "未知证书方式：${2:-}（可选 port|dns|ip|manual）" ;;
       esac
       shift ;;
+    --cert-file) MANUAL_CERT=${2:?缺少证书路径}; shift ;;
+    --key-file) MANUAL_KEY=${2:?缺少私钥路径}; shift ;;
     --manual-cert) CERT_MODE=manual; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1 ;;
     --cf-token) CF_TOKEN=${2:?缺少 Cloudflare API Token}; CF_TOKEN_SET=1; CERT_MODE=dns; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1; shift ;;
     --panel-port) PANEL_PORT=${2:?缺少面板端口}; PANEL_PORT_SET=1; shift ;;
@@ -954,6 +976,14 @@ while (($#)); do
   shift
 done
 
+if [[ -n ${MANUAL_CERT:-} || -n ${MANUAL_KEY:-} ]]; then
+  [[ -n ${MANUAL_CERT:-} && -n ${MANUAL_KEY:-} ]] || die "请同时指定证书链和私钥路径"
+  [[ ${CERT_MODE_SET:-0} == 0 || $CERT_MODE == manual ]] || die "证书文件仅适用于手动模式"
+  CERT_MODE=manual; CERT_MODE_SET=1; MODE=auto-cert; MODE_SET=1
+fi
+if [[ ${CS_PANEL_CERT:-} == 1 && -n ${CS_PANEL_TOKEN:-} ]]; then
+  CF_TOKEN=$CS_PANEL_TOKEN; CF_TOKEN_SET=1; unset CS_PANEL_TOKEN
+fi
 # No subcommand: invoked from install.sh -> install; already installed -> interactive menu; otherwise -> install
 if [[ -z $ACTION ]]; then
   if [[ -n ${CS_DEFAULT_ACTION:-} ]]; then ACTION=$CS_DEFAULT_ACTION

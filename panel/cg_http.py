@@ -1,6 +1,7 @@
 """Panel HTTP server. Moved out of panel.py unchanged."""
 import sys
 import argparse
+import cg_manual
 import base64
 import calendar
 import hashlib
@@ -581,6 +582,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             "certs_present": has_certs,
             "mode": install_mode,
             "cert_mode": cert_mode,
+            "panel_port": self.cfg.get("port") or env.get("PANEL_PORT") or 8443,
+            "server_ip": env.get("SERVER_IP", ""),
+            "manual_source": cg_manual.source(CS_ROOT) if cert_mode == 'manual' else {},
+            "manual_error": _tr_msg(cg_manual.sync_error(CS_ROOT), req_lang) if cert_mode == 'manual' else "",
             "domain": domain,
             "cf_token": cf_token,
             "cert_failure": cert_failure or None,   # 1.47: why the last automatic request failed
@@ -981,6 +986,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_backup_restore(s, form)
         if path == "/action/cert":
             return self.do_cert_action(s, form)
+        if path == "/action/cert-select":
+            return self.do_cert_select(s, form)
         if path == "/action/cert-mode":
             return self.do_cert_mode(s, form)
         if path == "/action/cert-token":
@@ -2064,27 +2071,59 @@ def serve(cfg_path):
         start_cluster_watch()   # 1.49: members checked about hourly (gone -> dropped, renamed -> follows)
     except Exception as e:
         sys.stderr.write(f"cluster watch not started: {e}\n")
+    from cg_http_certs import start_manual_watch, sync_manual_source
+    try:
+        sync_manual_source()
+    except Exception as e:
+        sys.stderr.write(f"manual certificate sync failed: {e}\n")
     start_traffic_poller(30)
     refresh_update_check_for_version()
     start_weekly_update_check()
     _start_telemetry_reporter()
     threading.Thread(target=run_snell_migration, name="snell-v6-migration", daemon=True).start()
     threading.Thread(target=ensure_geodata, name="geodata", daemon=True).start()
-    host = cfg.get("listen", "0.0.0.0")
-    if host == "0.0.0.0" and ipv6_bind():
-        host = "::"   # IPv6-only host or IPv6 IP cert: listen on both stacks (Linux default bindv6only=0)
-    addr = (host, int(cfg.get("port", 8443)))
-    six = {"address_family": socket.AF_INET6} if ":" in host else {}
+    cfg_host = cfg.get("listen", "0.0.0.0")
+    port = int(cfg.get("port", 8443))
+    require_v6 = ipv6_bind()
+    candidates = ["::", "0.0.0.0"] if cfg_host == "0.0.0.0" else [cfg_host]
+
+    class _DualStackMixin:
+        def server_bind(self):
+            if getattr(self, "address_family", None) == socket.AF_INET6 and self.server_address[0] == "::":
+                try:
+                    self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                except OSError:
+                    pass
+            super().server_bind()
+
+    cert_p = key_p = None
     if cfg.get("tls_cert"):
         cert_p = ROOT + cfg["tls_cert"]
         key_p = ROOT + cfg["tls_key"]
         if not os.path.isfile(cert_p) and os.path.isfile(ROOT + CERT):
             cert_p, key_p = ROOT + CERT, ROOT + KEY
-        httpd = type("TLSServer6", (TLSServer,), six)(addr, Panel, cert_p, key_p) if six else TLSServer(addr, Panel, cert_p, key_p)
         scheme = "https"
     else:   # local development only
-        httpd = type("HTTPServer6", (ThreadingHTTPServer,), six)(addr, Panel) if six else ThreadingHTTPServer(addr, Panel)
         scheme = "http"
+
+    httpd = None
+    addr = None
+    for idx, host in enumerate(candidates):
+        addr = (host, port)
+        six = {"address_family": socket.AF_INET6} if ":" in host else {}
+        try:
+            if scheme == "https":
+                base = type("TLSServer6", (_DualStackMixin, TLSServer), six) if six else TLSServer
+                httpd = base(addr, Panel, cert_p, key_p)
+            else:
+                base = type("HTTPServer6", (_DualStackMixin, ThreadingHTTPServer), six) if six else ThreadingHTTPServer
+                httpd = base(addr, Panel)
+            break
+        except OSError:
+            if idx == 0 and host == "::" and not require_v6 and len(candidates) > 1:
+                continue
+            raise
+    start_manual_watch(initial_delay=True)
     sys.stderr.write(f"clashgate v{VERSION} listening on {scheme}://{addr[0]}:{addr[1]}\n")
     if scheme == "https":
         from cg_cluster import announce_addresses

@@ -12,7 +12,9 @@ export function useCluster(p) {
   function report(d) {
     const message = d.msg || (d.ok ? t('操作成功') : t('操作失败'))
     if (clusterTask.show && clusterTask.kind === 'deploy') {
-      openConfirmDialog({ title: d.ok ? t('操作成功') : t('操作失败'), message,
+      const fullMessage = (!d.ok && d.detail) ? `${message}\n\n${d.detail}` : message
+      clusterTask.show = false
+      openConfirmDialog({ title: d.ok ? t('操作成功') : t('操作失败'), message: fullMessage,
         notice: true, confirmText: t('关闭'), tone: d.ok ? 'emerald' : 'rose' })
     } else showToast(message, !!d.ok, d.detail || '')
   }
@@ -153,7 +155,7 @@ export function useCluster(p) {
     await postAction('/action/settings', { node_name: nodeNameInput.value.trim() }, 'save-node-name')
   }
 
-  const clusterAddMode = ref('deploy')
+  const clusterAddMode = ref('existing')
   const clusterForm = reactive({ url: '', password: '' })
   const clusterTouched = reactive({ url: false, password: false })
 
@@ -221,7 +223,7 @@ export function useCluster(p) {
       }
     }
     openConfirmDialog({
-      title: t('一键部署并加入集群'), message: user + '@' + host + ' · SSH ' + portNum,
+      title: t('开始 SSH 部署'), message: user + '@' + host + ' · SSH ' + portNum,
       confirmText: t('确认'), onConfirm: async () => {
         const res = await runClusterTask(
           '/cluster/deploy',
@@ -268,21 +270,28 @@ export function useCluster(p) {
       showToast(err, false)
       return
     }
-    const res = await runClusterTask(
-      '/cluster/add',
-      { url: clusterForm.url.trim(), password: clusterForm.password },
-      'cluster-add',
-      'add',
-      { overlay: true }
-    )
-    if (res && res.ok) {
-      clusterForm.url = ''
-      clusterForm.password = ''
-      clusterTouched.url = false
-      clusterTouched.password = false
-    } else {
-      clusterForm.password = ''
-    }
+    const url = clusterForm.url.trim()
+    openConfirmDialog({
+      title: t('添加到集群'), message: url, confirmText: t('确认'),
+      onConfirm: async () => {
+        if (clusterBusy.value || busyKey.value || clusterForm.url.trim() !== url) return
+        const res = await runClusterTask(
+          '/cluster/add',
+          { url: clusterForm.url.trim(), password: clusterForm.password },
+          'cluster-add',
+          'add',
+          { overlay: true }
+        )
+        if (res && res.ok) {
+          clusterForm.url = ''
+          clusterForm.password = ''
+          clusterTouched.url = false
+          clusterTouched.password = false
+        } else {
+          clusterForm.password = ''
+        }
+      },
+    })
   }
 
   function removeClusterMember(m) {

@@ -1036,3 +1036,58 @@ def reality_client(n: dict, env: dict) -> dict:
         "udp": True, "servername": n["sni"],
     })
     return d
+
+
+def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
+    """Update TLS inbound client host/sni/servername/ws-Host values that matched old_host."""
+    old_norm = (old_host or "").strip().lower().strip("[]").removeprefix("*.")
+    new_norm = (new_host or "").strip().lower().strip("[]").removeprefix("*.")
+    if not old_norm or not new_norm or old_norm == new_norm:
+        return 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(items, list):
+        return 0
+    tls_types = {"hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive", "vless-xhttp", "vmess", "vless", "http", "socks", "mixed"}
+    changed = 0
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") not in tls_types:
+            continue
+        cli = item.get("client")
+        if not isinstance(cli, dict):
+            continue
+        is_cert_tls = (
+            item.get("kind") in {"hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive", "vless-xhttp"}
+            or (bool(cli.get("tls")) and "reality-opts" not in cli)
+        )
+        if not is_cert_tls:
+            continue
+        hit = False
+        for key in ("server", "sni", "servername"):
+            val = cli.get(key)
+            if isinstance(val, str) and val.strip().lower().strip("[]") == old_norm:
+                cli[key] = new_norm
+                hit = True
+        ws_opts = cli.get("ws-opts")
+        if isinstance(ws_opts, dict):
+            headers = ws_opts.get("headers")
+            if isinstance(headers, dict):
+                hval = headers.get("Host")
+                if isinstance(hval, str) and hval.strip().lower().strip("[]") == old_norm:
+                    headers["Host"] = f"[{new_norm}]" if ":" in new_norm else new_norm
+                    hit = True
+        if hit:
+            changed += 1
+    if changed:
+        tmp = path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    return changed
+

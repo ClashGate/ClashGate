@@ -916,7 +916,8 @@ def accept_address(link, raw):
                 or any(x["url"] == target for x in st["links"]) or _STAGED["on"]):
             raise ClusterError("集群状态已改变，请重试")
         current.update(url=target, ok=True, error="", seen=int(time.time()))
-        current["out"]["server"] = after
+        if isinstance(current.get("out"), dict):
+            current["out"]["server"] = after
         nodes = load_client_routing().get("cluster_nodes") or []
         changed = False
         for node in nodes:
@@ -931,23 +932,26 @@ def accept_address(link, raw):
             save_client_routing(cluster_nodes=nodes)
         return changed
 
-    if _cluster_commit(move, address_change=True):
+    if _cluster_commit(move, address_change=True, apply_live=(link.get("product") != "singgate")):
         sync_client_files(live=True)
 
 
 def recover_addresses(views):
-    # Other members provide hints only. Try each missing identity at most once.
+    # Other members provide hints only. Try up to 3 distinct candidate URLs per missing identity.
     known = {p["instance"]: p for p in load_cluster()["links"]}
-    recovered, tried = set(), set()
+    recovered, tried, attempts = set(), set(), {}
     for group in views.values():
         for candidate in group:
             if not isinstance(candidate, dict) or not isinstance(candidate.get("instance"), str) or not isinstance(candidate.get("url"), str):
                 continue
             inst = candidate.get("instance")
             url = candidate.get("url")
-            if inst in views or inst in tried or inst not in known or not url or url == known[inst]["url"]:
+            if inst in views or inst in recovered or inst not in known or not url or url == known[inst]["url"]:
                 continue
-            tried.add(inst)
+            if (inst, url) in tried or attempts.get(inst, 0) >= 3:
+                continue
+            tried.add((inst, url))
+            attempts[inst] = attempts.get(inst, 0) + 1
             try:
                 accept_address(known[inst], url)
                 recovered.add(inst)
@@ -969,7 +973,7 @@ def announce_addresses():
                 except ClusterError:
                     continue
         except Exception as exc:
-            sys.stderr.write(f"cluster address announcement: {type(exc).__name__}\\n")
+            sys.stderr.write(f"cluster address announcement: {type(exc).__name__}\n")
     threading.Thread(target=run, name="cluster-address", daemon=True).start()
 
 
@@ -1092,7 +1096,7 @@ def cluster_apply_staged() -> bool:
         return True
 
 
-def _cluster_commit(mutate, renames: dict = None, *, address_change=False) -> dict:
+def _cluster_commit(mutate, renames: dict = None, *, address_change=False, apply_live=True) -> dict:
     """Under LOCK: load, mutate(st) (may raise), save, apply live; restore everything on failure.
     While deferring (cluster_batch, or a join / connect with defer=1) the change is only saved and staged.
     renames (1.49): member outbounds that get a new name (old -> new), see apply_cluster_live."""
@@ -1123,6 +1127,8 @@ def _cluster_commit(mutate, renames: dict = None, *, address_change=False) -> di
         try:
             res = mutate(st)
             save_cluster(st)
+            if not apply_live:
+                return res
             if address_change or not _deferring():
                 apply_cluster_live(old_specs, old_names, renames or None)
         except Exception:

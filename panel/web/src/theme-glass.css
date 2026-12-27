@@ -310,11 +310,20 @@ html[data-theme="glass"] .cg-surface-emerald .bg-white:not(.cg-input):not(.cg-to
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 html[data-theme="glass"] .cg-surface .bg-\[\#f7f9fc\],
+html[data-theme="glass"] .cg-surface .bg-slate-50,
+html[data-theme="glass"] .cg-surface .bg-slate-50\/60,
 html[data-theme="glass"] .cg-surface .bg-slate-50\/70,
+html[data-theme="glass"] .cg-surface .bg-slate-50\/80,
 html[data-theme="glass"] .cg-surface .bg-slate-100,
-html[data-theme="glass"] .cg-surface-emerald .bg-slate-100 {
+html[data-theme="glass"] .cg-surface-emerald .bg-slate-100,
+html[data-theme="glass"] .cg-segmented {
   background-color: rgba(255, 255, 255, 0.42);
   border-color: rgba(255, 255, 255, 0.68);
+}
+html[data-theme="glass"] #confirm-modal .bg-rose-600,
+html[data-theme="glass"] #confirm-modal .bg-amber-600,
+html[data-theme="glass"] #cluster-sync-config-confirm {
+  border-radius: 9999px;
 }
 html[data-theme="glass"] #cg-toast {
   background-color: rgba(255, 255, 255, 0.68);

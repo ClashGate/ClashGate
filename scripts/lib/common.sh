@@ -4,9 +4,9 @@
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"   # CLASHGATE_LANG=zh|en|ru
 
-# Compared as integer tuples by installed panels (1.78 > 1.77 > 1.76 > 1.75 > 1.74 > 1.73 > 1.72 > 1.71 > 1.70 > 1.69 > 1.68 > 1.67 > 1.66 > 1.65 > 1.64 > 1.63 > 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.78.
-CS_VERSION=1.78
-CS_SOURCE_SHA=20261227-v1.78
+# Compared as integer tuples by installed panels (1.80 > 1.79 > 1.78 > 1.77 > 1.76 > 1.75 > 1.74 > 1.73 > 1.72 > 1.71 > 1.70 > 1.69 > 1.68 > 1.67 > 1.66 > 1.65 > 1.64 > 1.63 > 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.81.
+CS_VERSION=1.80
+CS_SOURCE_SHA=20261227-v1.80
 REPO_OWNER=${REPO_OWNER:-ClashGate}
 REPO_NAME=${REPO_NAME:-ClashGate}
 REPO_SLUG=${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}
@@ -59,8 +59,8 @@ REALITY_SNI_POOL=(
   www.oracle.com
   www.lovelive-anime.jp
 )
-DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
-WILDCARD_DOMAIN_RE='^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$'
+WILDCARD_DOMAIN_RE='^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$'
 
 PKG_MGR=""
 MODE=no-cert MODE_SET=0 NODES=1 VPS_NAME="" SERVER_IP=""   # NODES: default 1 Reality node; add more in panel

@@ -540,6 +540,19 @@ render_client() {
   chmod 600 "$CLIENT_DIR/proxies.yaml"
 }
 
+open_port_80() { # Open TCP 80 before HTTP-01 issuance on ufw/firewalld hosts
+  if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
+    local st; st=$(LC_ALL=C ufw status 2>/dev/null || true)
+    grep -qE '^80/tcp[[:space:]]+ALLOW' <<<"$st" || ufw allow 80/tcp >/dev/null 2>&1 || true
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    if ! firewall-cmd --permanent --query-port=80/tcp >/dev/null 2>&1; then
+      firewall-cmd --permanent --add-port=80/tcp >/dev/null 2>&1 || true
+      firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+  fi
+  return 0
+}
+
 open_firewall() { # Open required ports via ufw or firewalld when enabled (cloud security groups still need manual rules)
   local p ports=()
   if [[ $MODE == auto-cert ]]; then

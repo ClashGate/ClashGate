@@ -1,6 +1,6 @@
 <script setup>
 import {
-  House, Link2, Route, Shield, Braces,
+  House, SquareArrowUpRight, Route, Shield, Braces,
   ArrowUpRight,
   ArrowLeftRight,
   ShieldCheck,
@@ -31,7 +31,7 @@ import {
 
 const icons = {
   house: House,
-  navOut: Network, navRoute: Route, navCluster: Link2, navCert: Shield, navCustom: Braces,
+  navOut: SquareArrowUpRight, navRoute: Route, navCluster: Network, navCert: Shield, navCustom: Braces,
   outbound: ArrowUpRight,
   convert: ArrowLeftRight,
   shield: ShieldCheck,

@@ -1,6 +1,6 @@
 // Panel state and actions for the HTTPS certificate page.
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { t } from '../i18n.js'
 import { getJson, postForm } from './api.js'
 
@@ -9,7 +9,7 @@ export function useCerts(p) {
 
   // HTTPS Certificate management state
   const certModeForm = reactive({
-    mode: state.cert_mode === 'dns' || state.cert_mode === 'manual' ? state.cert_mode : 'port',
+    mode: state.cert_mode === 'dns' || state.cert_mode === 'manual' ? state.cert_mode : (/^[0-9.]+$/.test(state.domain) || state.domain?.includes(':')) ? 'ip' : 'port',
     cf_token: state.cf_token || '',
   })
   const certRegenLock = ref(false)
@@ -24,7 +24,7 @@ export function useCerts(p) {
 
   const certModeValue = computed(() => state.cert_mode || (state.status && state.status.cert_mode) || 'port')
   const certIsIp = computed(() => isIpHost(state.domain || (state.status && state.status.domain) || ''))
-  const certWarnDays = computed(() => (certIsIp.value ? 2 : 14))
+  const certWarnDays = computed(() => (certIsIp.value ? 1 : 14))
   const certModeLabel = computed(() => {
     if (state.mode === 'no-cert' && !state.certs_present && !state.domain) {
       return t('无证书模式')
@@ -42,9 +42,13 @@ export function useCerts(p) {
     const d = state.status && state.status.cert_days !== undefined ? state.status.cert_days : state.cert_days
     return d === null || d === undefined || d === '' ? null : Number(d)
   })
+  const certHoursValue = computed(() => {
+    const h = state.status && state.status.cert_hours !== undefined ? state.status.cert_hours : state.cert_hours
+    return h === null || h === undefined || h === '' ? null : Number(h)
+  })
   const certIsTemp = computed(() => /clashgate temporary/i.test(certIssuerDisplay.value))
   // Shown on the home page only when the certificate needs attention (domain renewal runs 30 days ahead,
-  // so < 14 days means it is failing; short-lived ~6-day IP certs renew via ARI around day 4, so < 2 days).
+  // so < 14 days means it is failing; short-lived ~6-day IP certs renew via ARI around day 4, so < 1 day).
   const certAlert = computed(() => {
     if (state.mode === 'no-cert') return ''
     if (state.certs_present === false) return t('没有找到证书，客户端无法更新订阅')
@@ -53,37 +57,77 @@ export function useCerts(p) {
     if (d === null || !Number.isFinite(d)) return ''
     if (d < 0) return t('证书已过期，客户端无法更新订阅')
     if (d < certWarnDays.value) {
+      const h = certHoursValue.value
+      if (d === 0 && h !== null && Number.isFinite(h) && h > 0) {
+        return certModeValue.value === 'manual'
+          ? t('证书仅剩 {n} 小时过期，请更换手动证书', { n: h })
+          : t('证书仅剩 {n} 小时过期，自动续期可能没有成功', { n: h })
+      }
       return certModeValue.value === 'manual'
         ? t('证书 {n} 天后过期，请更换手动证书', { n: d })
         : t('证书 {n} 天后过期，自动续期可能没有成功', { n: d })
     }
     return ''
   })
-  const certBaselineMode = computed(() => (certModeValue.value === 'dns' && !certIsIp.value ? 'dns' : 'port'))
-  const certModeDirty = computed(() => {
-    // Manual: always clickable, so replaced files can be re-checked and loaded.
-    if (certModeForm.mode === 'manual') return true
-    if (certModeValue.value === 'manual') return certModeForm.mode === 'dns' || certModeForm.mode === 'port'
-    if (certModeForm.mode !== certBaselineMode.value) return true
-    if (certModeForm.mode === 'dns' && (certModeForm.cf_token || '') !== (state.cf_token || '')) return true
-    return false
+  const manual = reactive({
+    source: 'external', cert: state.manual_source?.cert || '', key: state.manual_source?.key || '',
+    chainFile: null, keyFile: null, preview: null, reading: false, host: '', revision: 0, uploadId: 0,
   })
-  // 1.47: already DNS mode and only the token changed: "Update Cloudflare API Token" saves the token
-  // without asking Let's Encrypt for a new certificate (the next renewal uses it).
-  const certTokenOnly = computed(
-    () =>
-      !certIsIp.value &&
-      certModeValue.value === 'dns' &&
-      certModeForm.mode === 'dns' &&
-      (certModeForm.cf_token || '') !== (state.cf_token || '')
-  )
-  const certRegenDisabled = computed(
-    () =>
-      !certModeDirty.value ||
-      certRegenLock.value ||
-      busyKey.value === '/action/cert-mode' ||
-      busyKey.value === '/action/cert-token'
-  )
+  const normHost = (v) => String(v || '').trim().toLowerCase().replace(/^\[|\]$/g, '')
+  const target = ref(isIpHost(state.domain) ? '' : (state.domain || ''))
+  const selectedHost = computed(() => certModeForm.mode === 'manual' ? manual.host.trim().toLowerCase()
+    : certModeForm.mode === 'ip' ? state.server_ip : target.value.trim().toLowerCase())
+  const changed = computed(() => normHost(selectedHost.value) !== normHost(state.domain))
+  function formatPanelURL(value) {
+    const host = normHost(String(value || '').replace(/^\*\./, ''))
+    const port = Number(state.panel_port)
+    const hostPart = host.includes(':') ? '[' + host + ']' : host
+    return 'https://' + hostPart + (port === 443 ? '' : ':' + state.panel_port)
+  }
+  const panelURL = computed(() => formatPanelURL(selectedHost.value))
+  watch(() => [manual.source, manual.cert, manual.key, manual.chainFile, manual.keyFile, certModeForm.mode], () => {
+    manual.revision++
+    manual.preview = null
+    manual.host = ''
+  }, { flush: 'sync' })
+  watch(() => certModeForm.mode, (mode, prev) => {
+    if ((mode === 'port' || mode === 'dns') && prev !== 'port' && prev !== 'dns') {
+      if (!target.value.trim() && !isIpHost(state.domain)) target.value = state.domain || ''
+    } else if (mode !== 'port' && mode !== 'dns') {
+      target.value = isIpHost(state.domain) ? '' : (state.domain || '')
+    }
+    if (mode !== 'manual') manual.chainFile = manual.keyFile = null
+  })
+  watch(() => manual.source, () => { manual.chainFile = manual.keyFile = null })
+  async function manualPayload() {
+    if (manual.source === 'external') return { source: manual.source, cert_file: manual.cert.trim(), key_file: manual.key.trim() }
+    if (!manual.chainFile || !manual.keyFile || Math.max(manual.chainFile.size, manual.keyFile.size) > 1048576)
+      throw Error(t('请选择证书链和私钥，每个文件不超过 1 MB。'))
+    const [chain, key] = await Promise.all([manual.chainFile.text(), manual.keyFile.text()])
+    return { source: 'upload', chain, key }
+  }
+  async function inspectManual() {
+    if (manual.reading) return
+    const rev = manual.revision
+    manual.reading = true
+    try {
+      const { data, unauthorized } = await postForm('/action/cert-select', {
+        cert_mode: 'manual', preview: '1', ...await manualPayload(),
+      }, { csrf: state.csrf, signal: AbortSignal.timeout(15000) })
+      if (unauthorized || rev !== manual.revision) return
+      if (!data?.ok) return showToast(data?.msg || t('操作失败'), false)
+      manual.preview = data
+      manual.host = data.host
+    } catch (e) { showToast(e.message, false) }
+    finally { manual.reading = false }
+  }
+  const certBaselineMode = computed(() => certModeValue.value === 'port' && certIsIp.value ? 'ip' : certModeValue.value)
+  const certTokenOnly = computed(() => !changed.value && certModeForm.mode === 'dns' && certModeValue.value === 'dns' && certModeForm.cf_token.trim() !== String(state.cf_token || '').trim())
+  const certModeDirty = computed(() => certModeForm.mode === 'manual' || changed.value || certModeForm.mode !== certBaselineMode.value || certTokenOnly.value)
+  const certRegenDisabled = computed(() => !!busyKey.value || certRegenLock.value || manual.reading || !certModeDirty.value ||
+    (certModeForm.mode === 'manual' && !manual.preview
+      ? manual.source === 'external' ? !manual.cert.trim() || !manual.key.trim() : !manual.chainFile || !manual.keyFile
+      : !selectedHost.value))
   // 1.47: why the last automatic request failed (certctl.sh keeps it until a request succeeds).
   const certFailureTime = computed(() => {
     const at = state.cert_failure && Number(state.cert_failure.at)
@@ -98,17 +142,32 @@ export function useCerts(p) {
   // Certificate jobs run in the background on the server (up to ~3 minutes): start, then poll.
   const certTaskElapsed = ref(0)
 
-  async function pollCertTask(expected) {
+  async function pollCertTask(expected, nextURL = '') {
     const deadline = Date.now() + 300000
+    let misses = 0
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1500))
       let d = null
       try {
         const { data, unauthorized } = await getJson('/api/cert-task-status', { signal: AbortSignal.timeout(10000) })
-        if (unauthorized) return
+        if (unauthorized) return false
         if (!data) continue
         d = data
+        misses = 0
       } catch {
+        if (nextURL && ++misses >= 4) {
+          certRegenLock.value = false
+          busyKey.value = ''
+          openConfirmDialog({
+            title: t('连接已中断'),
+            message: t('请尝试打开新面板地址 {url}，若无法访问请检查原地址。', { url: nextURL }),
+            confirmText: t('打开新面板'),
+            cancelText: t('关闭'),
+            notice: false,
+            onConfirm: () => location.assign(nextURL),
+          })
+          return false
+        }
         continue
       }
       if (!expected && d.running) expected = d.id
@@ -118,18 +177,30 @@ export function useCerts(p) {
         continue
       }
       if (d.state) applyServerState(d.state)
+      certRegenLock.value = false
+      busyKey.value = ''
       if (d.done && !d.ok) {
-        openConfirmDialog({ title: t('操作失败'), message: d.msg || d.state?.cert_failure?.reason,
+        const message = [d.msg || d.state?.cert_failure?.reason, d.detail].filter(Boolean).join('\n\n')
+        openConfirmDialog({ title: t('操作失败'), message,
           notice: true, tone: 'rose', confirmText: t('关闭') })
-      } else if (d.done) showToast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail)
-      else showToast(t('没能拿到证书任务的结果，请刷新页面查看证书状态'), false)
-      return
+        return false
+      } else if (d.done && nextURL) {
+        openConfirmDialog({ title: t('证书已更新'), message: nextURL, confirmText: t('打开新面板'), onConfirm: () => location.assign(nextURL) })
+        return true
+      } else if (d.done) {
+        showToast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail)
+        return !!d.ok
+      } else {
+        showToast(t('没能拿到证书任务的结果，请刷新页面查看证书状态'), false)
+        return false
+      }
     }
     showToast(t('没能拿到证书任务的结果，请刷新页面查看证书状态'), false)
+    return false
   }
 
-  async function runCertTask(url, params, key) {
-    if (guardBusy()) return
+  async function runCertTask(url, params, key, nextURL = '') {
+    if (guardBusy()) return false
     busyKey.value = key
     certRegenLock.value = true
     certTaskElapsed.value = 0
@@ -137,17 +208,19 @@ export function useCerts(p) {
       let data = null
       try {
         const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: AbortSignal.timeout(15000) })
-        if (r.unauthorized) return
+        if (r.unauthorized) return false
         data = r.data
       } catch {
         data = null   // the request may still have started: follow the task status
       }
       if (data && !data.running) {
         if (data.state) applyServerState(data.state)
+        certRegenLock.value = false
+        busyKey.value = ''
         showToast(data.msg || (data.ok ? t('操作成功') : t('操作失败')), !!data.ok, data.detail)
-        return
+        return !!data.ok
       }
-      await pollCertTask(data?.id)
+      return await pollCertTask(data?.id, nextURL)
     } finally {
       busyKey.value = ''
       certRegenLock.value = false
@@ -193,7 +266,7 @@ export function useCerts(p) {
   function submitCertMode() {
     if (busyKey.value || certRegenLock.value || !certModeDirty.value) return
     if (certModeForm.mode === 'dns') {
-      const tok = certModeForm.cf_token
+      const tok = certModeForm.cf_token.trim() || String(state.cf_token || '').trim()
       if (!tok) {
         showToast(t('请输入 Cloudflare API Token'), false)
         return
@@ -204,65 +277,65 @@ export function useCerts(p) {
       }
     }
     if (certTokenOnly.value) {
+      const tok = certModeForm.cf_token.trim()
       maskAllSensitive()
-      postAction('/action/cert-token', { cf_token: certModeForm.cf_token }, '/action/cert-token').finally(maskAllSensitive)
-      return
-    }
-    if (certModeForm.mode === 'manual') {
-      openConfirmDialog({
-        title: certModeValue.value === 'manual' ? t('重新校验证书') : t('切换到手动证书'),
-        message: t('将检查 /etc/clashgate/certs/ 里的证书和私钥，通过后启用，内核会重启几秒钟。检查不通过时保持原来的证书不变。'),
-        confirmText: t('开始校验'),
-        tone: 'amber',
-        onConfirm: () => doSubmitCertMode(),
+      certRegenLock.value = true
+      postAction('/action/cert-token', { cf_token: tok }, '/action/cert-token').finally(() => {
+        certRegenLock.value = false
+        maskAllSensitive()
       })
       return
     }
+    const isManual = certModeForm.mode === 'manual'
+    if (isManual && !manual.preview) return inspectManual()
+    if (!selectedHost.value) return
+    const host = selectedHost.value
+    const mode = certModeForm.mode
+    const url = panelURL.value
+    const revision = manual.revision
+    const moving = changed.value
+    const tok = certModeForm.cf_token.trim() || String(state.cf_token || '').trim()
     openConfirmDialog({
-      title: t('切换并重新生成证书'),
-      message: t("将马上向 Let's Encrypt 重新申请证书。同一域名每周最多签发 5 张，失败几次后可能要等一周，请确认设置无误再继续。申请失败时保持原来的证书和模式不变。"),
-      confirmText: t('确认切换'),
-      tone: 'amber',
-      onConfirm: () => doSubmitCertMode(),
+      title: t('确认更换证书'),
+      message: t('面板地址为 {url}。节点和订阅令牌保持不变。', { url }) +
+        (moving ? ' ' + t('换址后请在客户端更新订阅地址。') : ''),
+      confirmText: t('确认切换'), tone: 'amber',
+      onConfirm: async () => {
+        if (busyKey.value || manual.revision !== revision || host !== selectedHost.value) return
+        maskAllSensitive()
+        try {
+          const params = { cert_mode: mode, host }
+          if (isManual) Object.assign(params, { fingerprint: manual.preview.fingerprint }, await manualPayload())
+          if (mode === 'dns') params.cf_token = tok
+          if (manual.revision !== revision) return
+          const ok = await runCertTask('/action/cert-select', params, isManual ? 'cert-manual' : '/action/cert-mode', moving ? url : '')
+          if (isManual && ok) {
+            manual.preview = null
+            manual.host = ''
+            manual.chainFile = manual.keyFile = null
+            manual.uploadId++
+            manual.revision++
+          }
+        } catch (e) { showToast(e.message, false) }
+        finally { maskAllSensitive() }
+      },
     })
   }
 
-  async function doSubmitCertMode() {
-    if (busyKey.value || certRegenLock.value || !certModeDirty.value) return
-    maskAllSensitive()
-    try {
-      await runCertTask(
-        '/action/cert-mode',
-        {
-          cert_mode: certModeForm.mode,
-          cf_token: certModeForm.cf_token,
-        },
-        '/action/cert-mode'
-      )
-    } finally {
-      maskAllSensitive()
-    }
-  }
-
-  const certSwitchDomain = ref('')
-  const certSwitchCmd = computed(() => {
-    const d = String(certSwitchDomain.value || '').trim().replace(/^\[|\]$/g, '') || 'example.com'
-    return `clashgate cert ${d}`
-  })
-
   return {
+    isIpHost,
     certModeForm,
     certRegenLock,
     certModeValue,
     certIsIp,
     certWarnDays,
-    certSwitchDomain,
-    certSwitchCmd,
+    manual, target, panelURL, selectedHost, formatPanelURL,
     certModeLabel,
     certDomainDisplay,
     certIssuerDisplay,
     certExpiresDisplay,
     certDaysValue,
+    certHoursValue,
     certIsTemp,
     certAlert,
     certBaselineMode,

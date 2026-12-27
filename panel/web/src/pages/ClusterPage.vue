@@ -65,8 +65,8 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('添加面板到集群') }}</h2>
                       <p class="text-xs text-slate-500 mt-1 leading-relaxed">
                         {{ clusterAddMode === 'deploy'
-                          ? t('通过 SSH 在新 VPS 上一键安装 ClashGate、同步本机配置并自动加入集群。')
-                          : t('输入另一台已安装面板的地址与密码，自动建立双向加密互联并加入服务端出站。') }}
+                          ? t('通过 SSH 安装 ClashGate，完成后自动加入集群。')
+                          : t('输入另一台面板的地址与密码，加入集群统一管理。') }}
                       </p>
                     </div>
                   </div>
@@ -75,19 +75,19 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <button
                       type="button"
                       role="radio"
-                      :aria-checked="clusterAddMode === 'deploy' ? 'true' : 'false'"
-                      class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
-                      :class="clusterAddMode === 'deploy' ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80' : 'text-slate-600 hover:text-slate-900'"
-                      @click="clusterAddMode = 'deploy'"
-                    >{{ t('部署新服务器') }}</button>
-                    <button
-                      type="button"
-                      role="radio"
                       :aria-checked="clusterAddMode === 'existing' ? 'true' : 'false'"
                       class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
                       :class="clusterAddMode === 'existing' ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80' : 'text-slate-600 hover:text-slate-900'"
                       @click="clusterAddMode = 'existing'"
                     >{{ t('添加已有面板') }}</button>
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="clusterAddMode === 'deploy' ? 'true' : 'false'"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      :class="clusterAddMode === 'deploy' ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80' : 'text-slate-600 hover:text-slate-900'"
+                      @click="clusterAddMode = 'deploy'"
+                    >{{ t('部署新服务器') }}</button>
                   </div>
 
                   <form v-if="clusterAddMode === 'deploy'" @submit.prevent="submitDeployCluster" class="space-y-3.5" novalidate>
@@ -200,11 +200,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                         </button>
                       </div>
 
-                      <div v-if="deployForm.cert_mode === 'ip'" class="rounded-xl bg-sky-50/80 border border-sky-200/70 px-3 py-2 text-xs text-sky-900 leading-relaxed">
-                        {{ t('免域名、免 Cloudflare，直接用目标服务器公网 IP 申请短期证书；请确保云防火墙放行 TCP 80 端口。') }}
-                      </div>
-
-                      <div v-else-if="deployForm.cert_mode === 'dns'" class="space-y-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3">
+                      <div v-if="deployForm.cert_mode === 'dns'" class="space-y-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3">
                         <div>
                           <label for="dep-domain-dns" class="block text-xs font-semibold text-slate-700 mb-1">{{ t('新服务器域名') }}</label>
                           <input
@@ -242,7 +238,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                         </div>
                       </div>
 
-                      <div v-else class="space-y-2 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3">
+                      <div v-else-if="deployForm.cert_mode === 'port'" class="space-y-2 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3">
                         <div>
                           <label for="dep-domain-port" class="block text-xs font-semibold text-slate-700 mb-1">{{ t('新服务器域名') }}</label>
                           <input
@@ -256,7 +252,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                           />
                         </div>
                         <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
-                          {{ t('端口模式需要提前手动将域名 A/AAAA 记录解析到目标服务器 IP（Cloudflare 请关闭小黄云），并确保云防火墙放行 TCP 80 端口。') }}
+                          {{ t('端口模式需要提前手动将域名 A/AAAA 记录解析到目标服务器 IP（Cloudflare 请关闭小黄云）。') }}
                         </p>
                       </div>
                     </div>
@@ -282,8 +278,8 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <button
                       type="submit"
                       :disabled="!!busyKey || !!clusterBusy || !state.cluster.self_url"
-                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer inline-flex items-center gap-2"
-                    ><CgSpinner v-if="clusterBusy === 'cluster-deploy'" :size="13" light />{{ clusterBusy === 'cluster-deploy' ? t('正在部署并加入集群…') : t('一键部署并加入集群') }}</button>
+                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
+                    ><CgSpinner v-if="clusterBusy === 'cluster-deploy'" :size="13" light />{{ clusterBusy === 'cluster-deploy' ? t('正在部署并加入集群…') : t('开始 SSH 部署') }}</button>
                   </form>
 
                   <form v-else @submit.prevent="submitAddCluster" class="space-y-3" novalidate>
@@ -323,8 +319,8 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <button
                       type="submit"
                       :disabled="!!busyKey || !!clusterBusy || !state.cluster.self_url"
-                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer"
-                    >{{ busyKey === 'cluster-add' ? t('正在和对方面板互联…') : t('添加到集群') }}</button>
+                      class="cg-btn-primary h-10 px-5 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
+                    ><CgSpinner v-if="clusterBusy === 'cluster-add'" :size="13" light />{{ clusterBusy === 'cluster-add' ? t('正在和对方面板互联…') : t('添加到集群') }}</button>
                   </form>
                   <div class="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-3 space-y-1">
                     <div class="text-xs font-semibold text-slate-700">{{ t('本机面板地址') }}</div>
@@ -497,9 +493,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     <div class="min-w-0 flex-1">
                       <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('同步集群配置') }}</h2>
                       <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                        {{ state.cluster.members.length
-                          ? t('将本机当前的 ClashGate 配置一键覆盖到所选集群成员（除证书与集群互联外，含面板登录密码、节点、出站、分流与设置）；端口冲突将自动解决并提示。')
-                          : t('暂无集群成员，请先添加面板到集群') }}
+                        {{ t('将本机配置覆盖到所选成员（不含证书与集群互联）。') }}
                       </p>
                     </div>
                     <button
@@ -554,10 +548,6 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
 
                   <!-- Step 1: Select members & verify each member's current panel password -->
                   <form v-if="configSync.step === 'form'" @submit.prevent="proceedConfigSyncConfirm" class="space-y-3.5">
-                    <div class="rounded-xl bg-amber-50/90 border border-amber-200/90 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
-                      {{ t('注意：除 HTTPS 证书配置、服务器地址与集群互联关系外，包括面板登录密码、节点、出站、分流与设置在内的全部配置都会被本机配置覆盖；若对方节点端口冲突将自动调整。') }}
-                    </div>
-
                     <div v-if="selectedSyncItems.length >= 2" class="flex items-center gap-2">
                       <input
                         v-model="configSync.batchPassword"
@@ -574,7 +564,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       >{{ t('填入全部已选') }}</button>
                     </div>
 
-                    <div class="space-y-2.5 max-h-[42vh] overflow-y-auto pr-0.5">
+                    <div class="space-y-2.5 max-h-[42vh] overflow-y-auto pe-0.5">
                       <div
                         v-for="item in configSync.items"
                         :key="item.id"
@@ -661,7 +651,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       </span>
                     </div>
 
-                    <div class="space-y-2.5 max-h-[50vh] overflow-y-auto pr-0.5">
+                    <div class="space-y-2.5 max-h-[50vh] overflow-y-auto pe-0.5">
                       <div
                         v-for="item in configSync.items"
                         :key="item.id"

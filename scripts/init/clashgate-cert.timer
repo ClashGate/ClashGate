@@ -3,7 +3,7 @@ Description=clashgate: periodic TLS certificate renewal
 
 [Timer]
 # Check every 6 hours for ARI and short-lived (~6-day) IP certs (90-day domain certs skip until due).
-# On failure, certctl.sh auto backs off: IP certs retry every 6 hours; domain certs wait 1, 2, then 3 days.
+# On failure, certctl.sh auto backs off (IP: 5h; domain: 22h then 46h) and stops after 3 automatic failures.
 # Manual "Request / renew now" in the panel bypasses backoff.
 # Use calendar schedule instead of OnUnitActiveSec so reinstalls or never-run units always have a next trigger.
 OnCalendar=*-*-* 00,06,12,18:00:00

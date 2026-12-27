@@ -584,7 +584,7 @@ def certs_present() -> bool:
 
 
 def panel_base_url(env: dict, cfg: dict) -> str:
-    host = env.get("DOMAIN", "").removeprefix("*.")
+    host = env.get("DOMAIN", "").removeprefix("*.").strip().lower()
     if not host:
         return ""
     url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
@@ -1031,7 +1031,7 @@ def cert_failure_message(out: str, mode: str, domain: str = "") -> str:
     low = text.lower()
     is_ip = is_ip_addr(domain)
     if ("80 端口被占用" in text or "порт 80 занят" in low or "address already in use" in low or "bind: permission denied" in low
-            or "couldn't bind" in low or "port 80" in low and ("occup" in low or "busy" in low or "in use" in low)):
+            or "couldn't bind" in low or "port 80" in low and ("occup" in low or "busy" in low or "in use" in low or "already used" in low)):
         if is_ip:
             return "重新生成证书失败：80 端口被占用。IP 证书需要临时使用 80 端口，请释放该端口后再试。"
         return "重新生成证书失败：80 端口被占用。端口模式需要临时使用 80 端口，请释放该端口，或改用 Cloudflare DNS。"
@@ -1208,29 +1208,33 @@ def cert_task_lock(wait: float = 30.0):
             time.sleep(0.5)
 
 
-def restart_mihomo_for_cert():
-    """Like certctl restart_mihomo: restart only a running core whose config uses the certs."""
+def _restart_mihomo_for_cert_status() -> str:
+    """Return 'restarted', 'not_needed', or 'failed'."""
     rc, active = run([SYSTEMCTL, "is-active", "mihomo"])
     if rc != 0 or (active or "").strip().splitlines()[-1:] != ["active"]:
-        return False
+        return "not_needed"
     try:
         with open(CONF) as f:
             if not re.search(r"(/etc/clashgate/certs/|certs/)", f.read()):
-                return False
+                return "not_needed"
     except OSError:
-        return False
+        return "not_needed"
     rc, _ = run([SYSTEMCTL, "restart", "mihomo"], timeout=60)
-    return rc == 0
+    return "restarted" if rc == 0 else "failed"
+
+
+def restart_mihomo_for_cert():
+    """Like certctl restart_mihomo: restart only a running core whose config uses the certs."""
+    return _restart_mihomo_for_cert_status() == "restarted"
 
 
 def enable_cert_renew_timer():
-    """After leaving manual mode: install and start the daily renew timer (manual installs never
-    got one)."""
+    """After leaving manual mode: install/refresh and start the renew timer."""
     unit_dir = ROOT + "/etc/systemd/system"
     for name in ("clashgate-cert.service", "clashgate-cert.timer"):
         src = resolve_template_path("scripts/init/" + name)
         dst = os.path.join(unit_dir, name)
-        if os.path.isfile(src) and not os.path.isfile(dst):
+        if os.path.isfile(src):
             try:
                 os.makedirs(unit_dir, exist_ok=True)
                 shutil.copyfile(src, dst)

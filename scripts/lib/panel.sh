@@ -65,7 +65,7 @@ panel_https_ok() { # Local loopback HTTPS health probe (skips cert verify; check
   local h uh p lo=127.0.0.1
   h=$(panel_host); uh=$(url_host "$h"); p=$(panel_port)
   [[ ${SERVER_IP:-} == *:* || $h == *:* ]] && lo='[::1]'
-  curl -fsSk --max-time 10 --resolve "$uh:$p:$lo" "https://$uh:$p$1" 2>/dev/null
+  curl -fsSk --max-time 10 --connect-to "$uh:$p:$lo:$p" "https://$uh:$p$1" 2>/dev/null
 }
 
 panel_cfg_get() { jq -r --arg k "$1" '.[$k] // empty' "$PANEL_CFG" 2>/dev/null || true; }

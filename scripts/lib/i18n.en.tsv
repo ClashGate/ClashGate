@@ -30,7 +30,7 @@ DNS API 模式	DNS API mode
 请选择安装模式：\n	Choose an install mode:\n
   1) 无证书模式（默认）：仅 VLESS Reality 节点，安装后输出客户端配置\n	  1) No-certificate mode (default): VLESS Reality nodes only; client config is printed after install\n
   2) 自动证书模式：自动申请 Let's Encrypt 证书（端口模式 / DNS API），提供 HTTPS 管理面板和订阅链接\n	  2) Auto-certificate mode: automatically obtain a Let's Encrypt certificate (port mode / DNS API); provides an HTTPS admin panel and subscription link\n
-  3) 手动证书模式：使用自备域名证书，校验通过后提供 HTTPS 管理面板和订阅链接\n	  3) Manual certificate mode: use your own domain certificate; after validation provides an HTTPS admin panel and subscription link\n
+  3) 手动证书模式：使用已有证书或上传文件，校验通过后提供 HTTPS 管理面板和订阅链接\n	  3) Manual certificate mode: use an existing certificate or upload files; after validation provides an HTTPS admin panel and subscription link\n
 请输入 [1/2/3]（回车默认 1）：	Enter [1/2/3] (Enter = 1): 
 请输入 1、2 或 3\n	Please enter 1, 2 or 3\n
 \n请选择证书方式：\n	\nChoose a certificate method:\n
@@ -250,7 +250,7 @@ Cloudflare API Token（回车沿用当前的 Token）：	Cloudflare API Token (E
 申请 %s 的证书（%s）	Get a certificate for %s (%s)
 新配置未通过校验（mihomo -t），已恢复原来的域名、证书和节点	The new config failed the check (mihomo -t); the previous domain, certificate and nodes are restored
 退出集群后的配置未通过校验（mihomo -t），请运行 clashgate restart 查看原因	The config after leaving the cluster failed the check (mihomo -t); run clashgate restart to see why
-更换域名证书	Change domain / certificate
+更换证书	Change certificate
 无法备份当前配置，没有做任何修改	Could not back up the current config; nothing was changed
 无法写入新证书，已恢复原来的证书	Could not write the new certificate; the previous one is restored
 无法生成新的凭据，已恢复原来的域名和证书	Could not create new credentials; the previous domain and certificate are restored
@@ -308,3 +308,22 @@ IP %s 不是本机公网地址（本机探测：%s）	IP %s is not this server's
 证书不包含 IP %s（请检查证书与所填 IP 是否一致）：%s\n	Certificate does not cover IP %s (check that the certificate matches the IP): %s\n
 IP 证书（端口模式）	IP certificate (port mode)
 另一个更新任务正在运行，请稍后再试	Another update is already running; please try again later
+
+证书链绝对路径：	Absolute certificate chain path: 
+私钥绝对路径：	Absolute private key path: 
+校验手动证书	Validating manual certificate
+缺少证书文件	Certificate files are missing
+另一个证书任务正在运行，请稍后再试	Another certificate task is running; please try again later
+无法保存证书配置	Failed to save certificate configuration
+Mihomo 加载新证书失败，已恢复原配置	Mihomo failed to load the new certificate; restored the previous configuration
+请同时指定证书链和私钥路径	Specify both the certificate chain path and private key path
+证书文件仅适用于手动模式	Certificate files only apply to manual mode
+需要 Python 3	Python 3 is required
+1. 使用服务器已有证书\n2. 上传证书文件\n	1. Use existing certificate files on this server\n2. Upload certificate files\n
+请选择 [1/2]（q 取消）：	Choose [1/2] (q to cancel): 
+请将 fullchain.pem 和 privkey.pem 放入 %s/\n	Place fullchain.pem and privkey.pem in %s/\n
+手动证书校验失败	Manual certificate validation failed
+已取消安装	Installation cancelled
+无法设置证书权限	Failed to set certificate file permissions
+证书校验通过：%s	Certificate validated: %s
+端口模式需要保留 TCP 80 给证书续期，请更换面板或控制端口	Port mode reserves TCP 80 for certificate renewal; choose another panel or controller port
