@@ -25,7 +25,7 @@ const {
   certModeValue,
   certIsIp,
   certWarnDays,
-  manual, target, panelURL, selectedHost, formatPanelURL,
+  manual, target, selectedHost, formatPanelURL,
   certModeLabel,
   certDomainDisplay,
   certIssuerDisplay,
@@ -195,9 +195,6 @@ const {
                 <div class="flex items-center gap-2.5">
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换证书模式') }}</h2>
                 </div>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {{ t('切换自动证书模式后会立即重新申请；仅在 DNS 模式下更换 Token 不会重新申请证书。') }}
-                </p>
               </div>
 
               <form @submit.prevent="submitCertMode" class="space-y-4" novalidate>
@@ -220,7 +217,7 @@ const {
                     <button
                       id="cert-guide-btn"
                       type="button"
-                      class="cg-btn-sm cg-btn-secondary shrink-0 h-10 px-3 rounded-xl whitespace-nowrap cursor-pointer"
+                      class="cg-btn-secondary shrink-0 h-10 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer transition"
                       @click="openGuide"
                     >
                       {{ t('配置指引') }}
@@ -298,7 +295,6 @@ const {
                     </label>
                   </div>
                 </div>
-                <p v-if="selectedHost && !manual.preview?.hosts.includes(selectedHost)" class="text-xs leading-relaxed text-slate-600 break-all">{{ t('面板地址') }} · <b dir="ltr">{{ panelURL }}</b></p>
                 <button
                   id="cert-mode-submit"
                   type="submit"
@@ -348,7 +344,7 @@ const {
                     class="cg-segmented grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1"
                   >
                     <button
-                      v-for="tab in [{ id: 'ip', label: t('IP 证书') }, { id: 'port', label: t('端口模式') }, { id: 'dns', label: t('Cloudflare DNS') }, { id: 'manual', label: t('手动证书') }]"
+                      v-for="tab in [{ id: 'ip', label: t('IP 证书') }, { id: 'port', label: t('端口模式') }, { id: 'dns', label: 'Cloudflare DNS' }, { id: 'manual', label: t('手动证书') }]"
                       :key="tab.id"
                       type="button"
                       role="radio"

@@ -138,6 +138,61 @@ class CertctlTest(unittest.TestCase):
         self.assertIn("--listen-v6", args)
         self.assertNotIn("--certificate-profile", args)
 
+    def test_dns_token_changes_scope_and_wildcard_alt_mismatch_forces_reissue(self):
+        script = HARNESS.replace(
+            'printf \'DOMAIN="%s"\\nSERVER_IP="%s"\\nTLS="production"\\nCERT_MODE="%s"\\nCF_TOKEN="test-token-private"\\nCS_DNS_HOOK="dns_test"\\n\' "${TEST_DOMAIN:-example.test}" "${TEST_SERVER_IP:-}" "$TEST_MODE" > "$cs/clashgate.env"',
+            'printf \'DOMAIN="%s"\\nSERVER_IP="%s"\\nTLS="production"\\nCERT_MODE="%s"\\nCF_TOKEN="%s"\\nCS_DNS_HOOK="dns_test"\\n\' "${TEST_DOMAIN:-example.test}" "${TEST_SERVER_IP:-}" "$TEST_MODE" "${TEST_CF_TOKEN:-test-token-private}" > "$cs/clashgate.env"',
+        )
+        r1 = subprocess.run(
+            ["bash", "-s"], input=script, cwd=REPO,
+            env=dict(os.environ, TEST_MODE="dns", TEST_ACTION="issue", TEST_DOMAIN="example.test", TEST_CF_TOKEN="tok-a"),
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        r2 = subprocess.run(
+            ["bash", "-s"], input=script, cwd=REPO,
+            env=dict(os.environ, TEST_MODE="dns", TEST_ACTION="issue", TEST_DOMAIN="example.test", TEST_CF_TOKEN="tok-b"),
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        s1 = [ln for ln in r1.stdout.splitlines() if ln.startswith("auto=")]
+        s2 = [ln for ln in r2.stdout.splitlines() if ln.startswith("auto=")]
+        self.assertTrue(s1 and s2 and s1[0].split()[0] != s2[0].split()[0])
+
+        alt_script = HARNESS.replace(
+            'printf "Le_API=\'%s\'\\nLe_Webroot=\'no\'\\nLe_CertCreateTime=\'123\'\\nLe_Keylength=\'ec-256\'\\n" "$api" > "$cs/acme.sh/example.test_ecc/example.test.conf"',
+            'printf "Le_API=\'%s\'\\nLe_Webroot=\'dns_test\'\\nLe_CertCreateTime=\'123\'\\nLe_Keylength=\'ec-384\'\\nLe_Alt=\'no\'\\n" "$api" > "$cs/acme.sh/example.test_ecc/example.test.conf"',
+        )
+        r_alt = subprocess.run(
+            ["bash", "-s"], input=alt_script, cwd=REPO,
+            env=dict(os.environ, TEST_MODE="dns", TEST_ACTION="renew", TEST_DOMAIN="*.example.test", TEST_SERVER_IP=""),
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(r_alt.returncode, 0, r_alt.stdout + r_alt.stderr)
+        args = r_alt.stdout.split("ARGS:\n")[1].split("FAILURE:\n")[0].splitlines()
+        self.assertIn("--issue", args)
+        self.assertIn("--force", args)
+
+    def test_failed_reissue_preserves_stale_acme_dir(self):
+        script = HARNESS.replace(
+            'touch "$cs/acme.sh/example.test_ecc/fullchain.cer"',
+            'touch "$cs/acme.sh/example.test_ecc/fullchain.cer"',
+        ).replace(
+            'action=$TEST_ACTION',
+            'mkdir -p "$cs/acme.sh/old.example_ecc"\naction=$TEST_ACTION',
+        ).replace(
+            'echo "RESULT=$rc"',
+            'echo "RESULT=$rc"\n[[ -d $cs/acme.sh/old.example_ecc ]] && echo "STALE_KEPT=1" || echo "STALE_KEPT=0"',
+        )
+        r = subprocess.run(
+            ["bash", "-s"], input=script, cwd=REPO,
+            env=dict(os.environ, TEST_MODE="port", TEST_ACTION="reissue", TEST_DOMAIN="example.test", TEST_SERVER_IP=""),
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("RESULT=1", r.stdout)
+        self.assertIn("STALE_KEPT=1", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

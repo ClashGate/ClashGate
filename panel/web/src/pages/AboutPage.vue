@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.82', desc: '优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试' },
   { v: '1.81', desc: '支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗' },
   { v: '1.80', desc: '修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示' },
   { v: '1.79', desc: '支持自动识别和同步外部证书，优化集群添加流程' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.77', desc: '修复被移除的面板重新加入时可能影响其他成员互联的问题' },
   { v: '1.76', desc: '退出集群时并发通知成员，检查时清理残留互联节点并保留离线成员' },
   { v: '1.75', desc: '取消与 SingGate 之间的跨产品 AnyTLS 互联中继，保留同产品 VLESS Enc 互联' },
-  { v: '1.74', desc: '优化 SingGate 集群成员名称、绿色状态标签、隐藏不兼容节点并支持远程更新' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

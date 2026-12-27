@@ -4,15 +4,15 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-27 (`v1.81`)
+## 0. Current status · 2026-12-27 (`v1.82`)
 
-- **Version:** **1.81** on both `test` and `main` (supersedes `1.80`). Next version number: **1.82**.
+- **Version:** **1.82** on both `test` and `main` (supersedes `1.81`). Next version number: **1.83**.
 - **Lifecycle:** ClashGate is in **maintenance mode** while primary feature work focuses on SingGate. Do not add cross-product AnyTLS relays (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; cross-product links with SingGate remain panel-management-only for SSO open panel, remote upgrade, and explicit node inventory).
 - **What shipped in `v1.80`:**
   - **Audit fixes:** Port allocation before manual early return, punycode TLD regexes, explicit `CERT_MODE_SET=1`, `certs.new/` cleanup, `cg_inbounds._rewrite_inbounds_host` (private `_` helper preserving `guardlib.assert_surface`), lowercased `panel_base_url()`, `_restart_mihomo_for_cert_status()`, `/tmp` & `/var/tmp` blocked in `cg_manual.read_file()`, IPv6 canonicalization, `LOCK`-free subprocess/manual validation, dual-stack `::` bind (`IPV6_V6ONLY=0`) with fallback, per-IP rate-limited `do_cluster_address_proof`, `apply_live=False` on SingGate peer address moves, and synced EN/RU/FA shell + server + UI i18n.
   - **HTTPS cert & renewal hardening:** `certctl.sh` validates `ACTION` and takes `flock` before reading `$ENV_FILE`, honors `CS_DOMAIN_OVERRIDE` on `reissue`/`deploy`, checks wildcard SANs and `Le_Alt` mismatches, skips overwriting `$FAILED_FILE` on overrides, includes `CF_TOKEN` in `scope`, respects `CS_NO_RESTART_MIHOMO=1`, defers stale dir cleanup until success; `panel.sh`/`cg_deploy.py`/`clashgate.sh` use `--connect-to` instead of `--resolve`; `cert.sh` rejects port 80 for panel/controller in port mode; `do_install()`/`do_cert()` open TCP 80 for port mode, lock all modes, move key before cert, mask `CF_TOKEN` in logs, use `py_bin`, and clean temp dirs before `verify()`; `update_self()` updates `acme.sh` even in manual mode; `cg_http.py` syncs manual cert synchronously before binding `TLSServer`; `cg_http_certs.py` rejects wildcards in port mode (reusing existing translated key), passes `cf_token` on DNS delegate, locks `do_cert_mode`, writes key before cert; `cg_inbounds._rewrite_inbounds_host` preserves `0o600`; IP cert warning threshold lowered from `2` to `1` day with hour-level display (`{n} 小时`).
   - **Frontend & icons:** Removed `w-full` and centered `开始 SSH 部署` and `添加到集群`; kept `成员之间自动保持双向后量子加密互联。` untouched; trimmed duplicate hints (level A); synced `dark-theme.py` and `theme-glass.css`; desktop nav icons swapped (`navCluster` = `Network`, `navOut` = `SquareArrowUpRight`).
-- **Verification note:** `v1.80` shipped after `panel/web` build, `bash -n`, and `py_compile` at the owner's request to conserve tokens; watch GitHub Actions CI (`tests/run.sh`) and run local Python/shell suites + add new cert unit tests in a follow-up. No live VPS or public CA verification was performed.
+- **Verification note:** Full local test suites passed cleanly on both SingGate `v0.49` (`check-i18n`, `go vet`, all Go packages incl. `internal/panel`, `test-acme-ports.sh`) and ClashGate `v1.82` (`dark-theme.py --check`, `check_guard.py`, `tests/run.sh` incl. 187+ unit tests, `cluster_e2e.py`, UI & shell i18n parity). No live VPS or public CA verification was performed.
 
 ## 1. Standing rules & owner decisions
 
@@ -78,6 +78,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.82` | Removed CertsPage subtitle and panel URL preview line, aligned `#cert-guide-btn` to `h-10 rounded-xl text-sm`, fixed `cg_deploy.py` `SyntaxWarning`, restored UI/shell i18n parity (0 problems), added cert/custom-mode regression tests. |
 | `1.81` | Allow certificate/domain changes and external manual sync in custom server mode (preserving `custom_config.yaml`); replaced tall right-hand cert guide card with compact「配置指引」modal button. |
 | `1.80` | Audit fixes, deep HTTPS cert/renewal hardening, `Network`→Cluster & `SquareArrowUpRight`→Outbounds nav icon swap, condensed handoff; promoted to `test` and `main`. |
 | `1.79` | Manual cert SAN detection, 6h external watch, in-panel HTTPS address switching (test-only; superseded by `1.80`). |

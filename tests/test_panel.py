@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -4669,7 +4669,9 @@ class AuditV180Test(unittest.TestCase):
                 json.dump(data, f)
             changed = cg_inbounds._rewrite_inbounds_host(path, "old.example.com", "2001:db8::1")
             self.assertEqual(changed, 2)
-            out = json.load(open(path, encoding="utf-8"))
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            with open(path, encoding="utf-8") as f:
+                out = json.load(f)
             self.assertEqual(out[0]["client"]["server"], "2001:db8::1")
             self.assertEqual(out[0]["client"]["sni"], "2001:db8::1")
             self.assertEqual(out[1]["client"]["ws-opts"]["headers"]["Host"], "[2001:db8::1]")
@@ -4750,6 +4752,56 @@ class AuditV180Test(unittest.TestCase):
         self.assertTrue(captured and captured[0][0])
         self.assertFalse(src_p.exists())
         self.assertFalse(err_p.exists())
+
+    def test_v182_cert_hardening_and_custom_mode_ui(self):
+        import ast
+        import warnings
+        from unittest import mock
+
+        # cert_failure_message recognises "already used"
+        self.assertIn("80", P.cert_failure_message("Port 80 is already used", "port"))
+
+        # do_cert_mode rejects wildcard domains in port mode
+        h = object.__new__(P.Panel)
+        captured = []
+        h.respond_mutation = lambda s, msg, ok=True, detail="": captured.append((ok, msg))
+        with mock.patch.dict(P.Panel.do_cert_mode.__globals__, {
+            "read_env": lambda: {"DOMAIN": "*.example.com", "CERT_MODE": "dns", "SERVER_IP": "1.2.3.4"},
+        }):
+            h.do_cert_mode({"csrf": "x"}, {"cert_mode": "port"})
+        self.assertFalse(captured[-1][0])
+        self.assertIn("端口模式请填写具体域名", captured[-1][1])
+
+        # do_cert_select allows custom server mode and rejects only invalid mode
+        replies = []
+        h.lang = lambda: "zh"
+        h.cfg = {"port": 8443}
+        h.send = lambda code, body, *a, **kw: replies.append((code, json.loads(body)))
+        with mock.patch.dict(P.Panel.do_cert_select.__globals__, {
+            "is_custom_config_mode": lambda: True,
+            "load_pending_reload": lambda: {"items": []},
+        }):
+            h.do_cert_select({"csrf": "x"}, {"cert_mode": "manual", "source": "upload"})
+            self.assertNotIn("自定义", replies[-1][1]["msg"])
+            h.do_cert_select({"csrf": "x"}, {"cert_mode": "bogus"})
+            self.assertEqual(replies[-1][1]["msg"], "设置项无效")
+
+        # cg_deploy.py parses with zero SyntaxWarnings and uses --connect-to / wildcard strip
+        deploy_src = read(os.path.join(REPO, "panel/cg_deploy.py"))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", SyntaxWarning)
+            ast.parse(deploy_src, filename="panel/cg_deploy.py")
+        self.assertEqual([w for w in caught if issubclass(w.category, SyntaxWarning)], [])
+        self.assertIn("--connect-to", deploy_src)
+        self.assertIn(r'H="${{DOMAIN#\\*.}}"', deploy_src)
+
+        # CertsPage.vue UI polish checks
+        certs_vue = read(os.path.join(REPO, "panel/web/src/pages/CertsPage.vue"))
+        self.assertIn('id="cert-guide-btn"', certs_vue)
+        self.assertNotIn("cg-btn-sm cg-btn-secondary shrink-0 h-10", certs_vue)
+        self.assertNotIn("切换自动证书模式后会立即重新申请", certs_vue)
+        self.assertNotIn("t('面板地址')", certs_vue)
+        self.assertIn("h-10 px-4 rounded-xl text-sm font-semibold", certs_vue)
 
 
 if __name__ == "__main__":

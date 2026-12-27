@@ -327,3 +327,4 @@ Mihomo 加载新证书失败，已恢复原配置	Mihomo failed to load the new 
 无法设置证书权限	Failed to set certificate file permissions
 证书校验通过：%s	Certificate validated: %s
 端口模式需要保留 TCP 80 给证书续期，请更换面板或控制端口	Port mode reserves TCP 80 for certificate renewal; choose another panel or controller port
+证书域名范围已更改（%s -> %s），重新签发	Certificate domain scope changed (%s -> %s); reissuing
