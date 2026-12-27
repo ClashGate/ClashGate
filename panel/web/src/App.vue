@@ -72,6 +72,7 @@ const {
 } = usePanel()
 
 const operation = computed(() => {
+  if (busyKey.value === 'cert-manual') return t('正在校验证书…')
   if (certRegenLock.value) return busyKey.value === '/action/cert-mode' ? t('正在重新生成证书…') : t('正在申请证书…')
   if (busyKey.value === 'save-custom') return t('正在校验并更新…')
   if (busyKey.value === '/action/reload') return t('应用中…')

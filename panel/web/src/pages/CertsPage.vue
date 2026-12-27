@@ -15,10 +15,7 @@ const {
   certModeValue,
   certIsIp,
   certWarnDays,
-  certSwitchDomain,
-  certSwitchCmd,
-  copiedKey,
-  copyRaw,
+  manual, target, panelURL, selectedHost, formatPanelURL,
   certModeLabel,
   certDomainDisplay,
   certIssuerDisplay,
@@ -103,9 +100,12 @@ const {
               id="cert-manual-notice"
               class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-4 py-3 text-xs text-emerald-900 leading-relaxed"
             >
-              {{ t('手动证书不会自动续期。更新文件后请点下方「重新校验证书」。') }}
+              {{ state.manual_source?.cert ? t('每 6 小时检查并同步外部证书，续期由原服务负责。') : t('上传的证书不会自动续期，请在到期前重新上传。') }}
             </div>
 
+            <div v-if="certModeValue === 'manual' && state.manual_error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+              {{ t('外部证书同步失败') }} · {{ state.manual_error }}
+            </div>
             <!-- 1.47: why the last automatic request failed (kept by certctl.sh until a request succeeds) -->
             <div
               v-if="state.cert_failure && certModeValue !== 'manual'"
@@ -200,12 +200,17 @@ const {
                     name="cert_mode"
                     class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                   >
-                    <option v-if="!certIsIp" value="dns">{{ t('Cloudflare DNS（推荐，免 80 端口）') }}</option>
-                    <option value="port">{{ certIsIp ? t('IP 证书（端口模式，约 6 天自动续期）') : t('端口模式') }}</option>
+                    <option value="ip">{{ t('IP 证书') }}</option>
+                    <option value="port">{{ t('端口模式') }}</option>
+                    <option value="dns">{{ t('Cloudflare DNS（推荐，免 80 端口）') }}</option>
                     <option value="manual">{{ t('手动证书（使用自己的证书文件）') }}</option>
                   </select>
                 </div>
 
+                <label v-if="['port','dns'].includes(certModeForm.mode)" class="block text-xs font-semibold">
+                  {{ t('域名') }}
+                  <input v-model="target" placeholder="panel.example.com" dir="ltr" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" />
+                </label>
                 <div v-if="certModeForm.mode === 'dns'">
                   <label for="cf-token" class="block text-xs font-semibold text-slate-700 mb-1.5">
                     {{ t('Cloudflare API Token') }}
@@ -238,36 +243,51 @@ const {
                   </div>
                 </div>
 
-                <div
-                  v-else-if="certModeForm.mode === 'manual'"
-                  id="cert-manual-hint"
-                  class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed"
-                >
-                  {{ t('将 fullchain.pem 与 privkey.pem（或 .crt / .key）放入 /etc/clashgate/certs/ 后点击下方按钮。') }}
+                <div v-else-if="certModeForm.mode === 'manual'" class="space-y-3">
+                  <div class="cg-segmented grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                    <button v-for="kind in ['external','upload']" :key="kind" type="button"
+                      :aria-pressed="manual.source === kind" @click="manual.source = kind"
+                      class="px-2 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      :class="manual.source === kind ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
+                      {{ kind === 'external' ? t('服务器已有证书') : t('上传文件') }}
+                    </button>
+                  </div>
+                  <template v-if="manual.source === 'external'">
+                    <label class="block text-xs font-semibold">{{ t('证书链绝对路径') }}
+                      <input v-model="manual.cert" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" />
+                    </label>
+                    <label class="block text-xs font-semibold">{{ t('私钥绝对路径') }}
+                      <input v-model="manual.key" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" />
+                    </label>
+                  </template>
+                  <div v-else :key="manual.uploadId" class="space-y-3">
+                    <label v-for="field in ['chainFile','keyFile']" :key="field" class="block text-xs font-semibold">
+                      {{ field === 'chainFile' ? t('证书链') : t('私钥') }}
+                      <input type="file" class="block mt-1.5 w-full text-xs file:rounded-lg file:border-0 file:px-3 file:py-2 file:mr-2 file:cursor-pointer" accept=".pem,.crt,.key,.cer"
+                        @change="manual[field] = $event.target.files?.[0] || null" />
+                    </label>
+                  </div>
+                  <div v-if="manual.preview" class="space-y-2">
+                    <div class="flex flex-wrap gap-2">
+                      <button v-for="host in manual.preview.hosts" :key="host" type="button" @click="manual.host = host"
+                        class="rounded-lg px-3 py-2 text-xs font-semibold break-all cursor-pointer" :class="manual.host === host ? 'cg-btn-primary' : 'cg-btn-secondary'" dir="ltr">{{ formatPanelURL(host) }}</button>
+                    </div>
+                    <label v-if="manual.preview.wild.length" class="block text-xs">{{ t('请输入具体域名') }} · {{ manual.preview.wild.join(', ') }}
+                      <input v-model="manual.host" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" placeholder="panel.example.com" />
+                    </label>
+                  </div>
                 </div>
-
+                <p v-if="selectedHost && !manual.preview?.hosts.includes(selectedHost)" class="text-xs leading-relaxed text-slate-600 break-all">{{ t('面板地址') }} · <b dir="ltr">{{ panelURL }}</b></p>
                 <button
                   id="cert-mode-submit"
                   type="submit"
                   :disabled="certRegenDisabled"
                   class="cg-btn-primary w-full h-10 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                 >
-                  <CgSpinner v-if="busyKey === '/action/cert-mode' || busyKey === '/action/cert-token'" :size="14" light />
-                  {{
-                    busyKey === '/action/cert-token'
-                      ? t('正在更新 Token…')
-                      : certModeForm.mode === 'manual'
-                        ? busyKey === '/action/cert-mode'
-                          ? t('正在校验证书…')
-                          : certModeValue === 'manual'
-                            ? t('重新校验证书')
-                            : t('校验并切换')
-                        : busyKey === '/action/cert-mode'
-                          ? t('正在重新生成证书…') + (certTaskElapsed ? ` ${certTaskElapsed}s` : '')
-                          : certTokenOnly
-                            ? t('更新 Cloudflare API Token')
-                            : t('切换并重新生成证书')
-                  }}
+                  <CgSpinner v-if="manual.reading || certRegenLock" :size="14" light />
+                  {{ manual.reading ? t('正在识别证书…') : certRegenLock ? t('正在处理…') :
+                    certModeForm.mode === 'manual' && !manual.preview ? t('识别证书') :
+                    certTokenOnly ? t('更新 Cloudflare API Token') : t('校验并切换') }}
                 </button>
               </form>
             </section>
@@ -282,28 +302,28 @@ const {
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('如何使用自己的证书') }}</h2>
               </div>
               <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>{{ t('准备包含 {domain} 的完整证书链与私钥（支持泛域名证书）。', { domain: certDomainDisplay }) }}</li>
-                <li>{{ t('上传至 /etc/clashgate/certs/，命名为 fullchain.pem 与 privkey.pem（或 .crt / .key）。') }}</li>
-                <li>{{ t('点击左侧按钮校验并启用。到期前替换文件并点「重新校验证书」即可。') }}</li>
+                <li>{{ t('填写服务器上的证书链和私钥路径，或上传两个 PEM 文件。') }}</li>
+                <li>{{ t('自动识别证书地址。多个地址可选，泛域名需要具体域名。') }}</li>
+                <li>{{ manual.source === 'external' ? t('每 6 小时检查并同步外部证书，续期由原服务负责。') : t('上传的证书不会自动续期，请在到期前重新上传。') }}</li>
               </ol>
             </section>
 
             <!-- Right: Port mode requirements (shown when port mode is selected) -->
             <section
-              v-else-if="certModeForm.mode === 'port'"
+              v-else-if="['ip','port'].includes(certModeForm.mode)"
               id="cert-port-guide-card"
               class="lg:col-span-6 cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5"
             >
               <div class="flex items-center gap-2.5">
-                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ certIsIp ? t('IP 证书需要准备什么') : t('端口模式需要准备什么') }}</h2>
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ certModeForm.mode === 'ip' ? t('IP 证书需要准备什么') : t('端口模式需要准备什么') }}</h2>
               </div>
-              <ol v-if="certIsIp" class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: certDomainDisplay }) }}</li>
+              <ol v-if="certModeForm.mode === 'ip'" class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || 'panel.example.com' }) }}</li>
                 <li>{{ t('证书有效期约 6 天，系统每 6 小时自动检查并通过 ARI 续期。') }}</li>
                 <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
               </ol>
               <ol v-else class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: certDomainDisplay }) }}</li>
+                <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: selectedHost || 'panel.example.com' }) }}</li>
                 <li>{{ t('Cloudflare 解析请设为灰云（DNS only）。') }}</li>
                 <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
               </ol>
@@ -340,43 +360,5 @@ const {
             </section>
           </div>
 
-          <!-- Guide to switch from IP certificate to domain certificate -->
-          <section v-if="certIsIp" id="cert-switch-domain-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
-            <div>
-              <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换到域名证书') }}</h2>
-              <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                {{ t("换址保留节点和订阅令牌，并自动通知集群成员。请在 SSH 中执行下方命令，完成后更新客户端订阅地址。") }}
-              </p>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <div class="sm:col-span-5">
-                <label for="cert-switch-domain" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('目标域名（可选）') }}</label>
-                <input
-                  id="cert-switch-domain"
-                  v-model="certSwitchDomain"
-                  dir="ltr"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="example.com"
-                  class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 font-mono"
-                />
-              </div>
-              <div class="sm:col-span-7 flex items-center gap-2">
-                <code
-                  id="cert-switch-cmd"
-                  dir="ltr"
-                  class="flex-1 min-w-0 h-10 px-3 rounded-xl bg-slate-100 border border-slate-200/80 text-xs text-slate-800 font-mono flex items-center overflow-x-auto whitespace-nowrap"
-                >{{ certSwitchCmd }}</code>
-                <button
-                  id="cert-switch-copy"
-                  type="button"
-                  class="cg-btn-secondary h-10 px-3.5 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  @click="copyRaw(certSwitchCmd, 'cert-switch-cmd')"
-                >
-                  <CgIcon v-if="copiedKey === 'cert-switch-cmd'" name="check" :size="13" />{{ copiedKey === 'cert-switch-cmd' ? t('已复制') : t('复制命令') }}
-                </button>
-              </div>
-            </div>
-          </section>
         </div>
 </template>

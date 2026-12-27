@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.79', desc: '支持自动识别和同步外部证书，优化集群添加流程' },
   { v: '1.78', desc: '更换面板地址保留节点和订阅令牌，并自动同步集群地址' },
   { v: '1.77', desc: '修复被移除的面板重新加入时可能影响其他成员互联的问题' },
   { v: '1.76', desc: '退出集群时并发通知成员，检查时清理残留互联节点并保留离线成员' },

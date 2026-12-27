@@ -112,6 +112,10 @@ export function usePanel() {
     controller_listening: !!boot.controller_listening,
     certs_present: boot.certs_present !== false,
     mode: boot.mode || (boot.status && boot.status.mode) || 'auto-cert',
+    panel_port: boot.panel_port || location.port || 443,
+    manual_source: boot.manual_source || {},
+    manual_error: boot.manual_error || '',
+    server_ip: boot.server_ip || '',
     cert_mode: boot.cert_mode || (boot.status && boot.status.cert_mode) || 'port',
     domain: boot.domain || (boot.status && boot.status.domain) || '',
     cf_token: boot.cf_token || '',
@@ -622,6 +626,9 @@ export function usePanel() {
     if (newState.controller_listening !== undefined) state.controller_listening = newState.controller_listening
     if (newState.certs_present !== undefined) state.certs_present = newState.certs_present
     if (newState.mode !== undefined) state.mode = newState.mode
+    for (const key of ['manual_source', 'manual_error', 'server_ip', 'panel_port']) {
+      if (newState[key] !== undefined) state[key] = newState[key]
+    }
     if (newState.cert_mode !== undefined) {
       if (newState.cert_mode !== state.cert_mode && certs.certModeForm.mode === (state.cert_mode || 'port')) {
         certs.certModeForm.mode = newState.cert_mode || 'port'

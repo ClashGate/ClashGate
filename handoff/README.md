@@ -1,5 +1,13 @@
 # ClashGate Agent Handoff Guide
 
+### 1.79 on test · certificate sources and cluster entry (2026-12-27)
+
+Test branch only. No local tests or CI requested. Rebuild the tracked desktop bundle. Stable remains at 1.78. Mobile is deferred.
+
+Use the manual option in install.sh, clashgate cert or HTTPS. The CLI accepts --cert-file and --key-file together. Create the upload directory before asking for files. The panel also accepts direct uploads via a session and CSRF protected action. Keep source files and Nginx untouched. cg_manual.py reads a PEM pair, checks the key and validity, and selects a SAN. Prefer the existing covered host, otherwise a single host or unique local DNS match. Require a concrete name for wildcard-only certificates. Render the full panel URL with port throughout.
+
+Store external paths in certs/source.json with root-only access. The managed panel checks on start and every six hours. Keep the same host and restore the prior pair on a core restart failure. External issuers remain responsible for renewal. Uploads have no source tracking. ACME still uses certctl.sh. Panel switches use the CLI backup and validation path without restarting the initiating panel. Address changes announce the new URL to peers. Preserve subscriptions and nodes. Cluster opens on adding an existing panel, confirms the destination and keeps SSH deployment as the second tab.
+
 ### 1.78 on test and main · address migration and SingGate parity (2026-12-27)
 
 Owner decision for both products. A certificate or host change must preserve cluster membership, existing nodes, ports, credentials, routing and subscription tokens. Upgrade all peers before switching. External clients using the old URL may need to replace the host while keeping the path and token. Ensure DNS and the new HTTPS port are reachable first. Desktop scope only.
@@ -26,7 +34,7 @@ On exit, remove local links and notify paired peers concurrently. The manual che
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.77**. Next version number: **1.78**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.79**. Next version number: **1.80**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -338,12 +346,15 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 | 1.76 | Concurrent leave notifications and manual reconciliation of orphaned native relays and imports. |
 | 1.77 | Distinguish revoked links and rollback from voluntary departure during rejoin. |
 | 1.78 | Verify and sync panel address changes while keeping nodes, subscriptions and cluster trust. Align desktop controls, certificate retries and MCP validation with SingGate. |
+| 1.79 | Detect manual certificate identities, sync external files, switch HTTPS addresses in the panel and align cluster entry with SingGate. Test channel only. |
 
 Next version: **1.76**.
 
 ---
 
 ## 9. Deferred / do not
+
+- Keep certificate previews and confirmations consistent with SingGate, including the panel port. Show port conflicts on remote installation failure only.
 
 - Keep offline peers until an explicit removal or revocation. Reconcile orphaned native relays on Check, including after the final peer leaves.
 

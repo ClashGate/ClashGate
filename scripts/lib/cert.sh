@@ -3,6 +3,7 @@
 
 # ------------------------------------------------------------ cert mode
 preflight_cert() {
+  [[ ${CERT_MODE:-port} != manual ]] || return 0
   if [[ -z $DOMAIN && ${USE_IP_CERT:-0} == 1 ]]; then
     DOMAIN=$SERVER_IP
     DOMAIN_SET=1
@@ -155,31 +156,45 @@ cert_pair_ok() { # cert_pair_ok <cert> <key> <domain>: check expiry, SAN match, 
   return 0
 }
 
-setup_manual_cert() {
-  log "配置并校验手动证书（$DOMAIN）"
-  install -d -m 750 -o root -g mihomo "$CONF_DIR/certs"
-  info "证书存放目录：$CONF_DIR/certs/"
-  info "  证书文件：$CONF_DIR/certs/fullchain.pem（或放入 *.crt / *.pem）"
-  info "  私钥文件：$CONF_DIR/certs/privkey.pem  （或放入 *.key）"
-  if check_manual_cert_files 2>/dev/null; then
-    info "证书校验通过：$CONF_DIR/certs/（颁发者：$(cert_issuer)，到期：$(cert_enddate)）"
+select_manual_cert() {
+  local dest=$1 current=$2 host=$3 choice ans py rc
+  local cert=${MANUAL_CERT:-} key=${MANUAL_KEY:-}
+  py=$(py_bin) || die "需要 Python 3"
+  install -d -m 700 "$dest" || return 1
+  while :; do
+    if has_tty && [[ -z $cert && -z $key ]]; then
+      printf '1. 使用服务器已有证书\n2. 上传证书文件\n' >/dev/tty
+      choice=$(ask '请选择 [1/2]（q 取消）：' 1)
+      case $choice in
+        1) cert=$(ask '证书链绝对路径：' ''); key=$(ask '私钥绝对路径：' '')
+           if [[ -z $cert || -z $key ]]; then cert=""; key=""; continue; fi ;;
+        2) printf '请将 fullchain.pem 和 privkey.pem 放入 %s/\n' "$dest" >/dev/tty
+           ans=$(ask '放好后按回车键开始检测（输入 q 取消）：' '')
+           [[ $ans == [qQ]* ]] && return 1 ;;
+        q|Q) return 1 ;;
+        *) continue ;;
+      esac
+    fi
+    local args=("$LIB_DIR/panel/cg_manual.py" --root "$CS_ROOT" --dest "$dest" --current "$current" --server "$SERVER_IP" --host "$host" --cert "$cert" --key "$key")
+    if has_tty; then
+      rc=0
+      NEW_DOMAIN=$("$py" "${args[@]}" --interactive </dev/tty) || rc=$?
+      if ((rc == 2)); then return 1; fi
+      if ((rc)); then cert=""; key=""; host=""; continue; fi
+    else
+      NEW_DOMAIN=$("$py" "${args[@]}") || die "手动证书校验失败"
+    fi
     return 0
-  fi
-  if has_tty; then
-    local ans
-    while :; do
-      printf '\n请将证书与私钥放入 \033[1;36m%s/certs/\033[0m（fullchain.pem 与 privkey.pem）\n' "$CONF_DIR" >/dev/tty
-      ans=$(ask '放好后按回车键开始检测证书有效性（输入 q 取消安装）：' '')
-      [[ $ans == [qQ]* ]] && { printf '已取消安装。\n'; exit 0; }
-      if check_manual_cert_files; then
-        info "证书校验通过：$CONF_DIR/certs/（颁发者：$(cert_issuer)，到期：$(cert_enddate)）"
-        return 0
-      fi
-      printf '\033[1;33m请检查证书文件后重试。\033[0m\n' >/dev/tty
-    done
-  else
-    check_manual_cert_files || die "手动证书校验未通过（请先将 fullchain.pem 与 privkey.pem 放入 $CONF_DIR/certs/）"
-  fi
+  done
+}
+
+setup_manual_cert() {
+  log "校验手动证书"
+  select_manual_cert "$CONF_DIR/certs" "" "$DOMAIN" || die "已取消安装"
+  DOMAIN=$NEW_DOMAIN
+  chown root:mihomo "$CONF_DIR/certs" "$CONF_DIR/certs/"{fullchain,privkey}.pem && chmod 750 "$CONF_DIR/certs" && chmod 640 "$CONF_DIR/certs/"{fullchain,privkey}.pem || die "无法设置证书权限"
+  save_env || die "无法保存证书配置"
+  info "证书校验通过：$DOMAIN"
 }
 
 install_acme() { # Install pinned acme.sh into /etc/clashgate/acme.sh without touching root's crontab or profile

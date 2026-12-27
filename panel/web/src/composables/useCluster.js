@@ -153,7 +153,7 @@ export function useCluster(p) {
     await postAction('/action/settings', { node_name: nodeNameInput.value.trim() }, 'save-node-name')
   }
 
-  const clusterAddMode = ref('deploy')
+  const clusterAddMode = ref('existing')
   const clusterForm = reactive({ url: '', password: '' })
   const clusterTouched = reactive({ url: false, password: false })
 
@@ -221,7 +221,7 @@ export function useCluster(p) {
       }
     }
     openConfirmDialog({
-      title: t('一键部署并加入集群'), message: user + '@' + host + ' · SSH ' + portNum,
+      title: t('开始 SSH 部署'), message: user + '@' + host + ' · SSH ' + portNum,
       confirmText: t('确认'), onConfirm: async () => {
         const res = await runClusterTask(
           '/cluster/deploy',
@@ -268,21 +268,28 @@ export function useCluster(p) {
       showToast(err, false)
       return
     }
-    const res = await runClusterTask(
-      '/cluster/add',
-      { url: clusterForm.url.trim(), password: clusterForm.password },
-      'cluster-add',
-      'add',
-      { overlay: true }
-    )
-    if (res && res.ok) {
-      clusterForm.url = ''
-      clusterForm.password = ''
-      clusterTouched.url = false
-      clusterTouched.password = false
-    } else {
-      clusterForm.password = ''
-    }
+    const url = clusterForm.url.trim()
+    openConfirmDialog({
+      title: t('添加到集群'), message: url, confirmText: t('确认'),
+      onConfirm: async () => {
+        if (clusterBusy.value || busyKey.value || clusterForm.url.trim() !== url) return
+        const res = await runClusterTask(
+          '/cluster/add',
+          { url: clusterForm.url.trim(), password: clusterForm.password },
+          'cluster-add',
+          'add',
+          { overlay: true }
+        )
+        if (res && res.ok) {
+          clusterForm.url = ''
+          clusterForm.password = ''
+          clusterTouched.url = false
+          clusterTouched.password = false
+        } else {
+          clusterForm.password = ''
+        }
+      },
+    })
   }
 
   function removeClusterMember(m) {

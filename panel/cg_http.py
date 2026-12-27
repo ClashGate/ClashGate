@@ -1,6 +1,7 @@
 """Panel HTTP server. Moved out of panel.py unchanged."""
 import sys
 import argparse
+import cg_manual
 import base64
 import calendar
 import hashlib
@@ -581,6 +582,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             "certs_present": has_certs,
             "mode": install_mode,
             "cert_mode": cert_mode,
+            "panel_port": self.cfg.get("port") or env.get("PANEL_PORT") or 8443,
+            "server_ip": env.get("SERVER_IP", ""),
+            "manual_source": cg_manual.source(CS_ROOT) if cert_mode == 'manual' else {},
+            "manual_error": cg_manual.sync_error(CS_ROOT) if cert_mode == 'manual' else "",
             "domain": domain,
             "cf_token": cf_token,
             "cert_failure": cert_failure or None,   # 1.47: why the last automatic request failed
@@ -981,6 +986,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_backup_restore(s, form)
         if path == "/action/cert":
             return self.do_cert_action(s, form)
+        if path == "/action/cert-select":
+            return self.do_cert_select(s, form)
         if path == "/action/cert-mode":
             return self.do_cert_mode(s, form)
         if path == "/action/cert-token":
@@ -2064,6 +2071,8 @@ def serve(cfg_path):
         start_cluster_watch()   # 1.49: members checked about hourly (gone -> dropped, renamed -> follows)
     except Exception as e:
         sys.stderr.write(f"cluster watch not started: {e}\n")
+    from cg_http_certs import start_manual_watch
+    start_manual_watch()
     start_traffic_poller(30)
     refresh_update_check_for_version()
     start_weekly_update_check()
