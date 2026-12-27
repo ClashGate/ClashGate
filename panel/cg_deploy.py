@@ -467,7 +467,7 @@ PYEOF
 rm -f /etc/clashgate/sessions.json
 systemctl restart clashgate
 . /etc/clashgate/clashgate.env
-H="${{DOMAIN#\*.}}"
+H="${{DOMAIN#\\*.}}"
 [[ $H == *:* ]] && UH="[$H]" || UH="$H"
 LO=127.0.0.1
 [[ ${{SERVER_IP:-}} == *:* || $H == *:* ]] && LO='[::1]'
