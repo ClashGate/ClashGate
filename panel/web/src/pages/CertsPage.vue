@@ -96,11 +96,11 @@ const {
 
             <!-- Manual certificate hint -->
             <div
-              v-else-if="certModeValue === 'manual'"
+              v-else-if="certModeValue === 'manual' && !state.manual_source?.cert"
               id="cert-manual-notice"
               class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-4 py-3 text-xs text-emerald-900 leading-relaxed"
             >
-              {{ state.manual_source?.cert ? t('每 6 小时检查并同步外部证书，续期由原服务负责。') : t('上传的证书不会自动续期，请在到期前重新上传。') }}
+              {{ t('上传的证书不会自动续期，请在到期前重新上传。') }}
             </div>
 
             <div v-if="certModeValue === 'manual' && state.manual_error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
@@ -304,7 +304,7 @@ const {
               <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
                 <li>{{ t('填写服务器上的证书链和私钥路径，或上传两个 PEM 文件。') }}</li>
                 <li>{{ t('自动识别证书地址。多个地址可选，泛域名需要具体域名。') }}</li>
-                <li>{{ manual.source === 'external' ? t('每 6 小时检查并同步外部证书，续期由原服务负责。') : t('上传的证书不会自动续期，请在到期前重新上传。') }}</li>
+                <li v-if="manual.source === 'upload'">{{ t('上传的证书不会自动续期，请在到期前重新上传。') }}</li>
               </ol>
             </section>
 
@@ -319,7 +319,6 @@ const {
               </div>
               <ol v-if="certModeForm.mode === 'ip'" class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
                 <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || 'panel.example.com' }) }}</li>
-                <li>{{ t('证书有效期约 6 天，系统每 6 小时自动检查并通过 ARI 续期。') }}</li>
                 <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
               </ol>
               <ol v-else class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
