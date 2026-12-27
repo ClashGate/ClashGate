@@ -82,8 +82,8 @@ class CertRoutesMixin:
             return self.send(200, json.dumps(dict(ok=False, msg=msg)), "application/json; charset=utf-8")
 
         mode = form.get('cert_mode')
-        if mode not in ('manual', 'port', 'dns', 'ip') or is_custom_config_mode():
-            return error('请先关闭自定义服务端配置并选择证书模式')
+        if mode not in ('manual', 'port', 'dns', 'ip'):
+            return error('设置项无效')
         if load_pending_reload()["items"]:
             return error('面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名')
         env = read_env()
@@ -339,7 +339,7 @@ def sync_manual_source():
     try:
         env = read_env()
         src = manual.source(CS_ROOT)
-        if env.get('CERT_MODE') != 'manual' or not src or is_custom_config_mode():
+        if env.get('CERT_MODE') != 'manual' or not src:
             return
         host = env['DOMAIN'].removeprefix('*.')
         pair = manual.Pair(CS_ROOT, src, None, None, host, env.get('SERVER_IP', ''))
@@ -358,7 +358,7 @@ def sync_manual_source():
             try:
                 cur_env = read_env()
                 if (cur_env.get('CERT_MODE') != 'manual' or manual.source(CS_ROOT) != src
-                        or is_custom_config_mode() or cur_env.get('DOMAIN', '').removeprefix('*.') != host):
+                        or cur_env.get('DOMAIN', '').removeprefix('*.') != host):
                     return
                 old = tuple(p.read_bytes() if p.exists() else None for p in files)
                 if old != new:

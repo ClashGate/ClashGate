@@ -4,9 +4,9 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-27 (`v1.80`)
+## 0. Current status · 2026-12-27 (`v1.81`)
 
-- **Version:** **1.80** on both `test` and `main` (supersedes unverified `1.79`). Next version number: **1.81**.
+- **Version:** **1.81** on both `test` and `main` (supersedes `1.80`). Next version number: **1.82**.
 - **Lifecycle:** ClashGate is in **maintenance mode** while primary feature work focuses on SingGate. Do not add cross-product AnyTLS relays (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; cross-product links with SingGate remain panel-management-only for SSO open panel, remote upgrade, and explicit node inventory).
 - **What shipped in `v1.80`:**
   - **Audit fixes:** Port allocation before manual early return, punycode TLD regexes, explicit `CERT_MODE_SET=1`, `certs.new/` cleanup, `cg_inbounds._rewrite_inbounds_host` (private `_` helper preserving `guardlib.assert_surface`), lowercased `panel_base_url()`, `_restart_mihomo_for_cert_status()`, `/tmp` & `/var/tmp` blocked in `cg_manual.read_file()`, IPv6 canonicalization, `LOCK`-free subprocess/manual validation, dual-stack `::` bind (`IPV6_V6ONLY=0`) with fallback, per-IP rate-limited `do_cluster_address_proof`, `apply_live=False` on SingGate peer address moves, and synced EN/RU/FA shell + server + UI i18n.
@@ -78,6 +78,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.81` | Allow certificate/domain changes and external manual sync in custom server mode (preserving `custom_config.yaml`); replaced tall right-hand cert guide card with compact「配置指引」modal button. |
 | `1.80` | Audit fixes, deep HTTPS cert/renewal hardening, `Network`→Cluster & `SquareArrowUpRight`→Outbounds nav icon swap, condensed handoff; promoted to `test` and `main`. |
 | `1.79` | Manual cert SAN detection, 6h external watch, in-panel HTTPS address switching (test-only; superseded by `1.80`). |
 | `1.78` | Verified panel address migration (`cluster-address-v1`), SingGate desktop/retry/MCP parity. |

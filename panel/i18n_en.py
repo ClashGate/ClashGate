@@ -577,7 +577,6 @@ TABLE = [
     ("ClashGate 已安装在目标服务器，但自动加入集群失败：{}（面板地址：{}，初始密码：{}）", "ClashGate is installed on the target server, but auto-joining the cluster failed: {} (panel address: {}, initial password: {})"),
     ("ClashGate 已安装在目标服务器，但自动加入集群失败：{}（面板地址：{}，已同步为本机密码）", "ClashGate is installed on the target server, but auto-joining the cluster failed: {} (panel address: {}, password set to this panel's)"),
     ("目标服务器的 SSH 主机密钥和上次连接时不同：可能重装过系统，也可能连接被劫持。确认是重装后，在本机执行 {} 再重试", "The target server's SSH host key is not the one seen last time: the server may have been reinstalled, or the connection may be intercepted. If it was reinstalled, run {} on this server and try again"),
-    ("请先关闭自定义服务端配置并选择证书模式", "Turn off custom server config and choose a certificate mode first"),
     ("面板里有尚未应用的修改，请先在面板点「应用配置」或「丢弃草稿」后再更换域名", "There are unapplied changes in the panel; click Apply Config or Discard Draft first before changing the domain"),
     ("请检查 Cloudflare API Token", "Check your Cloudflare API Token"),
     ("证书已变化，请重新识别", "The certificate has changed; inspect it again"),
