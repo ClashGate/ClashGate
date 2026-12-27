@@ -290,7 +290,8 @@ export function usePanel() {
 
   // onCancel (optional): a second action on the left button (e.g. "keep my config");
   // ✕ / Escape / backdrop only close the dialog and run nothing.
-  function openConfirmDialog({ title, message, confirmText, cancelText = '', tone = 'amber', onConfirm, onCancel = null }) {
+  function openConfirmDialog({ title, message, confirmText, cancelText = '', tone = 'amber', onConfirm, onCancel = null, notice = false }) {
+    confirmDialog.notice = notice
     confirmDialog.title = title || t('确认操作')
     confirmDialog.message = message || ''
     confirmDialog.confirmText = confirmText || t('确认')
@@ -303,6 +304,7 @@ export function usePanel() {
 
   function closeConfirmDialog() {
     confirmDialog.show = false
+    if (confirmDialog.notice) confirmDialog.message = ''
     confirmDialog.onConfirm = null
     confirmDialog.onCancel = null
   }
@@ -666,8 +668,9 @@ export function usePanel() {
     }
     if (newState.update_check) updates.applyUpdateCheck(newState.update_check)
     if (newState.custom_config_raw !== undefined) {
+      const unchanged = customConfigText.value === (state.custom_config_raw || '')
       state.custom_config_raw = newState.custom_config_raw
-      if (!opts.silent) customConfigText.value = newState.custom_config_raw
+      if (unchanged || opts.savedEditor === customConfigText.value) customConfigText.value = newState.custom_config_raw
     }
     if (newState.pending_reload_count !== undefined) {
       state.pending_reload_count = Number(newState.pending_reload_count || 0)
@@ -702,6 +705,7 @@ export function usePanel() {
       return null
     }
     busyKey.value = key
+    const editorAtSubmit = customConfigText.value
     const versionBefore = state.version
     const ctrl = window.AbortController ? new AbortController() : null
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 120000) : null
@@ -713,7 +717,7 @@ export function usePanel() {
       if (timer) clearTimeout(timer)
       if (unauthorized) return null
       if (data.state) {
-        applyServerState(data.state)
+        applyServerState(data.state, data.ok && key === 'save-custom' ? { savedEditor: editorAtSubmit } : {})
       } else {
         if (data.zb_url) state.zb_url = data.zb_url
         if (data.sub_url) state.sub_url = data.sub_url

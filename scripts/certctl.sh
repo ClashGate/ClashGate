@@ -233,22 +233,20 @@ if [[ $TLS == internal ]]; then   # Dev-only: local self-signed cert without ACM
   exit 0
 fi
 
-# 1.47: the timer slows down after failed requests: domain certs wait min(n, 3) days from the last
-# attempt (2 h early for jitter); short-lived (~160 h) IP certs retry every 6 h so they never expire
-# during backoff. The panel and the installer always run.
-if ((AUTO)) && [[ -f $FAILED_FILE ]]; then
-  last_at='' fails=''
-  { read -r last_at; read -r _; read -r fails; } <"$FAILED_FILE" 2>/dev/null || true
-  if [[ $last_at =~ ^[0-9]+$ && $fails =~ ^[0-9]+$ ]] && ((fails > 0)); then
-    if ((IS_IP)); then
-      if (($(date +%s) - last_at < 5 * 3600)); then
-        exit 0
-      fi
-    else
-      wait_days=$((fails < 3 ? fails : 3))
-      if (($(date +%s) - last_at < wait_days * 86400 - 7200)); then
-        exit 0
-      fi
+# Count automatic failures only for this certificate and verification mode.
+# A successful request clears the record. Manual retries remain available.
+auto_fails=0
+scope=$( { printf '%s\n' "$BASE_DOMAIN" "$CERT_MODE"; if [[ -f $DEST/fullchain.pem ]]; then cat "$DEST/fullchain.pem"; fi; } | sha256sum | cut -d' ' -f1)
+if [[ -f $FAILED_FILE ]]; then
+  last_at='' saved_scope='' tries=''
+  { read -r last_at; read -r _; read -r _; read -r saved_scope tries; } <"$FAILED_FILE" 2>/dev/null || true
+  if [[ $saved_scope == "auto=$scope" && $tries =~ ^[0-3]$ ]]; then
+    auto_fails=$tries
+    if ((AUTO && auto_fails)); then
+      if ((auto_fails >= 3)); then exit 0; fi
+      wait_hours=5
+      if ((!IS_IP)); then wait_hours=$((24 * auto_fails - 2)); fi
+      if [[ $last_at =~ ^[0-9]+$ ]] && (($(date +%s) - last_at < wait_hours * 3600)); then exit 0; fi
     fi
   fi
 fi
@@ -267,6 +265,7 @@ record_result() {
       date +%s
       builtin echo "$CERT_MODE"
       builtin echo $((fails + 1))   # failures in a row (the daily timer backs off on it)
+      builtin echo "auto=$scope $((auto_fails + AUTO))"
       while IFS= read -r line || [[ -n $line ]]; do   # the token never goes into the file (quoted pattern: literal match)
         [[ -n ${CF_TOKEN:-} ]] && line=${line//"$CF_TOKEN"/***}
         builtin echo "$line"

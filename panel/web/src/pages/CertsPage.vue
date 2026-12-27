@@ -117,6 +117,8 @@ const {
                 {{ certFailureTime ? t('最近一次申请证书失败（{time}）', { time: certFailureTime }) : t('最近一次申请证书失败') }}
               </div>
               <div class="mt-0.5">{{ state.cert_failure.reason }}</div>
+              <div v-if="state.cert_failure.auto_fails >= 3" class="mt-1">{{ t('自动续期已失败 3 次，请排除原因后手动续期。') }}</div>
+              <div v-else-if="state.cert_failure.auto_fails" class="mt-1">{{ t('自动续期失败，将稍后重试。') }}</div>
             </div>
 
             <!-- Certificate details field grid -->
@@ -343,7 +345,7 @@ const {
             <div>
               <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('切换到域名证书') }}</h2>
               <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                {{ t("绑定域名后可获得 90 天 Let's Encrypt 证书并支持 Cloudflare DNS。切换会在服务器上重新生成节点与订阅链接，请在 SSH 中执行以下命令：") }}
+                {{ t("换址保留节点和订阅令牌，并自动通知集群成员。请在 SSH 中执行下方命令，完成后更新客户端订阅地址。") }}
               </p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">

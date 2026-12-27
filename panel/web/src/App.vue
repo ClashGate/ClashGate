@@ -63,7 +63,7 @@ const {
   uptimeText,
   checkUpdateAndPrompt,
   applyConfig,
-  clusterTask,
+  clusterTask, certTaskElapsed, certRegenLock,
   renameDialog,
   closeRenameDialog,
   acceptRenameDialog,
@@ -71,31 +71,38 @@ const {
   confirmUpdateCore,
 } = usePanel()
 
+const operation = computed(() => {
+  if (certRegenLock.value) return busyKey.value === '/action/cert-mode' ? t('正在重新生成证书…') : t('正在申请证书…')
+  if (busyKey.value === 'save-custom') return t('正在校验并更新…')
+  if (busyKey.value === '/action/reload') return t('应用中…')
+  if (busyKey.value?.startsWith('cl-up-')) return t('升级中…')
+  return ''
+})
 const loginPwRevealed = ref(false)
 const loginSubmitting = ref(false)
 
 const navItems = computed(() => [
   { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
   { tab: 'nodes', label: t('节点'), icon: 'layers', active: activeTab.value === 'nodes' },
-  { tab: 'outbounds', label: t('服务端出站'), icon: 'outbound', active: activeTab.value === 'outbounds' },
+  { tab: 'outbounds', label: t('服务端出站'), icon: 'navOut', active: activeTab.value === 'outbounds' },
   {
     tab: 'routing',
     label: t('服务端分流'),
-    icon: state.custom_server_enabled ? 'lock' : 'routing',
+    icon: 'navRoute',
     locked: state.custom_server_enabled,
     active: !state.custom_server_enabled && activeTab.value === 'routing',
   },
-  { tab: 'cluster', label: t('集群'), icon: 'cluster', active: activeTab.value === 'cluster' },
-  { tab: 'readable', label: t('节点转换'), icon: 'convert', active: activeTab.value === 'readable' },
-  { tab: 'certs', id: 'tab-certs', label: t('HTTPS 证书'), icon: 'shield', active: activeTab.value === 'certs' },
+  { tab: 'cluster', label: t('集群'), icon: 'navCluster', active: activeTab.value === 'cluster' },
+  { tab: 'certs', id: 'tab-certs', label: t('HTTPS 证书'), icon: 'navCert', active: activeTab.value === 'certs' },
   {
     tab: 'advanced',
     label: t('自定义服务端'),
-    icon: state.custom_server_enabled ? 'server' : 'lock',
+    icon: 'navCustom',
     locked: !state.custom_server_enabled,
     active: state.custom_server_enabled && activeTab.value === 'advanced',
   },
   { tab: 'settings', label: t('设置'), icon: 'settings', active: activeTab.value === 'settings' || activeTab.value === 'about' },
+  { tab: 'readable', label: t('节点转换'), icon: 'convert', active: activeTab.value === 'readable' },
 ])
 </script>
 
@@ -286,7 +293,7 @@ const navItems = computed(() => [
     <Teleport to="body">
       <Transition name="cg-modal">
         <div
-          v-if="clusterTask.show"
+          v-if="clusterTask.show || operation"
           id="cluster-task-overlay"
           class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
         >
@@ -302,16 +309,17 @@ const navItems = computed(() => [
           >
             <div class="cg-progress -mx-6 -mt-6 mb-5 rounded-none rounded-t-2xl" aria-hidden="true"></div>
             <div class="flex items-center gap-3">
-              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ clusterTask.kind === 'deploy' ? t('正在部署并加入集群') : t('正在添加到集群') }}</h3>
-              <span class="shrink-0 text-xs text-slate-500 tabular-nums">{{ t('{s} 秒', { s: clusterTask.elapsed }) }}</span>
+              <img class="cg-task-logo" src="/assets/logo.png" alt="" />
+              <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ operation || ({ deploy: t('正在部署并加入集群'), sync: t('检查中…'), retry: t('重试中…'), remove: t('移出中…'), leave: t('正在退出…') })[clusterTask.kind] || t('正在添加到集群') }}</h3>
+              <span v-if="clusterTask.show || certRegenLock" class="shrink-0 text-xs text-slate-500 tabular-nums">{{ t('{s} 秒', { s: clusterTask.show ? clusterTask.elapsed : certTaskElapsed }) }}</span>
             </div>
             <!-- Steps so far: done ones with a check, the current one with the spinner (last few only). -->
             <div id="cluster-task-stage" class="cg-steps mt-4" aria-live="polite">
-              <div v-for="(s, i) in clusterTask.steps.slice(-3)" :key="'done-' + i + s" class="cg-step is-done">
+              <div v-for="(s, i) in (clusterTask.show ? clusterTask.steps.slice(-3) : [])" :key="'done-' + i + s" class="cg-step is-done">
                 <span class="cg-step-mark"><CgIcon name="check" :size="12" /></span><span class="cg-wrap">{{ s }}</span>
               </div>
               <div class="cg-step is-now">
-                <span class="cg-step-mark"><CgSpinner :size="16" /></span><span class="cg-wrap">{{ clusterTask.stage || t('正在连接…') }}</span>
+                <span class="cg-step-mark"><CgSpinner :size="16" /></span><span class="cg-wrap">{{ operation ? t('请稍候…') : clusterTask.stage || t('正在连接…') }}</span>
               </div>
             </div>
           </div>
@@ -337,7 +345,8 @@ const navItems = computed(() => [
             class="cg-modal-panel w-full max-w-md bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
           >
             <div class="flex items-center justify-between gap-2">
-              <h3 id="confirm-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ confirmDialog.title }}</h3>
+              <img class="cg-task-logo" src="/assets/logo.png" alt="" />
+              <h3 id="confirm-dialog-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ confirmDialog.title }}</h3>
               <button
                 type="button"
                 @click="closeConfirmDialog"
@@ -347,10 +356,11 @@ const navItems = computed(() => [
                 ✕
               </button>
             </div>
-            <p class="text-sm text-slate-600 leading-relaxed cg-wrap">{{ confirmDialog.message }}</p>
+            <p class="text-sm text-slate-600 leading-relaxed cg-wrap whitespace-pre-line select-text">{{ confirmDialog.message }}</p>
             <div class="flex flex-wrap items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
+                v-if="!confirmDialog.notice"
                 @click="cancelConfirmDialog"
                 class="cg-btn-sm cg-btn-secondary"
               >
@@ -528,7 +538,6 @@ const navItems = computed(() => [
             <div class="cg-brand-sub">{{ t('简单安全的 Mihomo 服务端') }}</div>
           </div>
         </div>
-        <div class="cg-nav-label">{{ t('导航') }}</div>
         <nav class="flex flex-col gap-1" :aria-label="t('导航')">
           <button
             v-for="item in navItems"
@@ -540,7 +549,8 @@ const navItems = computed(() => [
             :class="item.locked ? 'is-locked' : { 'is-active': item.active }"
             @click="selectTab(item.tab)"
           >
-            <CgIcon :name="item.icon" />{{ item.label }}
+            <CgIcon :name="item.icon" :size="18" :stroke="1.8" /><span>{{ item.label }}</span>
+            <CgIcon v-if="item.locked" name="lock" :size="12" class="ms-auto opacity-70" />
           </button>
         </nav>
         <div v-if="isXmas" class="cg-xmas-side" aria-hidden="true"><XmasArt kind="scene" /></div>

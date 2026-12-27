@@ -1,6 +1,6 @@
 <script setup>
 import {
-  House,
+  House, Link2, Route, Shield, Braces,
   ArrowUpRight,
   ArrowLeftRight,
   ShieldCheck,
@@ -31,6 +31,7 @@ import {
 
 const icons = {
   house: House,
+  navOut: Network, navRoute: Route, navCluster: Link2, navCert: Shield, navCustom: Braces,
   outbound: ArrowUpRight,
   convert: ArrowLeftRight,
   shield: ShieldCheck,
@@ -61,10 +62,11 @@ const icons = {
 
 defineProps({
   name: { type: String, required: true },
+  stroke: { type: Number, default: 1.75 },
   size: { type: Number, default: 16 },
 })
 </script>
 
 <template>
-  <component :is="icons[name]" :size="size" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
+  <component :is="icons[name]" :size="size" :stroke-width="stroke" class="shrink-0" aria-hidden="true" />
 </template>

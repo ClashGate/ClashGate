@@ -11,12 +11,11 @@ export function useCustomConfig(p) {
   // editor keeps if the save fails (a failed save returns the old server state).
   async function saveCustomConfig(text, autoFix, shown = text) {
     customConfigText.value = shown
-    const res = await postAction(
+    await postAction(
       '/config/custom',
       { custom_config_raw: text, auto_fix_certs: autoFix ? '1' : '0' },
       'save-custom'
     )
-    if (!res || !res.ok) customConfigText.value = shown
   }
 
   async function submitCustomConfig() {

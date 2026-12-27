@@ -1635,3 +1635,19 @@ textarea.cg-input:focus {
 .cg-qr-box {
   background-color: #ffffff;
 }
+
+/* Shared desktop navigation geometry with SingGate. */
+.cg-side .cg-logo, .cg-side .cg-logo-wrap { width: 42px; height: 42px; }
+.cg-side nav { margin-top: 24px; }
+.cg-side .cg-nav { gap: 11px; min-height: 42px; font-size: 14px; line-height: 1.2; }
+.cg-task-logo { width: 34px; height: 34px; border-radius: 10px; flex: none; }
+.cg-modal-panel { scrollbar-gutter: auto; }
+.cg-modal-panel.p-6 { padding-block: 26px; border-radius: 20px; }
+#cluster-task-overlay .cg-modal-panel { max-width: 420px; padding: 28px; }
+#cluster-task-overlay .cg-progress { margin: -28px -28px 23px; }
+#cluster-task-overlay .cg-steps { margin-block: 20px 2px; }
+#cluster-task-overlay .cg-task-logo { animation: cg-breathe 2s ease-in-out infinite; }
+@keyframes cg-breathe { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  #cluster-task-overlay .cg-task-logo { animation: none; }
+}

@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from cg_cluster_nodes import mixed_client, validate_snapshot
-from cg_cluster import cluster_anytls_new_inbound, cluster_anytls_node, commit_anytls_port
+from cg_cluster import accept_address, address_proof, cluster_anytls_new_inbound, cluster_anytls_node, commit_anytls_port
 
 
 def bind():
@@ -183,10 +183,21 @@ class ClusterRoutesMixin:
             threading.Thread(target=cluster_leave_all, name="cluster-leave-all", daemon=True).start()
         return self._cjson(200, {"ok": True})
 
+    def do_cluster_address_proof(self, form):
+        try:
+            return self._cjson(200, address_proof(form))
+        except ClusterError:
+            return self._cjson(403, {"ok": False, "code": "address_unverified"})
+
     def do_cluster_status(self, form):
         link, err = self._cluster_link_auth(form)
         if not link:
             return err
+        origin = str(form.get("url") or "")
+        try:
+            accept_address(link, origin)
+        except Exception:
+            return self._cjson(409, {"ok": False, "code": "address_unverified"})
         try:
             name = validate_peer_name(form.get("name"))
         except ValueError:
@@ -195,6 +206,7 @@ class ClusterRoutesMixin:
         _update_link(link["instance"], **fields, **({"name": name} if name else {}))
         st = load_cluster()
         return self._cjson(200, {"ok": True, "version": VERSION, "name": local_node_name(),
+                                 "instance": cluster_instance_id(), "accepted_url": origin,
                                  "removed": st["removed"] if link.get("product") != "singgate" else {},
                                  "members": cluster_members_view(st, skip=link["instance"])})
 
@@ -308,7 +320,7 @@ class ClusterRoutesMixin:
         active_instances = {l.get("instance", "") for l in links if l.get("instance")}
         if not links:
             try:
-                pruned = _prune_cluster_client_nodes(keep_instances=set())
+                pruned = _sync_cluster_client_nodes_from_members([], active_instances=set(), snapshot={})["pruned"]
             except Exception as e:
                 pruned = 0
                 sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
@@ -411,7 +423,8 @@ class ClusterRoutesMixin:
         sync_meta = {"pruned": 0, "updated": 0}
         try:
             sync_meta = _sync_cluster_client_nodes_from_members(
-                members, active_instances=active_instances, dropped_instances=dropped_instances
+                members, active_instances=active_instances, dropped_instances=dropped_instances,
+                snapshot={l["instance"]: (l["url"], l["key"]) for l in links}
             )
         except Exception as e:
             sys.stderr.write(f"cluster client nodes sync warning: {e}\n")
@@ -471,13 +484,15 @@ class ClusterRoutesMixin:
         }
         with LOCK:
             current = _link_by(load_cluster(), instance=inst)
-            if not current or current.get("key") != link.get("key"):
-                return self.respond_mutation(s, "集群成员不存在", False)
-            cr = load_client_routing()
-            cur = [x for x in (cr.get("cluster_nodes") or []) if x.get("id") != cid]
-            cur.append(entry)
-            save_client_routing(cluster_nodes=cur)
-            sync_client_files(live=True)
+            stale = not current or current.get("key") != link.get("key") or current.get("url") != link.get("url")
+            if not stale:
+                cr = load_client_routing()
+                cur = [x for x in (cr.get("cluster_nodes") or []) if x.get("id") != cid]
+                cur.append(entry)
+                save_client_routing(cluster_nodes=cur)
+                sync_client_files(live=True)
+        if stale:
+            return self.respond_mutation(s, "集群状态已改变，请重试", False)
         return self.respond_mutation(s, f"已将「{proxy_name}」添加到本机客户端配置，客户端更新订阅即可生效", True)
 
     def do_cluster_client_node_remove(self, s, form):
@@ -914,7 +929,8 @@ class ClusterRoutesMixin:
             msg, ok, detail = run()
             return self.respond_mutation(s, msg, ok, detail)
         with _CLUSTER_TASK_LOCK:
-            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, ok=None, msg="", detail="", stage="",
+            _CLUSTER_TASK.update(id=_CLUSTER_TASK["id"] + 1, running=True, kind=kind, quiet=kind == "sync" and form.get("quiet") == "1",
+                                 owner=s.get("csrf"), ok=None, msg="", detail="", stage="",
                                  started_at=time.time(), finished_at=0.0)
             task_id = _CLUSTER_TASK["id"]
 
@@ -933,8 +949,12 @@ class ClusterRoutesMixin:
     def cluster_task_status(self, s):
         with _CLUSTER_TASK_LOCK:
             t = dict(_CLUSTER_TASK)
+        # A deploy result can contain the generated panel password.
+        if t["kind"] == "deploy" and (t.get("owner") != s.get("csrf") or
+                                     (not t["running"] and time.time() - t["finished_at"] > 600)):
+            return self.send(200, json.dumps({"running": False, "done": False, "id": t["id"]}), "application/json; charset=utf-8")
         if t["running"]:
-            payload = {"ok": True, "running": True, "id": t["id"], "kind": t["kind"], "stage": self.tr(t["stage"]) if t["stage"] else "",
+            payload = {"ok": True, "running": True, "quiet": t.get("quiet", False), "id": t["id"], "kind": t["kind"], "stage": self.tr(t["stage"]) if t["stage"] else "",
                        "elapsed": int(time.time() - t["started_at"])}
         else:
             payload = {"ok": t["ok"] is not False, "running": False, "done": t["ok"] is not None, "id": t["id"], "kind": t["kind"],

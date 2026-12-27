@@ -688,6 +688,10 @@ def cluster_deploy_remote(opts: dict, lang: str = "zh") -> tuple:
     rc, out = ssh_run(host, ssh_port, ssh_user, auth_type, ssh_secret, inst_script, timeout=420)
     if rc != 0 or "CG_INSTALL_OK" not in out:
         clean_tail = _sanitize_output(out, (ssh_secret, cf_token, tmp_pw))
+        if cert_mode in ("ip", "port") and re.search(
+                r"80 端口被占用|port 80 (?:is )?(?:in use|busy|occupied)|порт 80 занят|:80[^\n]*address already in use", clean_tail, re.I):
+            from cg_config import cert_failure_reason
+            return cert_failure_reason("80 端口被占用", "port", target_pub_ip if cert_mode == "ip" else domain), False, ""
         lines = [l for l in clean_tail.splitlines() if l.strip()]
         err_hint = lines[-1] if lines else f"退出码 {rc}"
         return f"目标服务器安装 ClashGate 失败：{err_hint}", False, "\n".join(lines[-30:])

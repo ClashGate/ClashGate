@@ -531,6 +531,13 @@ def _mcp_tool_call(panel_obj, name: str, args: dict) -> tuple:
     if not isinstance(args, dict):
         return {"ok": False, "msg": "arguments 必须是对象"}, True
 
+    # String "false" is truthy in Python. Do not disclose credentials or enable
+    # a setting when an MCP client serializes a boolean as a string.
+    schema = next((tool["inputSchema"] for tool in MCP_TOOLS if tool["name"] == name), {})
+    for key, prop in schema.get("properties", {}).items():
+        if prop.get("type") == "boolean" and key in args and type(args[key]) is not bool:
+            return {"ok": False, "msg": f"{key} must be a boolean"}, True
+
     try:
         if name == "get_status":
             st = panel_obj.build_client_state({"csrf": ""})
@@ -932,7 +939,7 @@ def mcp_handle_rpc(msg, panel_obj):
 
     if method == "initialize":
         asked = str(params.get("protocolVersion") or "")
-        proto = asked if asked in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[1]
+        proto = asked if asked in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0]
         return {
             "jsonrpc": "2.0",
             "id": req_id,

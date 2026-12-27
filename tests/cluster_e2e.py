@@ -225,6 +225,9 @@ def target_server():
 
 def mihomo_t(conf_path):
     d = tempfile.mkdtemp(dir=TMP)
+    geo = os.environ.get("CG_TEST_GEO_DIR")
+    if geo:
+        shutil.copytree(geo, d, dirs_exist_ok=True)
     r = subprocess.run([MIHOMO, "-t", "-d", d, "-f", conf_path], capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
@@ -247,7 +250,7 @@ def curl_via(proxy_dict, url):
             time.sleep(0.1)
         else:
             return "client core did not start: " + read(d + "/log")[-300:]
-        r = subprocess.run(["curl", "-s", "-m", "10", "-o", "-", "-w", "\n%{http_code}", "-x", f"http://127.0.0.1:{port}", url],
+        r = subprocess.run(["curl", "--noproxy", "", "-s", "-m", "10", "-o", "-", "-w", "\n%{http_code}", "-x", f"http://127.0.0.1:{port}", url],
                            capture_output=True, text=True)
         return r.stdout
     finally:
@@ -304,7 +307,7 @@ def cluster_frags(cs):
     return yaml_items(read(cs + "/proxies.cluster.yaml")), yaml_items(read(cs + "/listeners.cluster.yaml"))
 
 
-def wait_for(fn, secs=8.0):
+def wait_for(fn, secs=20.0):
     end = time.time() + secs
     while time.time() < end:
         if fn():

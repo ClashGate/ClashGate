@@ -98,25 +98,30 @@ export function useCerts(p) {
   // Certificate jobs run in the background on the server (up to ~3 minutes): start, then poll.
   const certTaskElapsed = ref(0)
 
-  async function pollCertTask(key) {
+  async function pollCertTask(expected) {
     const deadline = Date.now() + 300000
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1500))
       let d = null
       try {
-        const { data, unauthorized } = await getJson('/api/cert-task-status')
+        const { data, unauthorized } = await getJson('/api/cert-task-status', { signal: AbortSignal.timeout(10000) })
         if (unauthorized) return
         if (!data) continue
         d = data
       } catch {
         continue
       }
+      if (!expected && d.running) expected = d.id
+      if (!expected || d.id !== expected) break
       if (d.running) {
         certTaskElapsed.value = Number(d.elapsed || 0)
         continue
       }
       if (d.state) applyServerState(d.state)
-      if (d.done) showToast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail)
+      if (d.done && !d.ok) {
+        openConfirmDialog({ title: t('操作失败'), message: d.msg || d.state?.cert_failure?.reason,
+          notice: true, tone: 'rose', confirmText: t('关闭') })
+      } else if (d.done) showToast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail)
       else showToast(t('没能拿到证书任务的结果，请刷新页面查看证书状态'), false)
       return
     }
@@ -131,7 +136,7 @@ export function useCerts(p) {
     try {
       let data = null
       try {
-        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf })
+        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: AbortSignal.timeout(15000) })
         if (r.unauthorized) return
         data = r.data
       } catch {
@@ -142,7 +147,7 @@ export function useCerts(p) {
         showToast(data.msg || (data.ok ? t('操作成功') : t('操作失败')), !!data.ok, data.detail)
         return
       }
-      await pollCertTask(key)
+      await pollCertTask(data?.id)
     } finally {
       busyKey.value = ''
       certRegenLock.value = false
@@ -165,7 +170,7 @@ export function useCerts(p) {
       certRegenLock.value = true
       certTaskElapsed.value = Number(d.elapsed || 0)
       try {
-        await pollCertTask('/action/cert')
+        await pollCertTask(d.id)
       } finally {
         busyKey.value = ''
         certRegenLock.value = false

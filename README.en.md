@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Ubuntu%20%7C%20Debian%20%7C%20Rocky%20%7C%20Alma%20%7C%20Fedora%20%7C%20CentOS-blue" />
   <img alt="Init: systemd" src="https://img.shields.io/badge/init-systemd-blue" />
-  <img alt="Version: v1.77" src="https://img.shields.io/badge/version-v1.77-1d6fe0" />
+  <img alt="Version: v1.78" src="https://img.shields.io/badge/version-v1.78-1d6fe0" />
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" /></a>
 </p>
 
@@ -51,7 +51,7 @@ Run `clashgate` for the menu, or use a subcommand:
 | `clashgate sub` | Show the subscription link |
 | `clashgate reset-sub` | New subscription link; old one stops at once |
 | `clashgate reset-password` | Reset the panel password (random) |
-| `clashgate cert <domain>` | Change the domain and get a new certificate; nodes and the subscription link are regenerated |
+| `clashgate cert <domain>` | Change the domain and certificate while preserving nodes and the subscription token |
 
 Certificate modes only.
 

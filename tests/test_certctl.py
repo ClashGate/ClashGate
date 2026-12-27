@@ -40,6 +40,15 @@ if [[ $TEST_ACTION == renew || $TEST_ACTION == changed ]]; then
   touch "$cs/acme.sh/example.test_ecc/fullchain.cer"
 fi
 action=$TEST_ACTION
+if [[ $action == attempts ]]; then
+  for attempt in 1 2 3 4; do
+    rm -f "$ACME_ARGS"
+    bash "$cs/scripts/certctl.sh" auto > "$work/out" 2>&1 || true
+    if [[ -f $ACME_ARGS ]]; then echo "REQUEST $attempt"; fi
+    sed -i '1s/.*/1/' "$cs/cert-failed"
+  done
+  action=renew
+fi
 [[ $action != changed ]] || action=issue
 rc=0
 bash "$cs/scripts/certctl.sh" "$action" > "$work/out" 2>&1 || rc=$?
@@ -63,6 +72,13 @@ class CertctlTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
+
+    def test_three_automatic_failures_allow_manual_retry(self):
+        out = self.run_ctl(action="attempts")
+        self.assertIn("REQUEST 3", out)
+        self.assertNotIn("REQUEST 4", out)
+        self.assertIn("--issue", out.split("ARGS:")[1])
+        self.assertRegex(out, r"auto=[0-9a-f]{64} 3")
 
     def test_new_requests_use_ec384_without_forcing(self):
         for mode, flag in (("port", "--standalone"), ("dns", "--dns")):

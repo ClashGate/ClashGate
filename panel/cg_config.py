@@ -1082,7 +1082,11 @@ def cert_failure_state(env: dict = None) -> dict:
     log = head[3] if len(head) > 3 else ""
     if not fails.isdigit():   # no count line: its text is part of the output
         log, fails = "\n".join(head[2:]), "1"
-    return {"at": at, "fails": int(fails), "reason": cert_failure_reason(log, mode, env.get("DOMAIN", ""))}
+    meta = re.match(r"^auto=[0-9a-f]{64} ([0-3])\n", log)
+    if meta:
+        log = log[meta.end():]
+    return {"at": at, "fails": int(fails), "auto_fails": int(meta[1]) if meta else 0,
+            "reason": cert_failure_reason(log, mode, env.get("DOMAIN", ""))}
 
 CF_TOKEN_BAD = "Cloudflare API Token 无效或已过期，请重新创建（需要该域名的 Zone.DNS 编辑权限）"
 CF_ZONE_MISSING = "这个 Cloudflare 账号里找不到该域名：请确认域名已添加到该账号、Token 能访问它"
@@ -2052,7 +2056,7 @@ def _prune_cluster_client_nodes(instances=None, keep_instances=None) -> int:
     return removed
 
 
-def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instances=None, dropped_instances=None) -> dict:
+def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instances=None, dropped_instances=None, snapshot=None) -> dict:
     """Reconcile imported cluster client nodes with authoritative peer responses.
 
     - Members not in `active_instances` or in `dropped_instances` (left / removed from cluster) are pruned.
@@ -2095,6 +2099,11 @@ def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instan
     pruned = 0
     updated_count = 0
     with LOCK:
+        if snapshot is not None:
+            # Network responses can arrive after a move, leave or re-pair.
+            current = {l["instance"]: (l["url"], l["key"]) for l in load_cluster()["links"]}
+            if current != snapshot:
+                return {"pruned": 0, "updated": 0}
         cr = load_client_routing()
         saved = cr.get("cluster_nodes") or []
         if not saved:

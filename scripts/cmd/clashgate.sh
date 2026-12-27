@@ -73,7 +73,7 @@ ClashGate (clashgate) —— 代理服务端管理命令 (v$CS_VERSION)
   sub               查看订阅链接（证书模式）
   reset-sub         更换订阅链接，旧链接立即失效
   reset-password    重置面板密码（随机生成）
-  cert [域名]       更换域名并申请新证书，节点与订阅链接全部重新生成
+  cert [域名]       更换域名并申请新证书，保留节点和订阅令牌
   restart           重启内核
   update            更新内核、脚本与面板
   log               查看最近日志
@@ -713,11 +713,11 @@ do_cert() {
         die "新证书校验未通过，没有做任何修改"
       fi ;;
   esac
-  if has_tty && [[ $(ask "确定更换为 $NEW_DOMAIN？节点和订阅链接会重新生成 [y/N]：" n) != [yY]* ]]; then
+  if has_tty && [[ $(ask "确定更换为 $NEW_DOMAIN？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：" n) != [yY]* ]]; then
     echo "已取消"; return 0
   fi
 
-  STEP=0; TOTAL=6
+  STEP=0; TOTAL=5
   CERT_FILES=("$ENV_FILE" "$PANEL_CFG" "$STATE" "$CS_ETC/inbounds.json" "$FRAG_REALITY" "$FRAG_EXTRA" "$FRAG_CONTROLLER" "$CONF" "$CS_ROOT/cert-failed")
   cert_backup || die "无法备份当前配置，没有做任何修改"
   trap 'cert_restore; rm -rf "$CERT_BAK"; exit 130' INT TERM
@@ -744,24 +744,13 @@ do_cert() {
     fi
     DOMAIN=$NEW_DOMAIN; save_env
   fi
-  # 2. New credentials and nodes (same as reinstall); roll back everything if validation fails
-  SUB_TOKEN=$(new_sub_token)
-  MIHOMO_SECRET=$(openssl rand -hex 10)
-  PANEL_HASH=$(panel_cfg_get password_hash)
-  if [[ -z $SUB_TOKEN || -z $MIHOMO_SECRET || -z $PANEL_HASH ]]; then
-    cert_restore
-    die "无法生成新的凭据，已恢复原来的域名和证书"
-  fi
-  save_env
-  write_panel_cfg
-  builtin printf '[]\n' > "$CS_ETC/inbounds.json"; chmod 600 "$CS_ETC/inbounds.json"
-  : > "$FRAG_EXTRA"
-  if ! ( gen_nodes && render_server ); then
+  # Keep the live listeners, routes, controller secret and panel credentials.
+  log "写入服务端配置"
+  if ! ( render_controller && assemble_config && validate_conf ); then
     cert_restore
     systemctl restart mihomo || true
     die "新配置未通过校验（mihomo -t），已恢复原来的域名、证书和节点"
   fi
-  STEP=$((STEP + 2))   # gen_nodes and render_server ran in a subshell
   # Certificate mode changed: manual certs are not auto-renewed; other modes use clashgate-cert.timer daily
   if [[ ${CERT_MODE:-port} == manual && $old_mode != manual ]]; then
     systemctl disable --now clashgate-cert.timer >/dev/null 2>&1 || true
@@ -770,17 +759,7 @@ do_cert() {
     systemctl daemon-reload || true
     systemctl enable --now clashgate-cert.timer >/dev/null 2>&1 || true
   fi
-  # 3. Leave cluster; also clear local links for members that could not be notified
-  if [[ $(cluster_link_count) =~ ^[1-9] ]]; then
-    leave_cluster
-    if [[ -f $CS_ROOT/cluster.json ]] && jq '.links = [] | .pending = []' "$CS_ROOT/cluster.json" > "$CS_ROOT/cluster.json.new"; then
-      chmod 600 "$CS_ROOT/cluster.json.new"; mv -f "$CS_ROOT/cluster.json.new" "$CS_ROOT/cluster.json"
-    fi
-    rm -f "$CS_ROOT/cluster.json.new"
-    : > "$FRAG_CLUSTER_PROXIES"; : > "$FRAG_CLUSTER_LISTENERS"
-    assemble_config
-    validate_conf || die "退出集群后的配置未通过校验（mihomo -t），请运行 clashgate restart 查看原因"
-  fi
+  # The restarted HTTPS panel announces its verified origin to existing peers.
   render_client
   open_firewall
   log "重启服务"
