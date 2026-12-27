@@ -1,8 +1,19 @@
 # ClashGate Agent Handoff Guide
 
+### Handover to the next maintainer · 2026-12-27
+
+The test channel now serves [1.79 at db87f9c](https://github.com/ClashGate/ClashGate/commit/db87f9c0dcde5aa05d7692a2d5269a1b28e7d524). Main stayed at 633f60a, version 1.78. This project updates from branch files. There is no separate 1.79 GitHub Release. Start from the latest test branch including this handover. The next code version is 1.80. Do not promote without explicit owner approval.
+
+The tracked panel/dist bundle was built with npm run build in panel/web and committed. The owner explicitly requested no tests. No unit, integration, browser, live server or public CA checks ran for 1.79. The push used [skip ci]. Keep this distinction in future reports.
+
+- The reference UI is SingGate v0.48-test.4. Show the complete HTTPS URL and configured panel port on the candidate, wildcard preview and confirmation. Keep bare hostnames in certificate validation. The cluster card starts with the existing panel tab. SSH is second. Show a port conflict after failed deployment only.
+- Entry points are scripts/lib/cert.sh, scripts/cmd/clashgate.sh, panel/cg_manual.py, panel/cg_http_certs.py and panel/cg_http.py. The Vue flow uses useCerts.js, CertsPage.vue, useCluster.js and ClusterPage.vue. The new authenticated /action/cert-select runs the CLI with CS_PANEL_CERT=1 to keep the panel process alive. The older /action/cert-mode remains available to existing clients. Keep the manual file paths and private key contents out of logs.
+- Open items for future acceptance include switching the active hostname over an existing browser session, offline peer reconnection and SSO, renewal through rotating symlinks, mismatched key rollback and confirming the panel and Mihomo both serve the new chain. Manual synchronization runs in the managed panel process, skips custom configuration and may restart a running Mihomo. The external service handles issuance. Some new messages still need localization beyond Chinese and English.
+- Keep the existing panel password, node identities, cluster credentials and subscription token. Clients may need the new subscription host. Do not reinstall an active server for an upgrade. No owner VPS was modified.
+
 ### 1.79 on test · certificate sources and cluster entry (2026-12-27)
 
-Test branch only. No local tests or CI requested. Rebuild the tracked desktop bundle. Stable remains at 1.78. Mobile is deferred.
+Test branch only. No local tests or CI requested. The tracked desktop bundle was rebuilt. Stable remains at 1.78. Mobile is deferred.
 
 Use the manual option in install.sh, clashgate cert or HTTPS. The CLI accepts --cert-file and --key-file together. Create the upload directory before asking for files. The panel also accepts direct uploads via a session and CSRF protected action. Keep source files and Nginx untouched. cg_manual.py reads a PEM pair, checks the key and validity, and selects a SAN. Prefer the existing covered host, otherwise a single host or unique local DNS match. Require a concrete name for wildcard-only certificates. Render the full panel URL with port throughout.
 
