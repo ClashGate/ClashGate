@@ -35,7 +35,8 @@ class CertRoutesMixin:
             with _CERT_TASK_LOCK:
                 if _CERT_TASK["running"]:
                     return self.respond_mutation(s, "另一个证书任务正在运行，请稍后再试", False)
-                _CERT_TASK.update(running=True, ok=None, msg="", detail="", started_at=time.time(), finished_at=0.0)
+                task_id = time.time_ns()
+                _CERT_TASK.update(id=str(task_id), running=True, ok=None, msg="", detail="", started_at=time.time(), finished_at=0.0)
 
             def worker():
                 try:
@@ -46,7 +47,7 @@ class CertRoutesMixin:
                     _CERT_TASK.update(running=False, ok=ok, msg=msg, detail=detail, finished_at=time.time())
 
             threading.Thread(target=worker, name="cert-task", daemon=True).start()
-            return self.send(200, json.dumps({"ok": True, "running": True}), "application/json; charset=utf-8")
+            return self.send(200, json.dumps({"ok": True, "running": True, "id": str(task_id)}), "application/json; charset=utf-8")
         with _CERT_TASK_LOCK:
             if _CERT_TASK["running"]:
                 return self.respond_mutation(s, "另一个证书任务正在运行，请稍后再试", False)
@@ -67,6 +68,7 @@ class CertRoutesMixin:
             state = self.build_client_state(s)
             payload = {"ok": t["ok"] is not False, "running": False, "done": t["ok"] is not None,
                        "msg": t["msg"], "detail": t["detail"], "state": state}
+        payload["id"] = t.get("id")
         return self.send(200, json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
 
     def do_cert_action(self, s, form=None):

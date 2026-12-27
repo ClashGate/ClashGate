@@ -1,5 +1,6 @@
 """Cluster protocol between panels. Moved out of panel.py unchanged."""
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -87,17 +88,21 @@ _INST_RE = re.compile(r"[0-9a-f]{32}")
 _ENC_RE = re.compile(r"mlkem768x25519plus\.[A-Za-z0-9._=-]+")
 
 
-def load_cluster() -> dict:
+def load_cluster(*, strict=False) -> dict:
     # names_v 2 (1.49): member outbounds carry CLUSTER_OUTBOUND_SUFFIX. A cluster.json written before
     # has none (1) until refresh_cluster_fragments renames them once.
     out = {"instance": "", "links": [], "pending": [], "removed": {}, "inbound": None, "names_v": 2}
     try:
         with open(CLUSTER_JSON) as f:
             raw = json.load(f)
+        if strict and (not isinstance(raw, dict) or not isinstance(raw.get("links"), list)):
+            raise ClusterError("集群配置无法读取，已停止清理")
         if isinstance(raw, dict):
             out["instance"] = str(raw.get("instance") or "")
             out["links"] = [l for l in (raw.get("links") or []) if isinstance(l, dict) and l.get("id")
                             and isinstance(l.get("in"), dict) and isinstance(l.get("out"), dict)]
+            if strict and len(out["links"]) != len(raw["links"]):
+                raise ClusterError("集群配置无法读取，已停止清理")
             out["pending"] = [p for p in (raw.get("pending") or []) if isinstance(p, dict)]
             # nothing to rename when there are no links
             out["names_v"] = 2 if raw.get("names_v") == 2 or not out["links"] else 1
@@ -115,6 +120,8 @@ def load_cluster() -> dict:
     except FileNotFoundError:
         pass
     except (ValueError, OSError) as e:
+        if strict:
+            raise ClusterError("集群配置无法读取，已停止清理") from e
         sys.stderr.write(f"cluster.json unreadable: {e}\n")
     return out
 
@@ -272,7 +279,7 @@ def cluster_listeners(st: dict) -> list:
     dedicated inbound of every link not moved yet."""
     out = []
     users = [{"username": str(l["id"]), "uuid": str(l["in"]["uuid"]), "flow": CLUSTER_FLOW}
-             for l in st.get("links") or [] if not _link_legacy(l) and (l.get("in") or {}).get("uuid")]
+             for l in st.get("links") or [] if l.get("product") != "singgate" and not _link_legacy(l) and (l.get("in") or {}).get("uuid")]
     inb = st.get("inbound")
     if users and inb:
         out.append({"name": CLUSTER_SHARED_LISTENER, "type": "vless", "port": int(inb["port"]), "listen": "0.0.0.0",
@@ -600,7 +607,7 @@ def custom_conf_with_cluster(raw: str, old_names: set = None, renames: dict = No
     prox = [p for p in (prox if isinstance(prox, list) else [])
             if not (isinstance(p, dict) and (str(p.get("name") or "") in drop or is_cluster_outbound(p.get("name"))))]
     l_body = dump_yaml_proxies(lst + cluster_listeners(st))
-    p_body = dump_yaml_proxies(prox + [cluster_proxy_from_link(l) for l in st["links"]])
+    p_body = dump_yaml_proxies(prox + [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
     raw = replace_top_level_yaml_section(raw, "listeners", ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n")
     return replace_top_level_yaml_section(raw, "proxies", ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n")
 
@@ -870,10 +877,115 @@ def _link_auth(l: dict) -> dict:
     return {"instance": cluster_instance_id(), "key": l.get("key", "")}
 
 
+def _address_mac(key, sender, receiver, origin, nonce):
+    payload = "\n".join(("cluster-address-v1", sender, receiver, origin, nonce))
+    return hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def address_proof(form):
+    sender = cluster_instance_id()
+    receiver, nonce = form.get("instance", ""), form.get("nonce", "")
+    link = _link_by(load_cluster(), instance=receiver)
+    origin = normalize_panel_url(local_cluster_url())
+    if not link or not link.get("key") or not re.fullmatch("[a-f0-9]{64}", nonce):
+        raise ClusterError("地址验证失败")
+    return {"ok": True, "url": origin, "instance": sender,
+            "proof": _address_mac(link["key"], sender, receiver, origin, nonce)}
+
+
+def accept_address(link, raw):
+    """Confirm a new HTTPS origin without sending credentials to a suggested address."""
+    if not raw or raw == link["url"]:
+        return
+    target = normalize_panel_url(raw)
+    if target != raw or target == normalize_panel_url(local_cluster_url()):
+        raise ClusterError("地址验证失败")
+    nonce = secrets.token_hex(32)
+    receiver, sender = cluster_instance_id(), link["instance"]
+    status, proof, _ = cluster_http(target, "/api/cluster/address-proof",
+                                     {"instance": receiver, "nonce": nonce}, timeout=6)
+    expected = _address_mac(link["key"], sender, receiver, target, nonce)
+    if (status != 200 or not isinstance(proof, dict) or proof.get("instance") != sender
+            or proof.get("url") != target or not hmac.compare_digest(str(proof.get("proof")).encode(), expected.encode())):
+        raise ClusterError("地址验证失败")
+    before, after = urlparse(link["url"]).hostname, urlparse(target).hostname
+
+    def move(st):
+        current = _link_by(st, instance=sender)
+        if (not current or current["url"] != link["url"] or current["key"] != link["key"]
+                or any(x["url"] == target for x in st["links"]) or _STAGED["on"]):
+            raise ClusterError("集群状态已改变，请重试")
+        current.update(url=target, ok=True, error="", seen=int(time.time()))
+        current["out"]["server"] = after
+        nodes = load_client_routing().get("cluster_nodes") or []
+        changed = False
+        for node in nodes:
+            if node.get("instance") != sender:
+                continue
+            cli = node["client"]
+            for field in ("server", "servername", "sni"):
+                if cli.get(field) == before:
+                    cli[field] = after
+                    changed = True
+        if changed:
+            save_client_routing(cluster_nodes=nodes)
+        return changed
+
+    if _cluster_commit(move, address_change=True):
+        sync_client_files(live=True)
+
+
+def recover_addresses(views):
+    # Other members provide hints only. Try each missing identity at most once.
+    known = {p["instance"]: p for p in load_cluster()["links"]}
+    recovered, tried = set(), set()
+    for group in views.values():
+        for candidate in group:
+            if not isinstance(candidate, dict) or not isinstance(candidate.get("instance"), str) or not isinstance(candidate.get("url"), str):
+                continue
+            inst = candidate.get("instance")
+            url = candidate.get("url")
+            if inst in views or inst in tried or inst not in known or not url or url == known[inst]["url"]:
+                continue
+            tried.add(inst)
+            try:
+                accept_address(known[inst], url)
+                recovered.add(inst)
+            except Exception:
+                continue
+    return recovered
+
+
+def announce_addresses():
+    """Start after the HTTPS listener is ready. Offline peers retry via the regular watch."""
+    def run():
+        try:
+            origin = normalize_panel_url(local_cluster_url())
+            for link in load_cluster()["links"]:
+                if link.get("announced_url") == origin:
+                    continue
+                try:
+                    cluster_call(link, "/api/cluster/status", {"url": origin, "version": VERSION}, timeout=12)
+                except ClusterError:
+                    continue
+        except Exception as exc:
+            sys.stderr.write(f"cluster address announcement: {type(exc).__name__}\\n")
+    threading.Thread(target=run, name="cluster-address", daemon=True).start()
+
+
 def cluster_call(l: dict, path: str, extra: dict = None, timeout: int = 30, fallback: str = "对方面板没有响应集群请求") -> dict:
     status, obj, _ = cluster_http(l["url"], path, {**_link_auth(l), **(extra or {})}, timeout=timeout)
     if status != 200 or not obj or not obj.get("ok"):
         raise _remote_error(status, obj, fallback)
+    if (path == "/api/cluster/status" and extra and extra.get("url")
+            and obj.get("accepted_url") == extra["url"] and obj.get("instance") == l["instance"]
+            and l.get("announced_url") != extra["url"]):
+        with LOCK:
+            st = load_cluster()
+            current = _link_by(st, instance=l["instance"])
+            if current and current["key"] == l["key"] and current["url"] == l["url"]:
+                current["announced_url"] = extra["url"]
+                save_cluster(st)
     return obj
 
 
@@ -980,14 +1092,15 @@ def cluster_apply_staged() -> bool:
         return True
 
 
-def _cluster_commit(mutate, renames: dict = None) -> dict:
+def _cluster_commit(mutate, renames: dict = None, *, address_change=False) -> dict:
     """Under LOCK: load, mutate(st) (may raise), save, apply live; restore everything on failure.
     While deferring (cluster_batch, or a join / connect with defer=1) the change is only saved and staged.
     renames (1.49): member outbounds that get a new name (old -> new), see apply_cluster_live."""
     _cancel_check()
     with LOCK:
         _cancel_check()
-        backup = _snapshot_files((CLUSTER_JSON, FRAG_CLUSTER_PROXIES, FRAG_CLUSTER_LISTENERS))
+        files = (CLUSTER_JSON, FRAG_CLUSTER_PROXIES, FRAG_CLUSTER_LISTENERS)
+        backup = _snapshot_files(files + ((CLIENT_ROUTING_JSON,) if address_change else ()))
         st = load_cluster()
         if _STAGED["on"]:   # what is live is still what it was before the first staged change
             old_specs, old_names = _STAGED["specs"], _STAGED["names"]
@@ -1010,12 +1123,12 @@ def _cluster_commit(mutate, renames: dict = None) -> dict:
         try:
             res = mutate(st)
             save_cluster(st)
-            if not _deferring():
+            if address_change or not _deferring():
                 apply_cluster_live(old_specs, old_names, renames or None)
         except Exception:
             _restore_files(backup)
             raise
-        if _deferring():
+        if not address_change and _deferring():
             if not _STAGED["on"]:
                 _STAGED.update(on=True, backup=backup, specs=old_specs, names=old_names)
             _STAGED["renames"] = renames
@@ -1094,7 +1207,7 @@ class cluster_batch:
         except Exception as e:
             for base, my_inst, key in new.values():   # do not leave half links on the other panels
                 try:
-                    cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=60)
+                    cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key, "rollback": "1"}, timeout=60)
                 except ClusterError:
                     pass
             if exc_type is None:
@@ -1144,8 +1257,8 @@ def refresh_cluster_fragments() -> bool:
     restarted). Compares the entries, not the text: fragments that only differ in format (1.41:
     multi-line YAML instead of one JSON object per line) are rewritten without reloading the core.
     True when the core was reloaded."""
+    st = load_cluster(strict=True)
     _drop_stray_member_outbounds()
-    st = load_cluster()
     if not st["links"]:
         # 1.49: no members, yet the live config still has cluster entries (a member that left while this
         # panel was offline, a custom config loaded again from a copy saved in a cluster): drop them.
@@ -1163,7 +1276,7 @@ def refresh_cluster_fragments() -> bool:
         # name one follow it (custom mode) and a member selected in Zashboard stays selected.
         _cluster_commit(lambda s: None)   # _cluster_commit renames them (and the references) itself
         return True
-    want = (cluster_listeners(st), [cluster_proxy_from_link(l) for l in st["links"]])
+    want = (cluster_listeners(st), [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
     stale = (_frag_items(_read_frag(FRAG_CLUSTER_LISTENERS)), _frag_items(_read_frag(FRAG_CLUSTER_PROXIES))) != want
     if not stale:
         if (_read_frag(FRAG_CLUSTER_LISTENERS), _read_frag(FRAG_CLUSTER_PROXIES)) != (
@@ -1304,7 +1417,7 @@ def cluster_pair(base: str, auth: dict, expect_instance: str = "") -> tuple:
         # Only this attempt's key can undo that link. A rejected login needs no leave.
         if status == 200 or (mixed and status is None):
             try:
-                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key}, timeout=30)
+                cluster_http(base, "/api/cluster/leave", {"instance": my_inst, "key": key, "rollback": "1"}, timeout=30)
             except ClusterError:
                 pass
         if isinstance(e, (ClusterError, ClusterCancelled)):
@@ -1362,6 +1475,7 @@ def _drop_links(instances: set, tombstone: bool = False) -> list:
         except Exception as e:
             sys.stderr.write(f"cluster client nodes prune warning: {e}\n")
         return []
+    _drop_stray_member_outbounds()
     gone = _cluster_commit(drop)
     cluster_revoke_sso_tokens(instances)
     try:
@@ -1381,21 +1495,26 @@ def cluster_leave_all(notify: bool = True, background: bool = False) -> tuple:
     returns at once. A member that is not reached drops its link by itself at its next check (this panel
     answers bad_token), or its owner removes it. Returns (number of links, names that could not be told;
     always empty in the background)."""
-    links = load_cluster()["links"]
+    links = load_cluster(strict=True)["links"]
     if not links:
+        refresh_cluster_fragments()
         return 0, []
     cluster_stage("本机正在删除互联")
     _drop_links({l["instance"] for l in links})
 
     def tell() -> list:
-        missed = []
-        for l in links:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def notify_peer(l):
             try:
                 cluster_call(l, "/api/cluster/leave", timeout=30)
-            except ClusterError as e:
-                missed.append(l.get("name", ""))
+            except Exception as e:
                 sys.stderr.write(f"cluster: could not tell '{l.get('name')}' that this panel left: {e}\n")
-        return missed
+                return l.get("name", "")
+            return None
+
+        with ThreadPoolExecutor(max_workers=min(8, len(links))) as pool:
+            return [name for name in pool.map(notify_peer, links) if name is not None]
 
     if not notify:
         return len(links), []
@@ -1508,6 +1627,8 @@ def cluster_sync() -> dict:
     views = {}
     st = load_cluster()
     removed = dict(st["removed"])
+    departures = {}
+    revoked = set()
     for l in list(st["links"]):
         cluster_stage(f"正在检查「{l.get('name', '')}」")
         try:
@@ -1515,6 +1636,7 @@ def cluster_sync() -> dict:
         except ClusterRemoteError as e:
             if e.code == "bad_token":   # the other side removed us: forget the link here too
                 _drop_links({l["instance"]})
+                revoked.add(l["instance"])
                 rep["dropped"].append(l.get("name", ""))
                 continue
             _update_link(l["instance"], ok=False, error=str(e))
@@ -1528,10 +1650,32 @@ def cluster_sync() -> dict:
             name = validate_peer_name(obj.get("name"))
         except ValueError:
             name = None
+        if l.get("product") != "singgate" and isinstance(obj.get("removed"), dict):
+            now = int(time.time())
+            for inst, ts in obj["removed"].items():
+                if isinstance(ts, int) and now - CLUSTER_TOMBSTONE_TTL < ts <= now + 60:
+                    departures[inst] = max(departures.get(inst, 0), ts)
         views[l["instance"]] = [m for m in (obj.get("members") or [])
                                 if isinstance(m, dict) and _INST_RE.fullmatch(str(m.get("instance") or ""))]
         _update_link(l["instance"], ok=True, error="", seen=int(time.time()),
                      version=str(obj.get("version") or ""), **({"name": name} if name else {}))
+
+    recovered = recover_addresses(views)
+    for member in load_cluster()["links"]:
+        if member["instance"] in recovered and member["name"] in rep["offline"]:
+            rep["offline"].remove(member["name"])
+    # An offline peer may have missed leave. Require an explicit departure from
+    # another native member. A live link or a newer pairing takes precedence.
+    for peer in load_cluster()["links"]:
+        inst = peer["instance"]
+        if (inst not in views and inst not in recovered and peer.get("product") != "singgate" and inst in departures
+                and peer.get("created", 0) <= departures[inst]):
+            _drop_links({inst}, tombstone=True)
+            removed.update(load_cluster()["removed"])
+            name = peer.get("name", "")
+            if name in rep["offline"]:
+                rep["offline"].remove(name)
+            rep["dropped"].append(name)
 
     # 1.42: members that answered and still use a dedicated inbound here move to the shared one
     try:
@@ -1570,7 +1714,7 @@ def cluster_sync() -> dict:
     for holder, mem in views.items():
         for m in mem:
             inst = m["instance"]
-            if inst == me or _link_by(load_cluster(), instance=inst):
+            if inst == me or inst in revoked or _link_by(load_cluster(), instance=inst):
                 continue
             u = unknown.setdefault(inst, {"name": str(m.get("name") or ""), "url": str(m.get("url") or ""), "via": []})
             u["via"].append(holder)
@@ -1683,10 +1827,11 @@ def cluster_watch_once() -> dict:
     except Exception as e:
         sys.stderr.write(f"cluster watch: refresh failed: {e}\n")
     try:
-        active_insts = {l.get("instance") for l in load_cluster()["links"] if l.get("instance")}
+        active_insts = {l.get("instance") for l in load_cluster(strict=True)["links"] if l.get("instance")}
         _prune_cluster_client_nodes(keep_instances=active_insts)
     except Exception as e:
         sys.stderr.write(f"cluster watch: client nodes prune failed: {e}\n")
+    address_views = {}
     for l in list(load_cluster()["links"]):
         if _CLUSTER_CANCEL.is_set():
             break
@@ -1706,6 +1851,7 @@ def cluster_watch_once() -> dict:
                 _update_link(l["instance"], ok=False, error=str(e))
                 rep["offline"].append(l.get("name", ""))
                 continue
+            address_views[l["instance"]] = [m for m in (obj.get("members") or []) if isinstance(m, dict)]
             try:
                 name = validate_peer_name(obj.get("name"))
             except ValueError:
@@ -1752,6 +1898,8 @@ def cluster_watch_once() -> dict:
                 _update_link(l["instance"], ok=False, error=str(e)[:300])
             except Exception:
                 pass
+    if rep["offline"]:
+        recover_addresses(address_views)
     return rep
 
 

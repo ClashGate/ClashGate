@@ -29,8 +29,8 @@ test('file import handlers keep the actual Vue ref for both editors', async () =
     const script = compileScript(descriptor, { id: page }).content
     const value = ref('')
     const panel = { [field]: value, loadFileInto: (event, target) => { target.value = event.text } }
-    const component = new Function('usePanel', 't', 'CgSpinner', 'CgIcon',
-      script.replace(/^import .*$/gm, '').replace('export default', 'return'))(() => panel, (key) => key, {}, {})
+    const component = new Function('usePanel', 't', 'CgSpinner', 'CgIcon', 'YamlFormat',
+      script.replace(/^import .*$/gm, '').replace('export default', 'return'))(() => panel, (key) => key, {}, {}, {})
     const bindings = component.setup({}, { expose() {} })
     bindings[handler]({ text: 'proxies: []' })
     assert.equal(value.value, 'proxies: []', page)

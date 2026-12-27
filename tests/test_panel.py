@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -625,6 +625,10 @@ class CustomInboundOptionsTest(unittest.TestCase):
 
 class ClusterTest(unittest.TestCase):
     def setUp(self):
+        # All example peers are fixtures. Never contact them via the network.
+        offline = mock.patch.dict(P.cluster_sync.__globals__, {"cluster_http": mock.Mock(side_effect=P.ClusterError("offline"))})
+        offline.start()
+        self.addCleanup(offline.stop)
         write_default_state(["shadowsocks"])
         self.addCleanup(self._clean)
 
@@ -651,6 +655,44 @@ class ClusterTest(unittest.TestCase):
         b["in"]["port"] = 31002
         st["links"].append(b)
         return st, a, b
+
+    def test_address_change_invalidates_in_flight_node_snapshot(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        sync = P._sync_cluster_client_nodes_from_members
+        with mock.patch.dict(sync.__globals__, {"load_client_routing": mock.Mock(side_effect=AssertionError)}):
+            self.assertEqual(sync([], active_instances=set(), snapshot={}), {"pruned": 0, "updated": 0})
+
+    def test_verified_cluster_address_move(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        g = P._cluster_commit.__globals__
+        dest = "https://moved.example.org:8443"
+        proof_ok = False
+
+        def probe(base, path, data, timeout):
+            self.assertEqual(set(data), {"instance", "nonce"})
+            self.assertEqual(path, "/api/cluster/address-proof")
+            proof = g["_address_mac"](a["key"], a["instance"], st["instance"], base, data["nonce"])
+            return 200, {"instance": a["instance"], "url": base, "proof": proof if proof_ok else ""}, ""
+
+        with mock.patch.dict(g, {"local_cluster_url": lambda: "https://self.example.org", "_deferring": lambda: True,
+                                 "cluster_http": probe, "apply_cluster_live": mock.Mock(side_effect=RuntimeError)}):
+            with self.assertRaises(P.ClusterError):
+                g["accept_address"](a, dest)
+            proof_ok = True
+            with self.assertRaises(RuntimeError):
+                g["accept_address"](a, dest)
+            self.assertEqual(P.load_cluster()["links"][0]["url"], a["url"])
+            g["apply_cluster_live"] = mock.Mock()
+            views = {b["instance"]: [{"instance": a["instance"], "url": dest}]}
+            self.assertEqual(g["recover_addresses"](views), {a["instance"]})
+            moved, other = P.load_cluster()["links"]
+            self.assertEqual(other["url"], b["url"])
+            self.assertEqual(moved["url"], dest)
+            for key in ("id", "instance", "name", "key", "in"):
+                self.assertEqual(moved[key], a[key])
+            self.assertEqual(moved["out"], dict(a["out"], server="moved.example.org"))
 
     def test_leaving_takes_members_out_of_custom_proxy_groups(self):
         """1.49: members that left ("|Cluster" names not in cluster.json) are taken out of the user's
@@ -768,6 +810,7 @@ class ClusterTest(unittest.TestCase):
                 mock.patch.dict(P._cluster_commit.__globals__, {"apply_cluster_live": lambda *x, **k: None}):
             rep = P.cluster_watch_once()
         self.assertEqual(rep["dropped"], [a["name"]])
+        self.assertNotIn(a["instance"], P.load_cluster()["removed"])
         self.assertEqual(rep["renamed"], ["大阪-新"])
         self.assertEqual([l["name"] for l in P.load_cluster()["links"]], ["大阪-新"])
         self.assertEqual({p for _, p in asked}, {"/api/cluster/status"})
@@ -1086,7 +1129,7 @@ class ClusterTest(unittest.TestCase):
                     P._CLUSTER_BATCH.new[b["instance"]] = ("https://osaka.example.com:8443", "c" * 32, "key-b")
         self.assertIn("已撤销", str(cm.exception))
         self.assertEqual(read(P.CLUSTER_JSON), before)
-        self.assertEqual(told, [("https://osaka.example.com:8443", "/api/cluster/leave", {"instance": "c" * 32, "key": "key-b"})])
+        self.assertEqual(told, [("https://osaka.example.com:8443", "/api/cluster/leave", {"instance": "c" * 32, "key": "key-b", "rollback": "1"})])
         self.assertFalse(P._deferring() or P._STAGED["on"])
 
     def test_join_and_connect_stage_when_asked(self):
@@ -1254,6 +1297,51 @@ class ClusterTest(unittest.TestCase):
         body = page[page.index("function resetTemplateConfig"):]
         self.assertIn("openConfirmDialog(", body[:300])
         self.assertIn("selectTab('inbounds')", body)
+
+    def test_check_needs_explicit_departure_for_offline_peer(self):
+        st, a, b = self._two_members()
+        now = int(time.time())
+        for created, removed, keep in [(1, {}, True), (now + 1, {a["instance"]: now}, True),
+                                       (1, {a["instance"]: now}, False)]:
+            a["created"] = created
+            P.save_cluster(st)
+            def status(link, path, *args, **kwargs):
+                if link["instance"] == a["instance"]:
+                    raise P.ClusterError("offline")
+                return {"name": b["name"], "members": [], "removed": removed}
+            with mock.patch.dict(P.cluster_sync.__globals__, {"cluster_call": status, "cluster_migrate_links": lambda **k: None,
+                                                              "apply_cluster_live": lambda *a: None}):
+                P.cluster_sync()
+            self.assertEqual(len(P.load_cluster()["links"]), 2 if keep else 1)
+
+    def test_check_repairs_orphans_after_last_member(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        P.atomic_write(P.CONF, P.assemble_config(), 0o640)
+        self.assertTrue(P.has_cluster_entries(read(P.CONF)))
+        st["links"] = []
+        P.save_cluster(st)
+        h = object.__new__(P.Panel)
+        h.headers = {}
+        got = {}
+        h.respond_mutation = lambda s, msg, ok=True, detail="": got.update(ok=ok, msg=msg)
+        with mock.patch.dict(P.apply_cluster_live.__globals__, {"reload_core": lambda *a, **kw: (0, "")}):
+            h.do_cluster_sync({}, {})
+        self.assertTrue(got["ok"], got)
+        self.assertFalse(P.has_cluster_entries(read(P.CONF)))
+
+    def test_leave_notifies_healthy_member_without_waiting_for_slow_one(self):
+        st, a, b = self._two_members()
+        P.save_cluster(st)
+        reached = threading.Event()
+        def notify(link, path, timeout):
+            if link["instance"] == a["instance"]:
+                if not reached.wait(2):
+                    raise P.ClusterError("slow")
+            else:
+                reached.set()
+        with mock.patch.dict(P.cluster_leave_all.__globals__, {"cluster_call": notify, "apply_cluster_live": lambda *a: None}):
+            self.assertEqual(P.cluster_leave_all(), (2, []))
 
     def test_leaving_drops_the_links_here_first(self):
         """1.41: Leaving the cluster changes this panel's config first and tells the members in the background."""
@@ -1777,8 +1865,9 @@ class ClusterTest(unittest.TestCase):
         self.assertIn("t('连接失败')", row)
         self.assertIn("t('互联不完整')", row)
         head = cl[cl.index("t('集群成员')"):cl.index('v-for="m in state.cluster.members"')]
-        for k in ("memberCounts.ok", 'v-if="memberCounts.bad"', 'v-if="memberCounts.waiting"'):
+        for k in ("memberCounts.ok", 'v-if="memberCounts.bad"'):
             self.assertIn(k, head)
+        self.assertNotIn("memberCounts.waiting", head)
         self.assertIn("upgradeClusterMember(m)", row)
         self.assertIn("const memberProblem = (m) => m.ok === false || !!(m.missing && m.missing.length)", cl)
         for f in ("pages/OutboundsPage.vue", "pages/ClusterPage.vue"):
@@ -2238,7 +2327,7 @@ class ClusterTest(unittest.TestCase):
         ov_idx = app.index('id="cluster-task-overlay"')
         ov = app[app.rindex("<div", 0, ov_idx):]
         ov = ov[:ov.index("</Transition>")]
-        for needle in ('v-if="clusterTask.show"', "v-cg-dialog", 'role="alertdialog"', 'aria-busy="true"',
+        for needle in ('v-if="clusterTask.show || operation"', "v-cg-dialog", 'role="alertdialog"', 'aria-busy="true"',
                        "clusterTask.stage", "clusterTask.elapsed", "<CgSpinner"):
             self.assertIn(needle, ov)
         self.assertNotIn("✕", ov)   # nothing to close: it ends with the operation
@@ -2248,7 +2337,7 @@ class ClusterTest(unittest.TestCase):
             self.assertRegex(cl, r"runClusterTask\(\s*'" + re.escape(url) + r"'[\s\S]{0,1500}?'" + kind + "'", url)
         for url in ("/cluster/add", "/cluster/deploy", "/cluster/sync", "/cluster/remove", "/cluster/leave"):
             self.assertNotIn(f"postAction('{url}'", cl)
-        # Only add and deploy block the page; check / retry / remove / leave run behind their own button
+        self.assertIn("overlay = !quiet", cl)
         self.assertEqual(cl.count("{ overlay: true }"), 2)
         self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/add'[\s\S]{0,400}?\{ overlay: true \}")
         self.assertRegex(cl, r"runClusterTask\(\s*'/cluster/deploy'[\s\S]{0,1500}?\{ overlay: true \}")
@@ -2629,13 +2718,13 @@ class ManualCertTest(unittest.TestCase):
         self.assertIn("trap 'record_result $?' EXIT", sh)
         self.assertIn('rm -f "$FAILED_FILE"', sh)
         self.assertIn('line=${line//"$CF_TOKEN"/***}', sh)   # the token never goes into the file
-        # 6-hour timer for ARI and ~6-day IP certs; domain certs back off min(n, 3) days, IP certs 6 h
+        # 6-hour timer for ARI and ~6-day IP certs; separate automatic budget, manual retries always allowed
         self.assertIn("OnCalendar=*-*-* 00,06,12,18:00:00", read(os.path.join(REPO, "scripts/init/clashgate-cert.timer")))
         self.assertIn("ExecStart=/etc/clashgate/scripts/certctl.sh auto", read(os.path.join(REPO, "scripts/init/clashgate-cert.service")))
-        self.assertIn("wait_days=$((fails < 3 ? fails : 3))", sh)
-        self.assertIn("5 * 3600", sh)   # below the 6 h timer minus its 30 min RandomizedDelaySec
-        self.assertIn("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then", sh)
-        self.assertLess(sh.index("if ((AUTO)) && [[ -f $FAILED_FILE ]]; then"), sh.index("trap 'record_result $?' EXIT"))
+        self.assertIn("wait_hours=$((24 * auto_fails - 2))", sh)
+        self.assertIn("wait_hours=5", sh)   # below the 6 h timer minus its 30 min RandomizedDelaySec
+        self.assertIn("if ((auto_fails >= 3)); then exit 0; fi", sh)
+        self.assertLess(sh.index("if ((auto_fails >= 3)); then exit 0; fi"), sh.index("trap 'record_result $?' EXIT"))
         self.assertIn("builtin echo $((fails + 1))", sh)
         self.assertLess(sh.index("trap 'record_result $?' EXIT"), sh.index("ACME=$ACME_HOME/acme.sh"))
         self.assertGreater(sh.index("trap 'record_result $?' EXIT"), sh.index('if [[ $CERT_MODE == manual ]]; then'))
@@ -3138,7 +3227,8 @@ class V121Test(unittest.TestCase):
 
         with mock.patch.dict(g, {"run": slow_run}):
             h.do_cert_action({}, {"async": "1"})
-            self.assertEqual(sent[-1], (200, {"ok": True, "running": True}))
+            self.assertTrue(sent[-1][1]["running"])
+            task_id = sent[-1][1]["id"]
             got = {}
             h.respond_mutation = lambda s, msg, ok=True, detail="": got.update(ok=ok, msg=msg)
             h.do_cert_action({}, {"async": "1"})   # a second job while the first runs
@@ -3150,6 +3240,7 @@ class V121Test(unittest.TestCase):
                 time.sleep(0.05)
         done = sent[-1][1]
         self.assertEqual((done["running"], done["done"], done["ok"]), (False, True, True))
+        self.assertEqual(done["id"], task_id)
         self.assertEqual(done["msg"], "证书检查 / 续期完成。")
         self.assertEqual(done["state"], {"x": 1})
 
@@ -3211,7 +3302,8 @@ class V121Test(unittest.TestCase):
             self.skipTest("no /proc/uptime")
         g = P.mihomo_status.__globals__
         boot = float(read("/proc/uptime").split()[0])
-        mono = int((boot - 3700) * 1e6)
+        elapsed = min(3700, int(boot / 2))
+        mono = int((boot - elapsed) * 1e6)
 
         def fake(cmd, **kw):
             if cmd[:2] == [g["SYSTEMCTL"], "is-active"]:
@@ -3222,7 +3314,7 @@ class V121Test(unittest.TestCase):
 
         with mock.patch.dict(g, {"run": fake}):
             up = P.mihomo_status()["uptime"]
-        self.assertTrue(3690 <= up <= 3800, up)
+        self.assertTrue(elapsed - 10 <= up <= elapsed + 100, up)
         node, inbs = write_default_state(extra_kinds=("shadowsocks",))
         P.clear_pending_reload()
         counts = P.Panel._live_node_counts({node["port"]})
@@ -3743,6 +3835,13 @@ class GeoDataTest(unittest.TestCase):
         # Closed connection c2 keeps its accumulated total in traffic.json.
         self.assertEqual(s2["by_node"]["NodeB"]["total_bytes"], 1600)
 
+    def test_mcp_rejects_string_booleans(self):
+        for tool, key in (("list_nodes", "include_config"), ("update_settings", "auto_update")):
+            reply = P.mcp_handle_rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                      "params": {"name": tool, "arguments": {key: "false"}}}, None)
+            self.assertTrue(reply["result"]["isError"])
+            self.assertIn("must be a boolean", reply["result"]["content"][0]["text"])
+
     def test_mcp_protocol_and_auth(self):
         import io
         # 1. Disabled by default -> 404
@@ -3935,9 +4034,9 @@ class GeoDataTest(unittest.TestCase):
         # truly old peer (HTTP 401/404 without code) reports old_version.
         h_cn = object.__new__(P.Panel)
         links = [
-            {"instance": "a" * 32, "id": "1", "name": "upgraded", "url": "https://a.example", "version": "1.54"},
-            {"instance": "b" * 32, "id": "2", "name": "legacy", "url": "https://b.example", "version": "1.54"},
-            {"instance": "c" * 32, "id": "3", "name": "unver", "url": "https://c.example", "version": ""},
+            {"key": "fixture", "instance": "a" * 32, "id": "1", "name": "upgraded", "url": "https://a.example", "version": "1.54"},
+            {"key": "fixture", "instance": "b" * 32, "id": "2", "name": "legacy", "url": "https://b.example", "version": "1.54"},
+            {"key": "fixture", "instance": "c" * 32, "id": "3", "name": "unver", "url": "https://c.example", "version": ""},
         ]
         updated = []
 
@@ -4101,8 +4200,8 @@ class GeoDataTest(unittest.TestCase):
             inst_a = "a" * 32
             inst_old = "b" * 32
             links = [
-                {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
-                {"instance": inst_old, "id": "m2", "name": "Legacy60", "url": "https://old.example:8443", "version": "1.60"},
+                {"instance": inst_a, "key": "test-key-a", "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                {"instance": inst_old, "key": "test-key-b", "id": "m2", "name": "Legacy60", "url": "https://old.example:8443", "version": "1.60"},
             ]
             peer_state = {"pw": "secret-v1"}
 
@@ -4132,7 +4231,9 @@ class GeoDataTest(unittest.TestCase):
             h.respond_mutation = lambda s, msg, ok=True, detail="": muts.append((ok, msg))
             sync_calls = []
 
-            with mock.patch.dict(P.cg_http_cluster.__dict__, {
+            with mock.patch.dict(P.cg_config.__dict__, {
+                "load_cluster": lambda: P.cg_http_cluster.load_cluster(),
+            }), mock.patch.dict(P.cg_http_cluster.__dict__, {
                 "load_cluster": lambda: {"links": links},
                 "cluster_call": fake_call,
                 "sync_client_files": lambda live=True: sync_calls.append(live),
@@ -4185,8 +4286,8 @@ class GeoDataTest(unittest.TestCase):
                 #   - peer leaves cluster (_drop_links or bad_token) -> AUTO-DELETE imported node
                 inst_c = "c" * 32
                 links_3 = [
-                    {"instance": inst_a, "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
-                    {"instance": inst_c, "id": "m3", "name": "OfflinePeer", "url": "https://off.example:8443", "version": "1.61"},
+                    {"instance": inst_a, "key": "test-key-a", "id": "m1", "name": "Tokyo", "url": "https://tokyo.example:8443", "version": "1.61"},
+                    {"instance": inst_c, "key": "test-key-c", "id": "m3", "name": "OfflinePeer", "url": "https://off.example:8443", "version": "1.61"},
                 ]
                 remote_mode = {"tokyo_nodes": "live", "off_err": "offline"}
 
@@ -4277,7 +4378,7 @@ class GeoDataTest(unittest.TestCase):
 
                 with mock.patch.dict(P.cg_cluster.__dict__, {
                     "refresh_cluster_fragments": lambda: None,
-                    "load_cluster": lambda: {"links": links_3},
+                    "load_cluster": lambda **kwargs: {"links": links_3},
                     "cluster_call": fake_watch_call,
                     "_update_link": lambda *a, **k: None,
                 }), mock.patch.dict(P.cg_config.__dict__, {

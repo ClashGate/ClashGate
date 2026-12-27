@@ -8,10 +8,14 @@ import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.j
 export function useCluster(p) {
   const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, refreshServerStateSilent, showToast, state } = p
 
-  // Cluster operations run on the server in the background. Only the first Add to Cluster shows a
-  // blocking overlay with the current step (it waits for both cores); check / retry / remove / leave run
-  // quietly: their own button says so (clusterBusy), the rest of the panel stays usable, and the
-  // result arrives as a toast.
+  // Foreground actions share the blocking task dialog. Automatic checks stay silent.
+  function report(d) {
+    const message = d.msg || (d.ok ? t('操作成功') : t('操作失败'))
+    if (clusterTask.show && clusterTask.kind === 'deploy') {
+      openConfirmDialog({ title: d.ok ? t('操作成功') : t('操作失败'), message,
+        notice: true, confirmText: t('关闭'), tone: d.ok ? 'emerald' : 'rose' })
+    } else showToast(message, !!d.ok, d.detail || '')
+  }
   const clusterTask = reactive({ show: false, kind: '', stage: '', elapsed: 0, steps: [] })
   const clusterBusy = ref('')
   // Each run gets a number; a run that was taken over (leave cluster during check) stops polling quietly.
@@ -20,7 +24,7 @@ export function useCluster(p) {
   const isPreemptable = (key) => PREEMPTABLE.includes(key) || key.startsWith('cl-rt-')
 
   async function fetchClusterTask() {
-    const { data, unauthorized } = await getJson('/api/cluster-task-status')
+    const { data, unauthorized } = await getJson('/api/cluster-task-status', { signal: AbortSignal.timeout(10000) })
     if (unauthorized) return { gone: true }
     return data
   }
@@ -42,6 +46,7 @@ export function useCluster(p) {
       if (!d) continue
       if (d.gone) return null
       if (seq !== runSeq) return null
+      if (expectId !== null && d.id !== expectId) break
       if (d.running) {
         if (expectId === null) expectId = d.id   // the start request was lost but the task did start
         const next = d.stage || ''
@@ -58,14 +63,14 @@ export function useCluster(p) {
         toast(t('网络连接中断或服务正在重启，请稍后刷新页面查看状态'), false)
         return null
       }
-      if (d.done) toast(d.msg || (d.ok ? t('操作成功') : t('操作失败')), !!d.ok, d.detail || '')
+      if (d.done && !quiet) report(d)
       return d
     }
     toast(t('集群操作还没有结束，请稍后刷新页面查看'), false)
     return null
   }
 
-  async function runClusterTask(url, params, key, kind, { overlay = false, quiet = false, preempt = false } = {}) {
+  async function runClusterTask(url, params, key, kind, { quiet = false, overlay = !quiet, preempt = false } = {}) {
     // preempt (leave cluster): a running check / retry gives way; the server stops it at its next step
     const takeOver = preempt && clusterBusy.value && isPreemptable(clusterBusy.value)
     if ((clusterBusy.value && !takeOver) || (overlay && busyKey.value)) {
@@ -81,7 +86,7 @@ export function useCluster(p) {
     try {
       let data = null
       try {
-        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf })
+        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: AbortSignal.timeout(50000) })
         if (r.unauthorized) return null
         data = r.data
       } catch {
@@ -89,26 +94,25 @@ export function useCluster(p) {
       }
       if (data && !data.running) {   // refused before starting (another operation, bad input)
         if (data.state) applyServerState(data.state)
-        if (!quiet) showToast(data.msg || (data.ok ? t('操作成功') : t('操作失败')), !!data.ok, data.detail)
+        if (!quiet) report(data)
         return data
       }
       return await pollClusterTask(data ? data.id : null, quiet, seq)
     } finally {
       if (seq === runSeq) clusterBusy.value = ''
-      if (overlay) {
+      if (overlay && seq === runSeq) {
         clusterTask.show = false
         busyKey.value = ''
       }
     }
   }
 
-  // After a page reload while an operation is still running: the overlay again for an add, the busy
-  // button for the others.
+  // Resume the same foreground or background mode after reload.
   async function resumeClusterTaskIfRunning() {
     try {
       const d = await fetchClusterTask()
       if (!d || !d.running || clusterBusy.value || busyKey.value) return
-      const overlay = d.kind === 'add' || d.kind === 'deploy'
+      const overlay = !d.quiet
       const seq = ++runSeq
       clusterBusy.value = ({ add: 'cluster-add', deploy: 'cluster-deploy', sync: 'cluster-sync', retry: 'cluster-sync', leave: 'cluster-leave' })[d.kind] || 'cluster-task'
       if (overlay) {
@@ -116,10 +120,10 @@ export function useCluster(p) {
         Object.assign(clusterTask, { show: true, kind: d.kind, stage: d.stage || '', elapsed: Number(d.elapsed || 0), steps: [] })
       }
       try {
-        await pollClusterTask(d.id, false, seq)
+        await pollClusterTask(d.id, !overlay, seq)
       } finally {
         if (seq === runSeq) clusterBusy.value = ''
-        if (overlay) {
+        if (overlay && seq === runSeq) {
           clusterTask.show = false
           busyKey.value = ''
         }
@@ -216,36 +220,40 @@ export function useCluster(p) {
         return
       }
     }
-    const res = await runClusterTask(
-      '/cluster/deploy',
-      {
-        host,
-        ssh_port: String(portNum),
-        ssh_user: user,
-        auth_type: deployForm.auth_type,
-        ssh_password: deployForm.auth_type === 'password' ? deployForm.ssh_password : '',
-        ssh_key: deployForm.auth_type === 'key' ? deployForm.ssh_key : '',
-        cert_mode: deployForm.cert_mode,
-        domain: deployForm.domain.trim(),
-        cf_token: deployForm.cert_mode === 'dns' && !(deployForm.use_local_cf_token && state.cluster.has_cf_token) ? deployForm.cf_token.trim() : '',
-        use_local_cf_token: deployForm.cert_mode === 'dns' && deployForm.use_local_cf_token && state.cluster.has_cf_token ? '1' : '0',
-        auto_dns: deployForm.cert_mode === 'dns' && deployForm.auto_dns ? '1' : '0',
-        copy_config: deployForm.copy_config ? '1' : '0',
-        node_name: deployForm.node_name.trim(),
+    openConfirmDialog({
+      title: t('一键部署并加入集群'), message: user + '@' + host + ' · SSH ' + portNum,
+      confirmText: t('确认'), onConfirm: async () => {
+        const res = await runClusterTask(
+          '/cluster/deploy',
+          {
+            host,
+            ssh_port: String(portNum),
+            ssh_user: user,
+            auth_type: deployForm.auth_type,
+            ssh_password: deployForm.auth_type === 'password' ? deployForm.ssh_password : '',
+            ssh_key: deployForm.auth_type === 'key' ? deployForm.ssh_key : '',
+            cert_mode: deployForm.cert_mode,
+            domain: deployForm.domain.trim(),
+            cf_token: deployForm.cert_mode === 'dns' && !(deployForm.use_local_cf_token && state.cluster.has_cf_token) ? deployForm.cf_token.trim() : '',
+            use_local_cf_token: deployForm.cert_mode === 'dns' && deployForm.use_local_cf_token && state.cluster.has_cf_token ? '1' : '0',
+            auto_dns: deployForm.cert_mode === 'dns' && deployForm.auto_dns ? '1' : '0',
+            copy_config: deployForm.copy_config ? '1' : '0',
+            node_name: deployForm.node_name.trim(),
+          },
+          'cluster-deploy',
+          'deploy',
+          { overlay: true }
+        )
+        if (res && res.ok) {
+          deployForm.host = ''
+          deployForm.domain = ''
+          deployForm.node_name = ''
+        }
+        deployForm.ssh_password = ''
+        deployForm.ssh_key = ''
+        deployForm.cf_token = ''
       },
-      'cluster-deploy',
-      'deploy',
-      { overlay: true }
-    )
-    if (res && res.ok) {
-      deployForm.host = ''
-      deployForm.ssh_password = ''
-      deployForm.ssh_key = ''
-      deployForm.domain = ''
-      deployForm.node_name = ''
-    } else {
-      deployForm.ssh_password = ''
-    }
+    })
   }
 
   const clusterUrlErr = computed(() => clusterUrlError(clusterForm.url))
@@ -358,7 +366,7 @@ export function useCluster(p) {
     } catch {
       /* private mode: in-memory only */
     }
-    return runClusterTask('/cluster/sync', {}, 'cluster-sync', 'sync', { quiet: true })
+    return runClusterTask('/cluster/sync', { quiet: '1' }, 'cluster-sync', 'sync', { quiet: true })
   }
 
   // Retry on a member that failed (or whose links are incomplete).
@@ -543,7 +551,7 @@ export function useCluster(p) {
   ))
   const clusterMemberSig = computed(() => (
     state.cluster && Array.isArray(state.cluster.members)
-      ? state.cluster.members.map((m) => `${m.id || ''}:${m.name || ''}:${m.ok !== false ? '1' : '0'}:${m.version || ''}`).join('|')
+      ? state.cluster.members.map((m) => `${m.id || ''}:${m.url || ''}:${m.name || ''}:${m.ok !== false ? '1' : '0'}:${m.version || ''}`).join('|')
       : ''
   ))
 

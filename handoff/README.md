@@ -1,12 +1,32 @@
 # ClashGate Agent Handoff Guide
 
-### 1.75 on test · mixed cluster review
+### 1.78 on test and main · address migration and SingGate parity (2026-12-27)
+
+Owner decision for both products. A certificate or host change must preserve cluster membership, existing nodes, ports, credentials, routing and subscription tokens. Upgrade all peers before switching. External clients using the old URL may need to replace the host while keeping the path and token. Ensure DNS and the new HTTPS port are reachable first. Desktop scope only.
+
+Authenticated status announces the current origin. Treat third-party addresses as hints. Before committing a change, POST a fresh nonce and the receiver ID to /api/cluster/address-proof over HTTPS. Verify the original pairing key via HMAC-SHA256 over the newline-separated protocol label cluster-address-v1, sender ID, receiver ID, canonical origin and nonce. Never send a pairing key to the candidate. Reject conflicts and roll back failed local applies. Same-product relays follow the move. Mixed links retain SSO and node sharing without enabling mixed relays.
+
+The cert command keeps node fragments, auth and cluster state intact. Startup announces the new URL. The existing watch and Check handle missed notifications. A staged edit delays migration until a later retry. Test with the local Python suite and SingGate's mixed HTTPS fixture. No live VPS or public ACME switch was performed. Publish both branches with rebuilt panel/dist and no release tag. Restore the main installer defaults on stable.
+
+Desktop parity with SingGate 0.48 uses 18px Lucide icons, stroke 1.8, trailing locks and 42px rows. Keep Convert after the shared tabs. Manual tasks show a branded progress dialog. Auto checks stay quiet. Count online and offline members separately from unpaired invitations. Deployment results with passwords are limited to the initiating session for ten minutes. Never log or persist them in the browser.
+
+Keep acme.sh ARI scheduling. Track up to three consecutive automatic failures per leaf, host and mode, independently of manual attempts. Preserve the diagnostic until success. The HTTPS page follows the exact task ID, and the MCP certificate status includes the failure count. Reject non-boolean MCP flags. Ignore imported-node snapshots from before a membership or address change. Preserve unsaved custom server text through unrelated state refreshes and in-flight saves. Cluster tests mock external peers. The HTTPS end-to-end suite uses loopback panels, cached geodata and a local proxy client.
+
+### 1.77 on test · rejoin safety
+
+A revoked link alone does not establish which side left. Drop that local link and skip stale introductions in this pass. Only explicit departures and removals should be advertised to other members. No departure broadcast on rollback or on receipt of leave(all). Prefer 1.77 over the intermediate 1.76 build. The three-panel local HTTPS test covered a missed leave with the leaver shut down, surviving traffic and final listener cleanup.
+
+### 1.76 on test · departure reconciliation
+
+On exit, remove local links and notify paired peers concurrently. The manual check repairs live entries even at zero members, prunes orphan imports and exchanges recent departure timestamps between ClashGate peers. A timeout alone never removes a link. A newer pairing supersedes a departure. Keep native VLESS relays on ClashGate only, including custom mode and consistency checks. Cross-product membership and explicit node imports remain supported. Test channel only.
+
+### Historical 1.75 mixed cluster review
 
 **Cluster → Add an existing panel** takes one HTTPS panel origin and the other panel's password. Either side can start. Both must be able to reach and verify the advertised HTTPS origins. Pair directly, introduce reachable members and install reciprocal server exits. Retain native VLESS Encryption between ClashGate instances. Use AnyTLS for SingGate links. The mixed inbound always exits directly.
 
 This change targets `test` only. The reviewed baseline was 1.66 through 1.68 and the documentation tip `515da88`. SingGate 0.22 is the paired release. See the review and local verification notes at the end. The old 1.66–1.67 workflows are retired.
 
-This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.75**. Next version number: **1.76**. Public repository: https://github.com/ClashGate/ClashGate
+This document is for agents taking over ClashGate development. It covers product principles, repository layout, the release process, and rules you must follow, so later versions can be handed off seamlessly. Current test version: **1.77**. Next version number: **1.78**. Public repository: https://github.com/ClashGate/ClashGate
 
 
 > **Keep this file.** It is the handoff guide for whoever continues ClashGate, agent or person: the product rules the owner decided, the release process, where the version number lives, and the version history with the reasons behind changes. Nothing imports it and it is not installed (it is not in `CS_TREE_PARTS`), so to a cleanup it looks unused, but it is the only record of these decisions. Do not delete, move or shorten it in a cleanup: "Clean up unused files" deleted it once (1.63) and 1.65 had to restore it from git history. Keep it in English. Update it in the same commit as every version bump: the current and next version above, a row in section 8, and any new owner decision in section 9.
@@ -315,12 +335,17 @@ Tests **must not** re-issue certificates against the Let's Encrypt production en
 
 | 1.74 | Synced SingGate peer machine names, added green-status SingGate badges, hid incompatible cluster nodes with concise placeholders, and allowed SingGate peers to trigger remote upgrade. |
 | 1.75 | Stopped generating cross-product AnyTLS listeners (`cg-cluster-anytls`) and `|Cluster` proxy outbounds for `singgate` peers in `panel/cg_cluster.py`, preserving native ClashGate ↔ ClashGate VLESS Enc mesh (paired with SingGate `v0.45-test.7`). |
+| 1.76 | Concurrent leave notifications and manual reconciliation of orphaned native relays and imports. |
+| 1.77 | Distinguish revoked links and rollback from voluntary departure during rejoin. |
+| 1.78 | Verify and sync panel address changes while keeping nodes, subscriptions and cluster trust. Align desktop controls, certificate retries and MCP validation with SingGate. |
 
 Next version: **1.76**.
 
 ---
 
 ## 9. Deferred / do not
+
+- Keep offline peers until an explicit removal or revocation. Reconcile orphaned native relays on Check, including after the final peer leaves.
 
 - **Maintenance mode & no cross-product AnyTLS relays (owner decision, 1.75):** ClashGate is now in maintenance mode while primary feature development focuses on SingGate. Do NOT generate AnyTLS listeners or `|Cluster` outbounds for `singgate` peers (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; `SingGate ↔ SingGate` keeps native AnyTLS mesh; cross-product pairing remains panel-management-only for SSO open panel, remote upgrade, and node inventory).
 - **Testing pace:** for ordinary iterations, run only the checks relevant to the change. Before publishing a Release, verify the build and the main user flow; do not repeat the full suite without a specific reason.

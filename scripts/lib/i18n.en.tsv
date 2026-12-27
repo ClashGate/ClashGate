@@ -260,7 +260,7 @@ Cloudflare API Token（回车沿用当前的 Token）：	Cloudflare API Token (E
 请输入 [1/2/3]（回车沿用当前：%s）：	Enter [1/2/3] (Enter = keep the current: %s): 
 请将新证书放入 \033[1;36m%s/\033[0m（fullchain.pem 与 privkey.pem）\n	Put the new certificate in \033[1;36m%s/\033[0m (fullchain.pem and privkey.pem)\n
 放好后按回车键开始检测（输入 q 取消）：	Press Enter to check it once it is in place (q to cancel): 
-确定更换为 %s？节点和订阅链接会重新生成 [y/N]：	Change to %s? Nodes and the subscription link are regenerated [y/N]: 
+确定更换为 %s？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：	Change to %s? Nodes and token are preserved. Update the subscription address in your clients [y/N]:
 证书申请失败，未做任何改动（完整输出：%s）	Getting the certificate failed; nothing was changed (full output: %s)
 面板：%s\n	Panel: %s\n
 Cloudflare API Token 无效或已过期，请重新创建（需要该域名的 Zone.DNS 编辑权限）	The Cloudflare API Token is invalid or expired; create a new one (it needs Zone.DNS edit permission for the domain)

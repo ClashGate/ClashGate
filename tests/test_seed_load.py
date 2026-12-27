@@ -33,6 +33,13 @@ def core_sh_seed_snippet():
     return m.group(1)
 
 
+def install_geo(cs):
+    geo = os.environ.get("CG_TEST_GEO_DIR", os.path.join(HERE, ".cache", "geo"))
+    if os.path.isdir(geo):
+        for filename in os.listdir(geo):
+            shutil.copy(os.path.join(geo, filename), cs)
+
+
 def install_prefix(tmpdir):
     """Lay out $prefix/etc/clashgate like an installed tree (panel + resources + scripts)."""
     prefix = os.path.join(tmpdir, "prefix")
@@ -195,6 +202,7 @@ class ScriptEntryPointsTest(unittest.TestCase):
         script = os.path.join(tmp, "run.sh")
         try:
             prefix, cs = install_prefix(tmp)
+            install_geo(cs)
             # MODE=no-cert avoids certctl/self-sign. chown is stubbed (no mihomo user here).
             with open(script, "w") as f:
                 f.write(r"""#!/usr/bin/env bash
@@ -276,6 +284,7 @@ class ShellIpv6RenderTest(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="cg-render6-")
         try:
             prefix, cs = install_prefix(tmp)
+            install_geo(cs)
             script = os.path.join(tmp, "run.sh")
             with open(script, "w") as f:
                 f.write(script_text)
@@ -354,6 +363,7 @@ class CertCommandTest(unittest.TestCase):
         for name in ("panel", "resources"):
             os.symlink(os.path.join(REPO, name), os.path.join(cs, name))
         shutil.copytree(os.path.join(REPO, "scripts"), os.path.join(cs, "scripts"))
+        install_geo(cs)
         fake = os.path.join(cs, "scripts", "certctl.sh")
         with open(fake, "w") as f:
             f.write(CERT_FAKE_CERTCTL)
@@ -365,7 +375,7 @@ class CertCommandTest(unittest.TestCase):
             "panel.json": '{"username": "admin", "password_hash": "HASH", "port": 25183, "sub_token": "' + "a" * 48 + '"}\n',
             "nodes.tsv": "VlessReality\t30001\tuuid-old\tpriv\tpub\tsid\twww.apple.com\tdec\tenc\n",
             "inbounds.json": '[{"name": "old-ss"}]\n',
-            "listeners.extra.yaml": '  - {"name": "old-ss", "type": "shadowsocks"}\n',
+            "listeners.extra.yaml": '  - {"name": "old-ss", "type": "shadowsocks", "port": 31404, "cipher":"aes-128-gcm", "password":"test-fixture"}\n',
             "config.yaml": "old-config\n",
             "certs/fullchain.pem": "old-cert\n",
             "certs/privkey.pem": "old-key\n",
@@ -396,7 +406,7 @@ class CertCommandTest(unittest.TestCase):
                 self.assertEqual(f.read(), body, rel)
         self.assertTrue(os.path.isfile(os.path.join(cs, "acme.sh", "old.example.com_ecc", "old.example.com.conf")))
 
-    def test_new_domain_resets_nodes_and_credentials(self):
+    def test_new_domain_preserves_nodes_and_credentials(self):
         if not os.path.isfile(MIHOMO) or not os.access(MIHOMO, os.X_OK):
             self.skipTest("mihomo binary not found at " + MIHOMO)
         import json
@@ -407,21 +417,21 @@ class CertCommandTest(unittest.TestCase):
         self.assertIn("reissue", read("certctl.args"))
         env = read("clashgate.env")
         self.assertIn('DOMAIN="new.example.com"', env)
-        self.assertNotIn('MIHOMO_SECRET="old-secret"', env)
+        self.assertIn('MIHOMO_SECRET="old-secret"', env)
         panel = json.loads(read("panel.json"))
         self.assertEqual(panel["password_hash"], "HASH")
         self.assertRegex(panel["sub_token"], r"^[0-9a-f]{48}$")
-        self.assertNotEqual(panel["sub_token"], "a" * 48)
+        self.assertEqual(panel["sub_token"], "a" * 48)
         nodes = [l.split("\t") for l in read("nodes.tsv").splitlines() if l]
         self.assertEqual(len(nodes), 1)
         self.assertEqual(nodes[0][0], "VlessReality")
-        self.assertNotEqual(nodes[0][2], "uuid-old")
-        self.assertEqual(json.loads(read("inbounds.json")), [])
-        self.assertEqual(read("listeners.extra.yaml"), "")
-        self.assertNotIn("old-ss", read("config.yaml"))
+        self.assertEqual(nodes[0][2], "uuid-old")
+        self.assertEqual(json.loads(read("inbounds.json")), [{"name":"old-ss"}])
+        self.assertIn("old-ss", read("listeners.extra.yaml"))
+        self.assertIn("old-ss", read("config.yaml"))
         self.assertIn("https://new.example.com:25183\n", r.stdout)   # the panel URL
         self.assertNotIn("/sub/", r.stdout)   # the subscription link is not printed
-        self.assertIn("[6/6]", r.stdout)
+        self.assertIn("[5/5]", r.stdout)
 
     def test_interactive_switches_the_certificate_method(self):
         """The menu asks for the method first (Enter keeps it); a failed request also restores CERT_MODE."""
@@ -441,7 +451,7 @@ class CertCommandTest(unittest.TestCase):
         env = open(env_path).read()
         self.assertIn('CERT_MODE="port"', env)
         self.assertIn('DOMAIN="new.example.com"', env)
-        self.assertIn("确定更换为 new.example.com？节点和订阅链接会重新生成 [y/N]：", r.stderr)
+        self.assertIn("确定更换为 new.example.com？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：", r.stderr)
         self.assertNotIn("Cloudflare API Token", r.stderr)   # port mode: no token prompt
         # A "n" at the confirmation changes nothing.
         before = open(env_path).read()

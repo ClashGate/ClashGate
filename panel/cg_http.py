@@ -922,6 +922,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.do_cluster_join(form)
         if path == "/api/cluster/leave":
             return self.do_cluster_leave(form)
+        if path == "/api/cluster/address-proof":
+            return self.do_cluster_address_proof(form)
         if path == "/api/cluster/status":
             return self.do_cluster_status(form)
         if path == "/api/cluster/expect":
@@ -2084,6 +2086,9 @@ def serve(cfg_path):
         httpd = type("HTTPServer6", (ThreadingHTTPServer,), six)(addr, Panel) if six else ThreadingHTTPServer(addr, Panel)
         scheme = "http"
     sys.stderr.write(f"clashgate v{VERSION} listening on {scheme}://{addr[0]}:{addr[1]}\n")
+    if scheme == "https":
+        from cg_cluster import announce_addresses
+        announce_addresses()
     httpd.serve_forever()
 
 
