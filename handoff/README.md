@@ -4,9 +4,9 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-27 (`v1.82`)
+## 0. Current status · 2026-12-27 (`v1.83`)
 
-- **Version:** **1.82** on both `test` and `main` (supersedes `1.81`). Next version number: **1.83**.
+- **Version:** **1.83** on both `test` and `main` (supersedes `1.82`). Next version number: **1.84**.
 - **Lifecycle:** ClashGate is in **maintenance mode** while primary feature work focuses on SingGate. Do not add cross-product AnyTLS relays (`ClashGate ↔ ClashGate` keeps native VLESS Enc mesh; cross-product links with SingGate remain panel-management-only for SSO open panel, remote upgrade, and explicit node inventory).
 - **What shipped in `v1.80`:**
   - **Audit fixes:** Port allocation before manual early return, punycode TLD regexes, explicit `CERT_MODE_SET=1`, `certs.new/` cleanup, `cg_inbounds._rewrite_inbounds_host` (private `_` helper preserving `guardlib.assert_surface`), lowercased `panel_base_url()`, `_restart_mihomo_for_cert_status()`, `/tmp` & `/var/tmp` blocked in `cg_manual.read_file()`, IPv6 canonicalization, `LOCK`-free subprocess/manual validation, dual-stack `::` bind (`IPV6_V6ONLY=0`) with fallback, per-IP rate-limited `do_cluster_address_proof`, `apply_live=False` on SingGate peer address moves, and synced EN/RU/FA shell + server + UI i18n.
@@ -78,6 +78,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.83` | Simplified manual cert mode to a single directory path (`_resolve_dir`) with auto-detection; removed upload UI, misleading upload-renewal notice, and `（端口模式）` suffix on IP cert label. |
 | `1.82` | Removed CertsPage subtitle and panel URL preview line, aligned `#cert-guide-btn` to `h-10 rounded-xl text-sm`, fixed `cg_deploy.py` `SyntaxWarning`, restored UI/shell i18n parity (0 problems), added cert/custom-mode regression tests. |
 | `1.81` | Allow certificate/domain changes and external manual sync in custom server mode (preserving `custom_config.yaml`); replaced tall right-hand cert guide card with compact「配置指引」modal button. |
 | `1.80` | Audit fixes, deep HTTPS cert/renewal hardening, `Network`→Cluster & `SquareArrowUpRight`→Outbounds nav icon swap, condensed handoff; promoted to `test` and `main`. |

@@ -96,7 +96,13 @@ class CertRoutesMixin:
         pair = None
         if mode == 'manual':
             src = {}
-            if form.get('source') == 'external':
+            if form.get('cert_dir', '').strip():
+                try:
+                    c_path, k_path = manual._resolve_dir(form.get('cert_dir', ''), CS_ROOT)
+                except ValueError as exc:
+                    return error(str(exc))
+                src = dict(cert=c_path, key=k_path)
+            elif form.get('source') == 'external':
                 src = dict(cert=form.get('cert_file', ''), key=form.get('key_file', ''))
             try:
                 pair = manual.Pair(CS_ROOT, src, form.get('chain', '').encode(), form.get('key', '').encode(), current, server)

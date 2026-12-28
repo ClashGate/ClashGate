@@ -105,15 +105,6 @@ const {
               {{ t('当前未配置证书。可在下方选择 Cloudflare DNS、端口模式或手动证书。') }}
             </div>
 
-            <!-- Manual certificate hint -->
-            <div
-              v-else-if="certModeValue === 'manual' && !state.manual_source?.cert"
-              id="cert-manual-notice"
-              class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-4 py-3 text-xs text-emerald-900 leading-relaxed"
-            >
-              {{ t('上传的证书不会自动续期，请在到期前重新上传。') }}
-            </div>
-
             <div v-if="certModeValue === 'manual' && state.manual_error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
               {{ t('外部证书同步失败') }} · {{ state.manual_error }}
             </div>
@@ -262,29 +253,9 @@ const {
                 </div>
 
                 <div v-else-if="certModeForm.mode === 'manual'" class="space-y-3">
-                  <div v-cg-radio-group role="radiogroup" :aria-label="t('手动证书')" class="cg-segmented grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                    <button v-for="kind in ['external','upload']" :key="kind" type="button" role="radio"
-                      :aria-checked="manual.source === kind ? 'true' : 'false'" @click="manual.source = kind"
-                      class="px-2 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"
-                      :class="manual.source === kind ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
-                      {{ kind === 'external' ? t('服务器已有证书') : t('上传文件') }}
-                    </button>
-                  </div>
-                  <template v-if="manual.source === 'external'">
-                    <label class="block text-xs font-semibold">{{ t('证书链绝对路径') }}
-                      <input v-model="manual.cert" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" />
-                    </label>
-                    <label class="block text-xs font-semibold">{{ t('私钥绝对路径') }}
-                      <input v-model="manual.key" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" />
-                    </label>
-                  </template>
-                  <div v-else :key="manual.uploadId" class="space-y-3">
-                    <label v-for="field in ['chainFile','keyFile']" :key="field" class="block text-xs font-semibold">
-                      {{ field === 'chainFile' ? t('证书链') : t('私钥') }}
-                      <input type="file" class="cg-file-input block mt-1.5 w-full text-xs rounded-xl border border-slate-200 bg-white text-slate-600 p-1.5 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 file:px-3 file:py-1.5 file:me-2 file:cursor-pointer file:font-semibold" accept=".pem,.crt,.key,.cer"
-                        @change="manual[field] = $event.target.files?.[0] || null" />
-                    </label>
-                  </div>
+                  <label class="block text-xs font-semibold">{{ t('证书目录') }}
+                    <input v-model="manual.dir" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" autocomplete="off" dir="ltr" placeholder="/etc/letsencrypt/live/example.com" />
+                  </label>
                   <div v-if="manual.preview" class="space-y-2">
                     <div class="flex flex-wrap gap-2">
                       <button v-for="host in manual.preview.hosts" :key="host" type="button" @click="manual.host = host"
@@ -360,9 +331,8 @@ const {
                   <div v-if="guideTab === 'manual'" class="space-y-3">
                     <h4 class="text-sm font-semibold text-slate-900">{{ t('如何使用自己的证书') }}</h4>
                     <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                      <li>{{ t('填写服务器上的证书链和私钥路径，或上传两个 PEM 文件。') }}</li>
+                      <li>{{ t('填写服务器上的证书目录路径，自动识别证书链和私钥。') }}</li>
                       <li>{{ t('自动识别证书地址。多个地址可选，泛域名需要具体域名。') }}</li>
-                      <li>{{ t('上传的证书不会自动续期，请在到期前重新上传。') }}</li>
                     </ol>
                   </div>
 
