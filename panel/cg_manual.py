@@ -38,6 +38,43 @@ def read_file(name, root=None):
     return data
 
 
+def _resolve_dir(dir_name, root=None):
+    """Find a certificate chain and private key inside a single server directory."""
+    d = Path((dir_name or '').strip())
+    if not d.is_absolute() or '..' in d.parts:
+        raise ValueError('请填写证书链和私钥的绝对路径')
+    try:
+        d = d.resolve(strict=True)
+    except OSError:
+        raise ValueError('证书或私钥无法读取、格式错误或不匹配') from None
+    blocked = [Path('/proc'), Path('/sys'), Path('/dev'), Path('/tmp').resolve(), Path('/var/tmp').resolve()]
+    if root:
+        blocked.append(Path(root).resolve())
+    if any(b == d or b in d.parents for b in blocked):
+        raise ValueError('请选择 ClashGate 目录及临时目录以外的证书和私钥')
+    if not d.is_dir():
+        raise ValueError('请填写证书链和私钥的绝对路径')
+    cert_names = ('fullchain.pem', 'fullchain.cer', 'fullchain.crt', 'cert.pem', 'certificate.pem', 'server.crt')
+    key_names = ('privkey.pem', 'privkey.key', 'key.pem', 'private.key', 'server.key')
+    cert_path = next((d / n for n in cert_names if (d / n).is_file()), None)
+    key_path = next((d / n for n in key_names if (d / n).is_file()), None)
+    if cert_path is None or key_path is None:
+        for f in sorted(d.iterdir()):
+            if not f.is_file() or f.suffix.lower() not in ('.pem', '.crt', '.cer', '.key'):
+                continue
+            try:
+                head = f.read_bytes()[:4096]
+            except OSError:
+                continue
+            if cert_path is None and b'-----BEGIN CERTIFICATE-----' in head and 'key' not in f.name.lower():
+                cert_path = f
+            if key_path is None and b'PRIVATE KEY-----' in head:
+                key_path = f
+    if cert_path is None or key_path is None:
+        raise ValueError('证书或私钥无法读取、格式错误或不匹配')
+    return str(cert_path), str(key_path)
+
+
 def source(root):
     try:
         data = json.loads((Path(root) / 'certs/source.json').read_text())

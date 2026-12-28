@@ -16,22 +16,12 @@ export const EN = {
   "换址后请在客户端更新订阅地址。": "Update the subscription URL in your client after the change.",
   "面板地址为 {url}。节点和订阅令牌保持不变。": "Panel address is {url}. Nodes and subscription tokens will be preserved.",
   "确认更换证书": "Confirm certificate change",
-  "请选择证书链和私钥，每个文件不超过 1 MB。": "Select a certificate chain and private key, up to 1 MB each.",
   "自动识别证书地址。多个地址可选，泛域名需要具体域名。": "Hosts are detected automatically. Choose among matches or enter a specific host for a wildcard.",
-  "填写服务器上的证书链和私钥路径，或上传两个 PEM 文件。": "Enter the server paths for the chain and private key or upload both PEM files.",
   "识别证书": "Read certificate",
   "正在识别证书…": "Reading certificate…",
   "外部证书同步失败": "External certificate sync failed",
-  "上传的证书不会自动续期，请在到期前重新上传。": "Upload a replacement before expiry. Uploaded certificates do not renew automatically.",
   "请输入具体域名": "Enter a specific hostname",
-  "私钥": "Private key",
-  "证书链": "Certificate chain",
-  "上传文件": "Upload files",
-  "私钥绝对路径": "Absolute private key path",
-  "证书链绝对路径": "Absolute certificate chain path",
-  "服务器已有证书": "Existing server certificate",
   "支持自动识别和同步外部证书，优化集群添加流程": "Detect and sync external certificates and simplify adding cluster members",
-  "取消与 SingGate 之间的跨产品 AnyTLS 互联中继，保留同产品 VLESS Enc 互联": "Removed cross-product AnyTLS mesh relays with SingGate while preserving native ClashGate VLESS Enc mesh.",
   "无节点": "No nodes",
   "所有节点均不兼容": "All nodes are incompatible",
   "其他节点不兼容": "Other nodes are incompatible",
@@ -531,7 +521,6 @@ export const EN = {
   "离线": "Offline",
   "IP 地址": "IP address",
   "IP 证书需要准备什么": "What IP certificate mode needs",
-  "IP 证书（端口模式）": "IP certificate (port mode)",
   "直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。": "Uses this server's public IP ({domain}) for a short-lived Let's Encrypt certificate—no domain or Cloudflare needed.",
   "节点": "Nodes",
   "管理节点": "Manage nodes",
@@ -661,7 +650,10 @@ export const EN = {
   "将本机配置覆盖到所选成员（不含证书与集群互联）。": "Overwrite selected members with this panel's config (excludes certificates and cluster links).",
   "正在处理…": "Processing…",
   "确定从「{name}」恢复配置？当前节点、出站、分流与设置将被替换（保留现有证书与集群互联），验证失败会自动回滚。": "Restore configuration from “{name}”? Current nodes, outbounds, routing, and settings will be replaced (existing certificates and cluster links are kept). Validation failures roll back automatically.",
-  "优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试": "Polish HTTPS certificate page button and copy, fix i18n parity and script warnings, and add regression tests"
+  "优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试": "Polish HTTPS certificate page button and copy, fix i18n parity and script warnings, and add regression tests",
+  "证书目录": "Certificate directory",
+  "填写服务器上的证书目录路径，自动识别证书链和私钥。": "Enter the certificate directory on the server; the certificate chain and private key are detected automatically.",
+  "手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号": "Simplify manual certificates to a single directory path with auto-detection; remove upload UI, misleading notice, and IP cert suffix"
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

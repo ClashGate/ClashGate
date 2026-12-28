@@ -32,7 +32,7 @@ export function useCerts(p) {
     const m = certModeValue.value
     if (m === 'dns') return t('Cloudflare DNS')
     if (m === 'manual') return t('手动证书')
-    if (certIsIp.value) return t('IP 证书（端口模式）')
+    if (certIsIp.value) return t('IP 证书')
     return t('端口模式')
   })
   const certDomainDisplay = computed(() => state.domain || (state.status && state.status.domain) || '—')
@@ -69,9 +69,14 @@ export function useCerts(p) {
     }
     return ''
   })
+  const dirOf = (p) => {
+    const s = String(p || '').trim()
+    const i = s.lastIndexOf('/')
+    return i > 0 ? s.slice(0, i) : ''
+  }
   const manual = reactive({
-    source: 'external', cert: state.manual_source?.cert || '', key: state.manual_source?.key || '',
-    chainFile: null, keyFile: null, preview: null, reading: false, host: '', revision: 0, uploadId: 0,
+    dir: dirOf(state.manual_source?.cert),
+    preview: null, reading: false, host: '', revision: 0,
   })
   const normHost = (v) => String(v || '').trim().toLowerCase().replace(/^\[|\]$/g, '')
   const target = ref(isIpHost(state.domain) ? '' : (state.domain || ''))
@@ -85,7 +90,7 @@ export function useCerts(p) {
     return 'https://' + hostPart + (port === 443 ? '' : ':' + state.panel_port)
   }
   const panelURL = computed(() => formatPanelURL(selectedHost.value))
-  watch(() => [manual.source, manual.cert, manual.key, manual.chainFile, manual.keyFile, certModeForm.mode], () => {
+  watch(() => [manual.dir, certModeForm.mode], () => {
     manual.revision++
     manual.preview = null
     manual.host = ''
@@ -96,15 +101,9 @@ export function useCerts(p) {
     } else if (mode !== 'port' && mode !== 'dns') {
       target.value = isIpHost(state.domain) ? '' : (state.domain || '')
     }
-    if (mode !== 'manual') manual.chainFile = manual.keyFile = null
   })
-  watch(() => manual.source, () => { manual.chainFile = manual.keyFile = null })
   async function manualPayload() {
-    if (manual.source === 'external') return { source: manual.source, cert_file: manual.cert.trim(), key_file: manual.key.trim() }
-    if (!manual.chainFile || !manual.keyFile || Math.max(manual.chainFile.size, manual.keyFile.size) > 1048576)
-      throw Error(t('请选择证书链和私钥，每个文件不超过 1 MB。'))
-    const [chain, key] = await Promise.all([manual.chainFile.text(), manual.keyFile.text()])
-    return { source: 'upload', chain, key }
+    return { source: 'external', cert_dir: manual.dir.trim() }
   }
   async function inspectManual() {
     if (manual.reading) return
@@ -126,7 +125,7 @@ export function useCerts(p) {
   const certModeDirty = computed(() => certModeForm.mode === 'manual' || changed.value || certModeForm.mode !== certBaselineMode.value || certTokenOnly.value)
   const certRegenDisabled = computed(() => !!busyKey.value || certRegenLock.value || manual.reading || !certModeDirty.value ||
     (certModeForm.mode === 'manual' && !manual.preview
-      ? manual.source === 'external' ? !manual.cert.trim() || !manual.key.trim() : !manual.chainFile || !manual.keyFile
+      ? !manual.dir.trim()
       : !selectedHost.value))
   // 1.47: why the last automatic request failed (certctl.sh keeps it until a request succeeds).
   const certFailureTime = computed(() => {
@@ -312,8 +311,6 @@ export function useCerts(p) {
           if (isManual && ok) {
             manual.preview = null
             manual.host = ''
-            manual.chainFile = manual.keyFile = null
-            manual.uploadId++
             manual.revision++
           }
         } catch (e) { showToast(e.message, false) }
