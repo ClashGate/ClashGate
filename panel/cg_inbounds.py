@@ -279,7 +279,7 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
         kind = "hysteria2"
         alpn = lst.get("alpn") if isinstance(lst.get("alpn"), list) else ["h3"]
         client = {
-            "name": label, "type": "hysteria2", "server": domain, "port": port,
+            "name": label, "type": "hysteria2", "server": domain, "port": port, "fast-open": True,
             "password": str(lst.get("password") or pw), "sni": domain, "alpn": alpn,
             "udp": True,
         }
@@ -291,7 +291,7 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
         kind = "hysteria2-realm"
         alpn = lst.get("alpn") if isinstance(lst.get("alpn"), list) else ["h2", "http/1.1"]
         client = {
-            "name": label, "type": "hysteria2", "server": domain, "port": port,
+            "name": label, "type": "hysteria2", "server": domain, "port": port, "fast-open": True,
             "password": str(lst.get("token") or pw), "sni": domain, "alpn": alpn,
             "udp": True,
         }
@@ -601,9 +601,8 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
         port = pick_port(env, kind, transport_opts)
     existing_names = {n["name"] for n in read_nodes()} | {i["name"] for i in load_inbounds()}
     name = form.get("name", "").strip()
-    default_base = DEFAULT_NODE_NAMES.get(kind, kind)
     if not name:
-        name = default_base if default_base not in existing_names else f"{default_base}-{port}"
+        name = f"{DEFAULT_NODE_NAMES.get(kind, kind)}-{port}"
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", name):
         raise ValueError("名称仅限 1-48 位字母、数字及 . _ -")
     if name in existing_names:
@@ -700,7 +699,7 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
         listener = {**base, "type": "hysteria2", "users": {"user": pw},
                     "certificate": CERT, "private-key": KEY, "alpn": ["h3"],
                     "ignore-client-bandwidth": False, **obfs}
-        client = {"name": label, "type": "hysteria2", "server": domain, "port": port,
+        client = {"name": label, "type": "hysteria2", "server": domain, "port": port, "fast-open": True,
                   "password": pw, "sni": domain, "alpn": ["h3"], **obfs, "udp": True}
 
     elif kind == "snell":

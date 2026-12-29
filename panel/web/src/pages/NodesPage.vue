@@ -18,7 +18,6 @@ const {
   openAddInboundModal,
   closeAddInboundModal,
   currentProtocol,
-  currentDefaultName,
   sniEditable,
   copyRaw,
   submitAddInbound,
@@ -497,7 +496,7 @@ onMounted(() => {
                       id="nm"
                       v-model="inboundForm.name"
                       name="name"
-                      :placeholder="t('默认 {name}', { name: currentDefaultName })"
+                      :placeholder="t('留空使用协议名-端口')"
                       class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                     />
                   </div>
