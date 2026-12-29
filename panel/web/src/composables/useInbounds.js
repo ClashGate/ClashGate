@@ -69,22 +69,22 @@ export function useInbounds(p) {
   }
 
   const PROTOCOLS = [
-    { value: 'vless-reality', label: 'VLESS Reality', defaultName: 'VlessReality', desc: '免证书，伪装真实 HTTPS 流量' },
-    { value: 'vless-enc', label: 'VLESS Encryption', defaultName: 'VlessEnc', desc: '免证书 TCP，内置后量子加密' },
+    { value: 'vless-reality', label: 'VLESS Reality', desc: '免证书，伪装真实 HTTPS 流量' },
+    { value: 'vless-enc', label: 'VLESS Encryption', desc: '免证书 TCP，内置后量子加密' },
     // 1.45: listed only with the custom server mode on (customOnly)
-    { value: 'vless-xhttp', label: 'VLESS XHTTP', defaultName: 'VlessXhttp', desc: 'XHTTP 传输，内置后量子加密，支持 CDN', customOnly: true },
-    { value: 'hysteria2', label: 'Hysteria2', defaultName: 'Hysteria2', desc: '高速 QUIC / UDP 协议，需证书' },
-    { value: 'shadowsocks', label: 'Shadowsocks', defaultName: 'Shadowsocks', desc: '轻量兼容协议，默认 aes-256-gcm' },
-    { value: 'snell', label: 'Snell V6', defaultName: 'SnellV6', desc: '轻量私有协议，内置 PSK 流量整形' },
-    { value: 'anytls', label: 'AnyTLS', defaultName: 'AnyTLS', desc: '随机填充与指纹伪装 TLS 协议，需证书' },
-    { value: 'shadowquic', label: 'ShadowQUIC', defaultName: 'ShadowQUIC', desc: '免证书 QUIC 协议，内置 JLS 伪装' },
-    { value: 'naive', label: 'NaiveProxy', defaultName: 'NaiveProxy', desc: 'HTTPS 代理，支持 UDP over TCP，需证书' },
-    { value: 'sudoku', label: 'Sudoku v2', defaultName: 'Sudoku', desc: '数独流量变换抗审查协议' },
-    { value: 'tuic', label: 'TUIC', defaultName: 'TUIC', desc: '低延迟 QUIC 协议，需证书' },
-    { value: 'trusttunnel', label: 'TrustTunnel', defaultName: 'TrustTunnel', desc: 'HTTP/2 与 HTTP/3 隐蔽隧道，需证书' },
-    { value: 'mieru', label: 'Mieru', defaultName: 'Mieru', desc: '抗 DPI 流量混淆协议' },
-    { value: 'http', label: 'HTTP', defaultName: 'HTTP', desc: '通用 HTTP / HTTPS 代理' },
-    { value: 'socks', label: 'SOCKS5', defaultName: 'SOCKS5', desc: '通用 SOCKS5 代理，支持 UDP' },
+    { value: 'vless-xhttp', label: 'VLESS XHTTP', desc: 'XHTTP 传输，内置后量子加密，支持 CDN', customOnly: true },
+    { value: 'hysteria2', label: 'Hysteria2', desc: '高速 QUIC / UDP 协议，需证书' },
+    { value: 'shadowsocks', label: 'Shadowsocks', desc: '轻量兼容协议，默认 aes-256-gcm' },
+    { value: 'snell', label: 'Snell V6', desc: '轻量私有协议，内置 PSK 流量整形' },
+    { value: 'anytls', label: 'AnyTLS', desc: '随机填充与指纹伪装 TLS 协议，需证书' },
+    { value: 'shadowquic', label: 'ShadowQUIC', desc: '免证书 QUIC 协议，内置 JLS 伪装' },
+    { value: 'naive', label: 'NaiveProxy', desc: 'HTTPS 代理，支持 UDP over TCP，需证书' },
+    { value: 'sudoku', label: 'Sudoku v2', desc: '数独流量变换抗审查协议' },
+    { value: 'tuic', label: 'TUIC', desc: '低延迟 QUIC 协议，需证书' },
+    { value: 'trusttunnel', label: 'TrustTunnel', desc: 'HTTP/2 与 HTTP/3 隐蔽隧道，需证书' },
+    { value: 'mieru', label: 'Mieru', desc: '抗 DPI 流量混淆协议' },
+    { value: 'http', label: 'HTTP', desc: '通用 HTTP / HTTPS 代理' },
+    { value: 'socks', label: 'SOCKS5', desc: '通用 SOCKS5 代理，支持 UDP' },
   ]
 
   // A select shows blank until its model matches an option: start every select on its '' (default) option.
@@ -93,12 +93,11 @@ export function useInbounds(p) {
     return Object.fromEntries((ADV_FIELDS[kind] || []).filter((f) => f.options).map((f) => [f.key, '']))
   }
 
-  const DEFAULT_NAMES = Object.fromEntries(PROTOCOLS.map((p) => [p.value, p.defaultName]))
   const PROTOCOL_MAP = Object.fromEntries(PROTOCOLS.map((p) => [p.value, p]))
 
   const inboundForm = reactive({
     kind: 'vless-reality',
-    name: 'VlessReality',
+    name: '',
     port: '',
     tuic_cc: 'bbr',
     tt_cc: 'bbr',
@@ -123,7 +122,6 @@ export function useInbounds(p) {
   })
 
   const currentProtocol = computed(() => PROTOCOL_MAP[inboundForm.kind] || PROTOCOLS[0])
-  const currentDefaultName = computed(() => DEFAULT_NAMES[inboundForm.kind] || 'VlessReality')
   // Protocols that show one extra option field (SNI or a select) in the add-node form.
   const PROTOCOL_HAS_OPTION = new Set(['vless-reality', 'shadowquic', 'tuic', 'trusttunnel', 'mieru', 'naive', 'sudoku', 'http', 'socks'])
   const sniEditable = computed(() =>
@@ -132,12 +130,7 @@ export function useInbounds(p) {
 
   watch(
     () => inboundForm.kind,
-    (newKind, oldKind) => {
-      const oldDefault = DEFAULT_NAMES[oldKind] || ''
-      const newDefault = DEFAULT_NAMES[newKind] || newKind
-      if (!inboundForm.name.trim() || inboundForm.name.trim() === oldDefault) {
-        inboundForm.name = newDefault
-      }
+    (newKind) => {
       inboundForm.adv = advDefaults(newKind)   // the optional fields belong to one protocol
     }
   )
@@ -184,7 +177,7 @@ export function useInbounds(p) {
     }
     const payload = {
       kind: inboundForm.kind,
-      name: inboundForm.name.trim() || currentDefaultName.value,
+      name: inboundForm.name.trim(),
       port: inboundForm.port.trim(),
       tuic_cc: inboundForm.tuic_cc,
       tt_cc: inboundForm.tt_cc,
@@ -212,7 +205,7 @@ export function useInbounds(p) {
       inboundForm.port = ''
       inboundForm.sni = ''
       inboundForm.adv = advDefaults(inboundForm.kind)
-      inboundForm.name = currentDefaultName.value
+      inboundForm.name = ''
       showAddInboundModal.value = false
     }
   }
@@ -242,14 +235,12 @@ export function useInbounds(p) {
   return {
     ADV_FIELDS, visibleFields,
     PROTOCOLS,
-    DEFAULT_NAMES,
     PROTOCOL_MAP,
     inboundForm,
     showAddInboundModal,
     openAddInboundModal,
     closeAddInboundModal,
     currentProtocol,
-    currentDefaultName,
     PROTOCOL_HAS_OPTION,
     sniEditable,
     pendingAddReqId,

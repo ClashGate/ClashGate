@@ -296,12 +296,21 @@ def run(cmd, timeout=30, env=None):
         return 127, str(e)
 
 
+# Mihomo v1.19.36 may defer HY2 TCP success until the target writes back.
+# Fast Open lets compatible clients send the first payload without waiting for it.
+def _normalize_hy2_client(client):
+    if client.get("type") == "hysteria2":
+        client.pop("tfo", None)
+        client["fast-open"] = True
+
+
 def _clean_inbounds(items) -> list:
     out = []
     seen_names = set()
     for item in items if isinstance(items, list) else []:
         if isinstance(item, dict) and isinstance(item.get("client"), dict):
             item["client"].pop("skip-cert-verify", None)
+            _normalize_hy2_client(item["client"])
             if item.get("name"):
                 nm = str(item["name"])
                 item["client"]["name"] = nm
@@ -1964,6 +1973,7 @@ def _sanitize_cluster_client_nodes(items) -> list:
         nname = str(it.get("node_name") or cli.get("name") or "").strip()
         cname = str(it.get("name") or _cluster_client_proxy_name(mname, nname)).strip()
         clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
+        _normalize_hy2_client(clean_cli)
         clean_cli["name"] = cname
         try:
             port = int(it.get("port") or clean_cli.get("port") or 0)
@@ -2135,6 +2145,7 @@ def _sync_cluster_client_nodes_from_members(fetched_members: list, active_instan
                 mname, it, cli = hit
                 cname = _cluster_client_proxy_name(mname or entry["member_name"], it.get("name") or entry["node_name"])
                 clean_cli = {k: v for k, v in cli.items() if k != "skip-cert-verify"}
+                _normalize_hy2_client(clean_cli)
                 clean_cli["name"] = cname
                 updated = {
                     **entry,

@@ -51,6 +51,8 @@ def mh_proxy(n):
     if kind not in ("hysteria2", "tuic", "anytls") or not _host(n.get("sni")) or n.get("username") or n.get("protocol"):
         return None
     out["sni"] = n["sni"]
+    if kind == "hysteria2":
+        out["fast-open"] = True
     if kind != "anytls":
         out["alpn"] = ["h3"]
     if kind == "tuic":

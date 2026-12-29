@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83", "1.84"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -424,6 +424,23 @@ class CustomInboundOptionsTest(unittest.TestCase):
         form.update({"adv_" + k: v for k, v in adv.items()})
         return P.build_inbound(kind, form, self.env, advanced=advanced)
 
+    def test_blank_name_and_hysteria2_client(self):
+        import cg_config
+        hy = self.build("hysteria2", advanced=False)
+        for row in (hy, hy["listener"], hy["client"]):
+            self.assertEqual(row["name"], f"Hysteria2-{hy['port']}")
+        self.assertNotIn("tfo", hy["client"])
+        parsed = P.listener_to_inbound(hy["listener"], self.env)
+        self.assertNotIn("tfo", parsed["client"])
+        self.assertIs(hy["client"]["fast-open"], True)
+        self.assertIs(parsed["client"]["fast-open"], True)
+        del hy["client"]["fast-open"]
+        hy["client"]["tfo"] = False
+        self.assertNotIn("tfo", cg_config._clean_inbounds([hy])[0]["client"])
+        self.assertIs(hy["client"]["fast-open"], True)
+        named = P.build_inbound("hysteria2", {"name": "MyNode"}, self.env)
+        self.assertEqual(named["name"], "MyNode")
+
     def test_sudoku_versions(self):
         import cg_deploy
         for advanced in (True, False):
@@ -611,7 +628,7 @@ class CustomInboundOptionsTest(unittest.TestCase):
         adv = ib[ib.index("const ADV_FIELDS"):ib.index("const PROTOCOLS")]
         self.assertEqual(adv.count("options:"), adv.count("[{ value: '', desc: '"))
         self.assertNotIn("desc: 'VLESS Encryption'", adv)   # the switch is quantum encryption, not the protocol name
-        kinds = set(re.findall(r"^    '?([a-z0-9-]+)'?: \[", ib[ib.index("const ADV_FIELDS"):ib.index("const DEFAULT_NAMES")], re.M))
+        kinds = set(re.findall(r"^    '?([a-z0-9-]+)'?: \[", ib[ib.index("const ADV_FIELDS"):ib.index("const PROTOCOLS")], re.M))
         self.assertEqual(kinds, {p for p in re.findall(r"value: '([a-z0-9-]+)',\s+label", ib)})   # every protocol
         h = read(os.path.join(REPO, "panel/cg_http.py"))
         self.assertIn('advanced=bool(load_panel_settings().get("custom_server_enabled"))', h)

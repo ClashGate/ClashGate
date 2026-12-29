@@ -117,3 +117,23 @@ test('stacked dialogs trap Tab only in the top dialog and restore page scrolling
   assert.equal(document.body.style.overflow, 'auto')
   assert.equal(handlers.size, 0)
 })
+
+test('blank node names reach the server and typed names survive protocol changes', async () => {
+  const { useInbounds } = await server.ssrLoadModule('/src/composables/useInbounds.js')
+  const { nextTick } = await import('vue')
+  const names = []
+  const { inboundForm, submitAddInbound } = useInbounds({
+    activeTab: ref('nodes'), state: {}, guardBusy: () => false,
+    postAction: async (_, payload) => { names.push(payload.name); return { ok: true } },
+  })
+  assert.equal(inboundForm.name, '')
+  inboundForm.kind = 'hysteria2'
+  await nextTick()
+  await submitAddInbound()
+  inboundForm.name = 'Hysteria2'
+  inboundForm.kind = 'tuic'
+  await nextTick()
+  await submitAddInbound()
+  assert.deepEqual(names, ['', 'Hysteria2'])
+  assert.equal(inboundForm.name, '')
+})
