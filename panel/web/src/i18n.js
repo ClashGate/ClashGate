@@ -25,6 +25,7 @@ export const EN = {
   "无节点": "No nodes",
   "所有节点均不兼容": "All nodes are incompatible",
   "其他节点不兼容": "Other nodes are incompatible",
+  "简化状态指示点，节点和证书选择改用原生下拉，修复异步表单的过期响应问题": "Simpler status dots, native pickers for node and certificate selects, and protection against stale async form responses.",
   "节点名称留空时按协议和端口自动命名，Hysteria2 默认开启 Fast Open，改善第三方客户端兼容性": "Blank node names use the protocol and port. Hysteria2 now enables Fast Open by default for better client compatibility.",
   "随机选择": "Random",
   "连接池大小": "Connection pool size",
