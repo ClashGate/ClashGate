@@ -37,6 +37,7 @@ const {
               <div class="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
+                  :disabled="!!busyKey"
                   @click="fillCurrentInboundsToConverter"
                   class="cg-btn-sm cg-btn-secondary"
                 >
@@ -72,7 +73,7 @@ const {
                   <div class="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      :disabled="busyKey.startsWith('convert-')"
+                      :disabled="!!busyKey"
                       @click="convertConfigFormat('readable')"
                       class="cg-btn-primary cg-btn-sm"
                     >
@@ -80,7 +81,7 @@ const {
                     </button>
                     <button
                       type="button"
-                      :disabled="busyKey.startsWith('convert-')"
+                      :disabled="!!busyKey"
                       @click="convertConfigFormat('single')"
                       class="cg-btn-sm cg-btn-secondary"
                     >

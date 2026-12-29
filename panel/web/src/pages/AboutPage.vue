@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.85', desc: '简化状态指示点，节点和证书选择改用原生下拉，修复异步表单的过期响应问题' },
   { v: '1.84', desc: '节点名称留空时按协议和端口自动命名，Hysteria2 默认开启 Fast Open，改善第三方客户端兼容性' },
   { v: '1.83', desc: '手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号' },
   { v: '1.82', desc: '优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.80', desc: '修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示' },
   { v: '1.79', desc: '支持自动识别和同步外部证书，优化集群添加流程' },
   { v: '1.78', desc: '更换面板地址保留节点和订阅令牌，并自动同步集群地址' },
-  { v: '1.77', desc: '修复被移除的面板重新加入时可能影响其他成员互联的问题' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
@@ -70,7 +70,6 @@ const CREDITS = [
       <p class="text-xs text-slate-500 mt-1">{{ t('最近的重要更新') }}</p>
       <ol class="cg-timeline mt-5">
         <li v-for="(c, i) in CHANGELOG" :key="c.v" class="cg-timeline-item" :class="{ 'is-current': c.v === state.version || (i === 0 && !CHANGELOG.some((x) => x.v === state.version)) }">
-          <span class="cg-timeline-dot" aria-hidden="true"></span>
           <div class="flex items-center gap-2">
             <span class="cg-timeline-ver" dir="ltr">v{{ c.v }}</span>
             <span v-if="c.v === state.version" class="cg-about-tag">{{ t('当前版本') }}</span>

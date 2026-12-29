@@ -85,7 +85,6 @@ html[data-theme="christmas"] .cg-feature {
 }
 html[data-theme="christmas"] .cg-rail .cg-stat-mode { background: #e6f5ec; color: var(--cgx-green-hover); }
 html[data-theme="christmas"] .cg-rail-icon.is-blue { background: #e6f5ec; color: var(--cgx-green-hover); }
-html[data-theme="christmas"] .cg-live.is-ok { background: var(--cgx-green); }
 html[data-theme="christmas"] .cg-rail-rate,
 html[data-theme="christmas"] .cg-ver-up { background: #e6f5ec; border-color: #b2e0c3; color: var(--cgx-green-hover); }
 html[data-theme="christmas"] .cg-ver-up:hover:not(:disabled) { background: #d8f0e0; }
@@ -274,14 +273,13 @@ html[data-theme="christmas"] .cg-about-pill.is-main {
   border-color: rgba(26, 127, 71, 0.24);
   color: var(--cgx-green);
 }
-html[data-theme="christmas"] .cg-timeline-item.is-current .cg-timeline-dot {
-  background: var(--cgx-green);
-  border-color: var(--cgx-green);
-  box-shadow: 0 0 0 3px rgba(26, 127, 71, 0.16);
-}
 html[data-theme="christmas"] .cg-about-back:hover,
 html[data-theme="christmas"] .cg-about-pill.is-link:hover,
 html[data-theme="christmas"] .cg-credit:hover {
   border-color: rgba(26, 127, 71, 0.38);
   color: var(--cgx-green);
+}
+html[data-theme="christmas"] select.cg-input option:checked {
+  color: var(--cgx-green);
+  background-color: var(--cgx-green-soft);
 }

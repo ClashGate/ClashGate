@@ -163,18 +163,8 @@ export function useInbounds(p) {
     showAddInboundModal.value = false
   })
 
-  let pendingAddReqId = ''
-  watch(
-    () => [inboundForm.kind, inboundForm.name, inboundForm.port, inboundForm.naive_protocol,
-      inboundForm.sudoku_udp_mode, inboundForm.sudoku_httpmask, ...Object.values(inboundForm.adv)],
-    () => { pendingAddReqId = '' }
-  )
-
-  async function submitAddInbound() {
-    if (guardBusy()) return
-    if (!pendingAddReqId) {
-      pendingAddReqId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-    }
+  // Derive retry identity from the fields actually sent, including optional protocol settings.
+  const addPayload = computed(() => {
     const payload = {
       kind: inboundForm.kind,
       name: inboundForm.name.trim(),
@@ -185,7 +175,6 @@ export function useInbounds(p) {
       http_tls: inboundForm.http_tls,
       socks_tls: inboundForm.socks_tls,
       sni: sniEditable.value ? inboundForm.sni.trim() : '',
-      req_id: pendingAddReqId,
     }
     if (inboundForm.kind === 'naive') payload.naive_protocol = inboundForm.naive_protocol
     if (inboundForm.kind === 'sudoku') {
@@ -198,10 +187,23 @@ export function useInbounds(p) {
         if (v) payload['adv_' + f.key] = v
       }
     }
+    return payload
+  })
+
+  let pendingAddReqId = ''
+  watch(addPayload, (next, previous) => {
+    if (pendingAddReqId && JSON.stringify(next) !== JSON.stringify(previous)) pendingAddReqId = ''
+  }, { flush: 'sync' })
+
+  async function submitAddInbound() {
+    if (guardBusy()) return
+    if (!pendingAddReqId) pendingAddReqId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    const payload = { ...addPayload.value, req_id: pendingAddReqId }
     const res = await postAction('/inbounds/add', payload, 'add-inbound')
-    // No answer (timeout / dropped connection): keep the id so a retry is not added twice.
-    if (res) pendingAddReqId = ''
-    if (res && res.ok) {
+    // A late response must not erase edits made while waiting. A lost reply can be retried.
+    if (pendingAddReqId !== payload.req_id || !res) return
+    if (res.ok) {
+      pendingAddReqId = ''
       inboundForm.port = ''
       inboundForm.sni = ''
       inboundForm.adv = advDefaults(inboundForm.kind)
@@ -243,7 +245,6 @@ export function useInbounds(p) {
     currentProtocol,
     PROTOCOL_HAS_OPTION,
     sniEditable,
-    pendingAddReqId,
     submitAddInbound,
     resetInboundPassword,
     deleteInbound,

@@ -4,9 +4,14 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-29 (`v1.84`)
+## 0. Current status · 2026-12-30 (`v1.85`)
 
-- **Version:** **1.84** on both `test` and `main` (supersedes `1.83`). Next version number: **1.85**.
+- **Version:** **1.85** on both `test` and `main` (supersedes `1.84`). Next version number: **1.86**.
+
+- Removed decorative and redundant status dots. Counts, status text, warning colours and protocol borders remain. Node and certificate selects use native customizable pickers on supported desktops and the system picker elsewhere. Regenerate the dark skin and rebuild dist after changing shared styles.
+- Add-node retries use the submitted fields and a five-minute server cache containing only confirmation metadata. Responses are sent outside the mutation lock. Edited drafts survive late replies.
+- Protect converter results, file imports and unsaved DNS token edits from stale responses. Bound state polling and recovery requests. Reject non-boolean success flags.
+- Checked the desktop picker in Chromium across all four themes, Escape handling, Sudoku mode changes and long certificate labels. Other browsers and live VPS upgrades were not exercised.
 
 - Add-node leaves the name blank across protocol changes and after success. Blank names resolve to `<protocol>-<allocated port>` on the server. Explicit names and existing node names stay unchanged.
 - Hysteria2 client exports include `fast-open: true` and omit `tfo`, including previously saved nodes and custom listeners. Local HTTP over Hysteria v2.14.1 timed out against Mihomo v1.19.36 without Fast Open even with sniffing disabled. The same request worked with Fast Open or with an official Hysteria server. TCP Fast Open (tfo) is separate.
@@ -83,6 +88,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.85` | Simplified status dots, native node/certificate pickers, stale-response protection for async forms and add-node retries. |
 | `1.84` | Generate blank node names from protocol and port. Export Hysteria2 clients with Fast Open enabled and no tfo field. |
 | `1.83` | Simplified manual cert mode to a single directory path (`_resolve_dir`) with auto-detection; removed upload UI, misleading upload-renewal notice, and `（端口模式）` suffix on IP cert label. |
 | `1.82` | Removed CertsPage subtitle and panel URL preview line, aligned `#cert-guide-btn` to `h-10 rounded-xl text-sm`, fixed `cg_deploy.py` `SyntaxWarning`, restored UI/shell i18n parity (0 problems), added cert/custom-mode regression tests. |

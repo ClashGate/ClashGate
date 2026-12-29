@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { createServer } from 'vite'
 import 'vue'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { readFile } from 'node:fs/promises'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { vCgRadioGroup } from '../src/radio-group.js'
@@ -38,7 +38,7 @@ test('file import handlers keep the actual Vue ref for both editors', async () =
 })
 
 test('POST rejects HTML, empty, null and primitive responses instead of reporting success', async () => {
-  for (const body of ['<html>Sign in</html>', '', 'null', 'true', '[]', '"ok"']) {
+  for (const body of ['{"ok":"false"}', '<html>Sign in</html>', '', 'null', 'true', '[]', '"ok"']) {
     globalThis.fetch = async () => new Response(body)
     assert.equal((await postForm('/save', {})).data.ok, false, body)
   }
@@ -120,7 +120,6 @@ test('stacked dialogs trap Tab only in the top dialog and restore page scrolling
 
 test('blank node names reach the server and typed names survive protocol changes', async () => {
   const { useInbounds } = await server.ssrLoadModule('/src/composables/useInbounds.js')
-  const { nextTick } = await import('vue')
   const names = []
   const { inboundForm, submitAddInbound } = useInbounds({
     activeTab: ref('nodes'), state: {}, guardBusy: () => false,
@@ -136,4 +135,75 @@ test('blank node names reach the server and typed names survive protocol changes
   await submitAddInbound()
   assert.deepEqual(names, ['', 'Hysteria2'])
   assert.equal(inboundForm.name, '')
+})
+
+test('only unchanged add-node retries reuse the request ID and a late save preserves edits', async () => {
+  const { useInbounds } = await server.ssrLoadModule('/src/composables/useInbounds.js')
+  const ids = []
+  let finish
+  const { inboundForm, submitAddInbound, openAddInboundModal, showAddInboundModal } = useInbounds({
+    activeTab: ref('nodes'), state: {}, guardBusy: () => false,
+    postAction: (_, payload) => {
+      ids.push(payload.req_id)
+      if (ids.length === 4) return new Promise(resolve => { finish = resolve })
+      return null
+    },
+  })
+  openAddInboundModal()
+  await submitAddInbound()
+  await submitAddInbound()
+  assert.equal(ids[0], ids[1])
+  inboundForm.sni = 'example.org'
+  await submitAddInbound()
+  assert.notEqual(ids[1], ids[2])
+  inboundForm.kind = 'http'
+  await nextTick()
+  const saving = submitAddInbound()
+  inboundForm.http_tls = '1'
+  inboundForm.name = 'new-draft'
+  finish({ ok: true })
+  await saving
+  assert.equal(inboundForm.name, 'new-draft')
+  assert.equal(showAddInboundModal.value, true)
+  await submitAddInbound()
+  assert.notEqual(ids[3], ids[4])
+})
+
+test('clearing the converter discards late output even if the same text is pasted again', async () => {
+  const { useConverter } = await server.ssrLoadModule('/src/composables/useConverter.js')
+  let respond
+  globalThis.fetch = () => new Promise(resolve => { respond = resolve })
+  const busyKey = ref('')
+  const form = useConverter({ busyKey, state: {}, showToast: assert.fail })
+  form.converterInput.value = 'proxies: []'
+  const request = form.convertConfigFormat()
+  form.converterInput.value = ''
+  form.converterInput.value = 'proxies: []'
+  respond(new Response('{"ok":true,"readable":"stale"}'))
+  await request
+  assert.equal(form.converterOutput.value, '')
+  assert.equal(form.converterError.value, '')
+  assert.equal(busyKey.value, '')
+})
+
+test('selecting a second file or typing during import preserves the latest input', async () => {
+  const { useConverter } = await server.ssrLoadModule('/src/composables/useConverter.js')
+  const { loadFileInto } = useConverter({})
+  const reads = []
+  globalThis.FileReader = class {
+    readAsText(file) { reads.push(this); this.result = file }
+    abort() { this.aborted = true; this.onloadend() }
+  }
+  try {
+    const field = ref('original')
+    const load = file => loadFileInto({ target: { files: [file] } }, field)
+    load('first')
+    load('second')
+    assert.equal(reads[0].aborted, true)
+    field.value = 'typed'
+    reads[1].onload()
+    assert.equal(field.value, 'typed')
+  } finally {
+    delete globalThis.FileReader
+  }
 })

@@ -265,7 +265,7 @@ export function useCerts(p) {
   function submitCertMode() {
     if (busyKey.value || certRegenLock.value || !certModeDirty.value) return
     if (certModeForm.mode === 'dns') {
-      const tok = certModeForm.cf_token.trim() || String(state.cf_token || '').trim()
+      const tok = certTokenOnly.value ? certModeForm.cf_token.trim() : (certModeForm.cf_token.trim() || String(state.cf_token || '').trim())
       if (!tok) {
         showToast(t('请输入 Cloudflare API Token'), false)
         return

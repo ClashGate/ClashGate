@@ -264,18 +264,6 @@ html[data-theme="dark"] .cg-rail-cell.tone-warn .cg-rail-sub-key {
 html[data-theme="dark"] .cg-rail-cell.tone-bad .cg-rail-sub-key {
   color: #ce605e;
 }
-html[data-theme="dark"] .cg-rail-sep {
-  background: #323b48;
-}
-html[data-theme="dark"] .cg-live.is-ok {
-  background: var(--color-green-600, #16a34a);
-}
-html[data-theme="dark"] .cg-live.is-warn {
-  background: #d29a3a;
-}
-html[data-theme="dark"] .cg-live.is-bad {
-  background: #c45c5c;
-}
 html[data-theme="dark"] .cg-rail-rate {
   background: #191f28;
   color: #5395fa;
@@ -370,17 +358,6 @@ html[data-theme="dark"] .cg-about-back:hover {
 html[data-theme="dark"] .cg-about-tag {
   color: #2a985b;
   background: #15241d;
-}
-html[data-theme="dark"] .cg-timeline::before {
-  background: linear-gradient(#212e41, #1d2126);
-}
-html[data-theme="dark"] .cg-timeline-dot {
-  background: #15191e;
-  border: 2px solid #2a3749;
-}
-html[data-theme="dark"] .cg-timeline-item.is-current .cg-timeline-dot {
-  border-color: #1d6fe0;
-  background: #1d6fe0;
 }
 html[data-theme="dark"] .cg-timeline-ver {
   color: #d6e3fe;
@@ -515,6 +492,13 @@ html[data-theme="dark"] .cg-app button.bg-white.border {
 }
 html[data-theme="dark"] .cg-qr-box {
   background-color: #15191e;
+}
+@supports (appearance: base-select) and selector(::picker(select)) {
+@media (pointer: fine) and (forced-colors: none) {
+html[data-theme="dark"] select.cg-input::picker(select) {
+  background-color: #15191e;
+}
+}
 }
 html[data-theme="dark"] body {
   background: #0f1318;

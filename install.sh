@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ClashGate one-click installer entry point
 #
-#   curl -fsSL https://raw.githubusercontent.com/ClashGate/ClashGate/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ClashGate/ClashGate/test/install.sh | bash
 #
 # When executed via curl|bash, only this file is present: download the full archive directly from
 # GitHub (without any proxy), then hand off to scripts/cmd/clashgate.sh for interactive setup.

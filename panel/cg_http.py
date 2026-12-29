@@ -1525,36 +1525,37 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             except ValueError as e:
                 detail = str(e.args[1]) if len(e.args) > 1 else ""
                 return self.respond_mutation(s, f"添加失败：{e.args[0]}", False, detail=detail)
-        with LOCK:
-            now = time.time()
-            for k in [k for k, v in _RECENT_ADD_REQS.items() if now - v[0] > 60]:
-                _RECENT_ADD_REQS.pop(k, None)
-            if req_id and req_id in _RECENT_ADD_REQS:
-                prev_inb = _RECENT_ADD_REQS[req_id][1]
-                return self.respond_mutation(
-                    s,
-                    f"已添加 {KIND_ZH.get(prev_inb['kind'], prev_inb['kind'])} 节点「{prev_inb['name']}」（端口 {prev_inb['port']}），已保存，请点顶部「应用配置」生效",
-                    True,
-                )
-            cur = load_inbounds()
-            if raw_name and (any(existing.get("name") == raw_name for existing in cur)
-                             or any(n.get("name") == raw_name for n in read_nodes())):
-                return self.respond_mutation(s, "节点名称重复，添加失败", False)
-            try:
-                # 1.44: with custom server on, the locked options may be typed in (adv_*); blank = default
-                inb = build_inbound(raw_kind, form, env, advanced=bool(load_panel_settings().get("custom_server_enabled")))
-                save_inbounds(cur + [inb])
-                record_pending_reload(
-                    op="add",
-                    kind=inb["kind"],
-                    name=inb["name"],
-                    port=inb["port"],
-                    detail=f"+ 添加节点「{inb['name']}」（端口 {inb['port']}）",
-                )
-                if req_id:
-                    _RECENT_ADD_REQS[req_id] = (now, inb)
-            except Exception as e:
-                return self.respond_mutation(s, f"添加失败：{e}", False)
+        try:
+            with LOCK:
+                # Retain successful requests beyond the panel's 120 s timeout. Cache only
+                # what the confirmation needs, never listener keys or client credentials.
+                now = time.monotonic()
+                for k in [k for k, v in _RECENT_ADD_REQS.items() if now - v[0] > 300]:
+                    _RECENT_ADD_REQS.pop(k, None)
+                if req_id and req_id in _RECENT_ADD_REQS:
+                    inb = _RECENT_ADD_REQS[req_id][1]
+                else:
+                    cur = load_inbounds()
+                    if raw_name and (any(existing.get("name") == raw_name for existing in cur)
+                                     or any(n.get("name") == raw_name for n in read_nodes())):
+                        inb = None
+                    else:
+                        inb = build_inbound(raw_kind, form, env, advanced=bool(load_panel_settings().get("custom_server_enabled")))
+                        save_inbounds(cur + [inb])
+                        record_pending_reload(
+                            op="add",
+                            kind=inb["kind"],
+                            name=inb["name"],
+                            port=inb["port"],
+                            detail=f"+ 添加节点「{inb['name']}」（端口 {inb['port']}）",
+                        )
+                        if req_id:
+                            summary = {k: inb[k] for k in ("kind", "name", "port")}
+                            _RECENT_ADD_REQS[req_id] = (time.monotonic(), summary)
+        except Exception as e:
+            return self.respond_mutation(s, f"添加失败：{e}", False)
+        if inb is None:
+            return self.respond_mutation(s, "节点名称重复，添加失败", False)
         return self.respond_mutation(
             s,
             f"已添加 {KIND_ZH.get(inb['kind'], inb['kind'])} 节点「{inb['name']}」（端口 {inb['port']}），已保存，请点顶部「应用配置」生效",

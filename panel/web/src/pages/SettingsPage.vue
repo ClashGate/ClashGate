@@ -63,7 +63,7 @@ const {
               <div class="min-w-0">
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('更新通道') }}</h2>
                 <p class="text-xs mt-1 leading-relaxed" :class="state.update_channel === 'test' ? 'text-amber-700' : 'text-slate-500'">
-                  {{ state.update_channel === 'test' ? t('当前为测试通道') : t('当前为正式通道') }} · {{ t('测试版可能不稳定，请谨慎使用') }}
+                  {{ state.update_channel === 'test' ? t('当前为测试通道') : t('当前为正式通道') }} <span class="ms-2">{{ t('测试版可能不稳定，请谨慎使用') }}</span>
                 </p>
               </div>
               <div v-cg-radio-group class="cg-segmented flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-white" role="radiogroup" :aria-label="t('更新通道')">
@@ -118,7 +118,7 @@ const {
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('内核版本') }}</h2>
                 <p class="text-xs mt-1 leading-relaxed" :class="coreHasUpdate ? 'text-emerald-700' : 'text-slate-500'">
                   {{ t('Mihomo 内核') }} <bdi dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
-                  · {{ coreHasUpdate ? updateHint(coreUpdate.latest) : t('更新时连接会短暂中断') }}
+                  <span class="ms-2">{{ coreHasUpdate ? updateHint(coreUpdate.latest) : t('更新时连接会短暂中断') }}</span>
                 </p>
               </div>
               <button

@@ -1,4 +1,5 @@
 <script setup>
+import { CgSelectLabel } from '../CgSelectLabel.js'
 import { ref } from 'vue'
 import { t } from '../i18n.js'
 import { usePanel } from '../composables/usePanel.js'
@@ -47,16 +48,6 @@ const {
           <section id="cert-status-card" class="cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-center gap-2.5 flex-wrap">
-                <span
-                  class="w-2.5 h-2.5 rounded-full"
-                  :class="
-                    !state.certs_present || !state.status.cert_expires
-                      ? 'bg-slate-400'
-                      : certIsTemp || (certDaysValue !== null && certDaysValue < certWarnDays)
-                        ? 'bg-amber-500'
-                        : 'bg-emerald-500'
-                  "
-                ></span>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('HTTPS 证书管理') }}</h2>
                 <span
                   class="px-2.5 py-0.5 text-xs font-semibold rounded-full border"
@@ -106,7 +97,7 @@ const {
             </div>
 
             <div v-if="certModeValue === 'manual' && state.manual_error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
-              {{ t('外部证书同步失败') }} · {{ state.manual_error }}
+              {{ t('外部证书同步失败') }} <span class="ms-2">{{ state.manual_error }}</span>
             </div>
             <!-- 1.47: why the last automatic request failed (kept by certctl.sh until a request succeeds) -->
             <div
@@ -200,6 +191,7 @@ const {
                       name="cert_mode"
                       class="cg-input flex-1 min-w-0 h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                     >
+                      <CgSelectLabel />
                       <option value="ip">{{ t('IP 证书') }}</option>
                       <option value="port">{{ t('端口模式') }}</option>
                       <option value="dns">{{ t('Cloudflare DNS（推荐，免 80 端口）') }}</option>
@@ -261,7 +253,7 @@ const {
                       <button v-for="host in manual.preview.hosts" :key="host" type="button" @click="manual.host = host"
                         class="rounded-lg px-3 py-2 text-xs font-semibold break-all cursor-pointer" :class="manual.host === host ? 'cg-btn-primary' : 'cg-btn-secondary'" dir="ltr">{{ formatPanelURL(host) }}</button>
                     </div>
-                    <label v-if="manual.preview.wild.length" class="block text-xs">{{ t('请输入具体域名') }} · {{ manual.preview.wild.join(', ') }}
+                    <label v-if="manual.preview.wild.length" class="block text-xs">{{ t('请输入具体域名') }} <bdi dir="ltr" class="ms-2">{{ manual.preview.wild.join(', ') }}</bdi>
                       <input v-model="manual.host" class="cg-input w-full h-10 mt-1.5 px-3 rounded-xl border border-slate-200 text-sm" placeholder="panel.example.com" />
                     </label>
                   </div>
