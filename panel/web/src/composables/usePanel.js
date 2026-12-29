@@ -255,7 +255,10 @@ export function usePanel() {
   }
 
   function handleKeydown(ev) {
-    if (!ev || ev.key !== 'Escape') return
+    if (!ev || ev.defaultPrevented || ev.key !== 'Escape') return
+    // Escape dismisses the open picker first, leaving its parent dialog in place.
+    const select = ev.target?.closest?.('select')
+    if (select && CSS.supports('selector(select:open)') && select.matches(':open')) return
     if (cluster.clusterTask.show || certs.certRegenLock.value) return
     if (langOpen.value) langOpen.value = false
     else if (confirmDialog.show) closeConfirmDialog()
@@ -592,7 +595,7 @@ export function usePanel() {
     statePollInFlight = true
     const genAtStart = stateGen
     try {
-      const { data } = await getJson('/api/state')
+      const { data } = await getJson('/api/state', { signal: window.AbortSignal?.timeout?.(15000) })
       if (data && !busyKey.value && genAtStart === stateGen) {
         applyServerState(data, { silent: true })
       }
@@ -646,8 +649,8 @@ export function usePanel() {
       const prevCf = state.cf_token
       if (newState.cf_token !== prevCf) cfTokenRevealed.value = false
       state.cf_token = newState.cf_token
-      if (newState.cf_token && (!opts.silent || certs.certModeForm.cf_token === prevCf)) {
-        certs.certModeForm.cf_token = newState.cf_token
+      if (certs.certModeForm.cf_token === (prevCf || '')) {
+        certs.certModeForm.cf_token = newState.cf_token || ''
       }
     }
     if (newState.cert_failure !== undefined) state.cert_failure = newState.cert_failure || null
@@ -747,6 +750,7 @@ export function usePanel() {
       try {
         await new Promise((r) => setTimeout(r, 900))
         const stRes = await fetch('/api/state', {
+          signal: window.AbortSignal?.timeout?.(15000),
           headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
           credentials: 'same-origin',
           cache: 'no-store',

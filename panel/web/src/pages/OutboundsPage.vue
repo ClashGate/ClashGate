@@ -147,7 +147,7 @@ const loadProxyFile = (event) => loadFileInto(event, proxiesRaw)
                     {{ t('通过 Cloudflare 注册 MASQUE 节点。') }}
                   </p>
                   <div v-if="state.masque.status === 'ok'" class="mt-2.5 font-mono text-xs text-slate-600 break-all">
-                    {{ masqueNodeName(state.masque.name) }} · {{ state.masque.endpoint }}
+                    {{ masqueNodeName(state.masque.name) }} <bdi class="ms-2" dir="ltr">{{ state.masque.endpoint }}</bdi>
                   </div>
                 </div>
               </div>

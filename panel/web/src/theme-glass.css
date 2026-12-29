@@ -363,3 +363,10 @@ html[data-theme="glass"] #cg-toast {
   html[data-theme="glass"] .cg-tool:active,
   html[data-theme="glass"] .cg-lang-btn:active { transform: none; }
 }
+
+html[data-theme="glass"] select.cg-input::picker(select) {
+  background: rgba(250, 252, 255, 0.94);
+  backdrop-filter: blur(22px) saturate(140%);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(155, 177, 212, 0.2), 0 14px 38px rgba(26, 48, 90, 0.16);
+}

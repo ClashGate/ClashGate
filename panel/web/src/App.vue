@@ -652,12 +652,10 @@ const navItems = computed(() => [
               >{{ state.custom_config_mode ? t('自定义') : t('默认模板') }}</span>
             </div>
             <div class="cg-rail-main">
-              <span class="cg-live" :class="`is-${coreTone}`"></span>
               <span class="cg-rail-big">{{ t(state.status.state_txt || '未知') }}</span>
             </div>
             <div class="cg-rail-sub">
               <span class="cg-rail-sub-key">{{ nodesOnlineText }}</span>
-              <span v-if="uptimeText" class="cg-rail-sep" aria-hidden="true"></span>
               <span v-if="uptimeText" class="truncate">{{ uptimeText }}</span>
             </div>
           </div>
@@ -670,7 +668,7 @@ const navItems = computed(() => [
                 <span class="cg-rail-label">{{ t('流量') }}</span>
               </span>
               <bdi v-if="trafficRate" class="cg-rail-rate" dir="ltr" :title="t('最近 15 秒的平均速度')">
-                ↓ {{ trafficRate.down }}/s · ↑ {{ trafficRate.up }}/s
+                <span>↓ {{ trafficRate.down }}/s</span> <span class="ms-2">↑ {{ trafficRate.up }}/s</span>
               </bdi>
             </div>
             <div class="cg-rail-main">
@@ -743,7 +741,6 @@ const navItems = computed(() => [
           >
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="font-semibold flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
                 <span>{{ t('待生效变更明细') }}（{{ state.pending_reload_count }}）</span>
               </div>
               <div class="flex items-center gap-2">

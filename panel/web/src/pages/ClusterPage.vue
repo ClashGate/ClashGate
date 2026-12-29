@@ -339,10 +339,10 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                         <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('集群成员') }}</h2>
                         <div v-if="state.cluster.members.length" class="cg-node-sum">
                           <span class="cg-node-count is-live" :class="{ 'is-zero': !memberCounts.ok }">
-                            <span class="cg-node-dot"></span>{{ t('在线') }} <bdi dir="ltr">{{ memberCounts.ok }}</bdi>
+                            {{ t('在线') }} <bdi dir="ltr">{{ memberCounts.ok }}</bdi>
                           </span>
                           <span v-if="memberCounts.bad" class="cg-node-count is-warn">
-                            <span class="cg-node-dot"></span>{{ t('离线') }} <bdi dir="ltr">{{ memberCounts.bad }}</bdi>
+                            {{ t('离线') }} <bdi dir="ltr">{{ memberCounts.bad }}</bdi>
                           </span>
                         </div>
                       </div>

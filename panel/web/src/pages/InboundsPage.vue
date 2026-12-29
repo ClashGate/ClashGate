@@ -58,7 +58,6 @@ const ipStackLabel = computed(() => {
       >
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
             <h2 class="text-base font-bold text-slate-900">{{ t('订阅链接') }}</h2>
             <span
               class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70"
@@ -140,7 +139,6 @@ const ipStackLabel = computed(() => {
       >
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2.5">
-            <span class="cg-live" :class="state.controller_listening ? 'is-ok' : 'is-warn'"></span>
             <h2 class="text-base font-bold text-slate-900">{{ t('Zashboard 控制面板') }}</h2>
             <span
               class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full tabular-nums"

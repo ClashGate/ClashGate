@@ -1,4 +1,5 @@
 <script setup>
+import { CgSelectLabel } from '../CgSelectLabel.js'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { t } from '../i18n.js'
 import CgIcon from '../CgIcon.vue'
@@ -139,13 +140,13 @@ onMounted(() => {
           <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('入站节点') }}</h2>
           <div class="cg-node-sum">
             <span class="cg-node-count is-live" :class="{ 'is-zero': !nodeCounts.live }" :title="t('当前生效的节点数')">
-              <span class="cg-node-dot"></span>{{ t('运行中') }} <bdi dir="ltr">{{ nodeCounts.live }}</bdi>
+              {{ t('运行中') }} <bdi dir="ltr">{{ nodeCounts.live }}</bdi>
             </span>
             <span v-if="nodeCounts.pending" class="cg-node-count is-pending">
-              <span class="cg-node-dot"></span>{{ t('待应用') }} <bdi dir="ltr">{{ nodeCounts.pending }}</bdi>
+              {{ t('待应用') }} <bdi dir="ltr">{{ nodeCounts.pending }}</bdi>
             </span>
             <span v-if="nodeCounts.down" class="cg-node-count is-down">
-              <span class="cg-node-dot"></span>{{ t('未运行') }} <bdi dir="ltr">{{ nodeCounts.down }}</bdi>
+              {{ t('未运行') }} <bdi dir="ltr">{{ nodeCounts.down }}</bdi>
             </span>
           </div>
         </div>
@@ -193,10 +194,9 @@ onMounted(() => {
                 {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
               </span>
             </div>
-            <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+            <div class="text-xs text-slate-500 tabular-nums flex items-center gap-x-4 gap-y-1 flex-wrap">
               <span>{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ item.port }}</bdi></span>
               <template v-if="!item.pending_delete">
-                <span class="text-slate-300" aria-hidden="true">·</span>
                 <span :title="item.traffic_detail || ''">
                   {{ t('流量') }} <bdi dir="ltr" class="font-mono">{{ item.traffic_display || '0 B' }}</bdi>
                 </span>
@@ -290,7 +290,6 @@ onMounted(() => {
         >
           <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 flex-wrap min-w-0">
-              <span class="cg-live" :class="m.ok ? 'is-ok' : 'is-warn'"></span>
               <span class="font-bold text-sm text-slate-900 cg-wrap">{{ m.name || m.url }}</span>
               <span
                 v-if="m.product === 'singgate'"
@@ -329,10 +328,9 @@ onMounted(() => {
                     {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
                   </span>
                 </div>
-                <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+                <div class="text-xs text-slate-500 tabular-nums flex items-center gap-x-4 gap-y-1 flex-wrap">
                   <span>{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ item.port }}</bdi></span>
                   <template v-if="!item.pending_delete">
-                    <span class="text-slate-300" aria-hidden="true">·</span>
                     <span :title="item.traffic_detail || ''">
                       {{ t('流量') }} <bdi dir="ltr" class="font-mono">{{ item.traffic_display || '0 B' }}</bdi>
                     </span>
@@ -403,9 +401,8 @@ onMounted(() => {
                 <span class="font-bold text-sm text-slate-900 cg-wrap">{{ cn.name }}</span>
                 <span class="cg-node-proto is-live">{{ cn.kind_label || cn.kind }}</span>
               </div>
-              <div class="text-xs text-slate-500 tabular-nums flex items-center gap-2 flex-wrap">
+              <div class="text-xs text-slate-500 tabular-nums flex items-center gap-x-4 gap-y-1 flex-wrap">
                 <span v-if="cn.member_name">{{ cn.member_name }}</span>
-                <span v-if="cn.member_name && cn.port" class="text-slate-300" aria-hidden="true">·</span>
                 <span v-if="cn.port">{{ t('端口') }} <bdi dir="ltr" class="font-mono">{{ cn.port }}</bdi></span>
               </div>
             </div>
@@ -448,7 +445,6 @@ onMounted(() => {
             aria-labelledby="add-node-dialog-title"
             tabindex="-1"
             class="cg-modal-panel cg-nodes-add w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
-            @keydown.esc="closeAddInboundModal"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 flex-wrap">
@@ -474,8 +470,10 @@ onMounted(() => {
                     data-autofocus
                     v-model="inboundForm.kind"
                     name="kind"
+                    aria-describedby="protocol-desc"
                     class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                   >
+                    <CgSelectLabel />
                     <!-- customOnly protocols (VLESS XHTTP) are listed only with the custom server on -->
                     <template v-for="p in PROTOCOLS" :key="p.value">
                       <option v-if="!p.customOnly || state.custom_server_enabled" :value="p.value">
@@ -483,9 +481,8 @@ onMounted(() => {
                       </option>
                     </template>
                   </select>
-                  <p id="protocol-desc" class="mt-2 text-xs font-medium text-emerald-700 flex items-center gap-1.5">
-                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                    <span>{{ currentProtocol.label }}：{{ t(currentProtocol.desc) }}</span>
+                  <p id="protocol-desc" class="mt-2 text-xs leading-5 text-slate-600">
+                    {{ t(currentProtocol.desc) }}
                   </p>
                 </div>
 
@@ -544,6 +541,7 @@ onMounted(() => {
                           name="tuic_cc"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="bbr">{{ t('bbr (默认)') }}</option>
                           <option value="cubic">cubic</option>
                           <option value="new_reno">new_reno</option>
@@ -560,6 +558,7 @@ onMounted(() => {
                           name="tt_cc"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="bbr">{{ t('bbr (默认)') }}</option>
                           <option value="cubic">cubic</option>
                         </select>
@@ -574,6 +573,7 @@ onMounted(() => {
                         name="naive_protocol"
                         class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                       >
+                        <CgSelectLabel />
                         <option value="https">{{ t('HTTPS（默认）') }}</option>
                         <option value="quic">QUIC (HTTP/3)</option>
                       </select>
@@ -588,6 +588,7 @@ onMounted(() => {
                           name="sudoku_udp_mode"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="on">{{ t('TCP + UDP（默认）') }}</option>
                           <option value="off">{{ t('仅 TCP') }}</option>
                           <option value="force">{{ t('仅 QUIC') }}</option>
@@ -602,6 +603,7 @@ onMounted(() => {
                           :disabled="inboundForm.sudoku_udp_mode === 'force'"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 disabled:opacity-60"
                         >
+                          <CgSelectLabel />
                           <option value="0">{{ inboundForm.sudoku_udp_mode === 'force' ? t('仅 QUIC 时不可用') : t('关闭（默认）') }}</option>
                           <option value="1">{{ t('启用') }}</option>
                         </select>
@@ -617,6 +619,7 @@ onMounted(() => {
                           name="mieru_transport"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="TCP">{{ t('TCP (默认)') }}</option>
                           <option value="UDP">UDP</option>
                         </select>
@@ -632,6 +635,7 @@ onMounted(() => {
                           name="http_tls"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="1">{{ state.certs_present ? t('启用 (默认)') : t('启用') }}</option>
                           <option value="0">{{ state.certs_present ? t('不启用') : t('不启用 (默认)') }}</option>
                         </select>
@@ -647,6 +651,7 @@ onMounted(() => {
                           name="socks_tls"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option value="1">{{ state.certs_present ? t('启用 (默认)') : t('启用') }}</option>
                           <option value="0">{{ state.certs_present ? t('不启用') : t('不启用 (默认)') }}</option>
                         </select>
@@ -663,6 +668,7 @@ onMounted(() => {
                           v-model="inboundForm.adv[f.key]"
                           class="cg-input w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                         >
+                          <CgSelectLabel />
                           <option v-for="o in f.options" :key="o.value" :value="o.value">{{ t(o.desc) }}</option>
                         </select>
                         <input

@@ -37,7 +37,7 @@ export async function postForm(url, params, { csrf, signal } = {}) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     data = { ok: false, msg: t('请求异常：{raw}', { raw: `HTTP ${res.status}` }) }
-  } else if (!res.ok) {
+  } else if (!res.ok || ('ok' in data && data.ok !== true)) {
     data.ok = false
   }
   return { res, data, text }

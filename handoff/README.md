@@ -4,6 +4,14 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
+## Unreleased on `test` · 2026-12-30
+
+- Review for the next release. Keep v1.84 as the published version until the release maintainer bumps it.
+- Removed decorative and redundant status dots. Counts, status text, warning colours and protocol borders remain. Node and certificate selects use native customizable pickers on supported desktops and the system picker elsewhere. Regenerate the dark skin and rebuild dist after changing shared styles.
+- Add-node retries use the submitted fields and a five-minute server cache containing only confirmation metadata. Responses are sent outside the mutation lock. Edited drafts survive late replies.
+- Protect converter results, file imports and unsaved DNS token edits from stale responses. Bound state polling and recovery requests. Reject non-boolean success flags.
+- Checked the desktop picker in Chromium across all four themes, Escape handling, Sudoku mode changes and long certificate labels. Other browsers and live VPS upgrades were not exercised.
+
 ## 0. Current status · 2026-12-29 (`v1.84`)
 
 - **Version:** **1.84** on both `test` and `main` (supersedes `1.83`). Next version number: **1.85**.

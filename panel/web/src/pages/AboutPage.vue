@@ -70,7 +70,6 @@ const CREDITS = [
       <p class="text-xs text-slate-500 mt-1">{{ t('最近的重要更新') }}</p>
       <ol class="cg-timeline mt-5">
         <li v-for="(c, i) in CHANGELOG" :key="c.v" class="cg-timeline-item" :class="{ 'is-current': c.v === state.version || (i === 0 && !CHANGELOG.some((x) => x.v === state.version)) }">
-          <span class="cg-timeline-dot" aria-hidden="true"></span>
           <div class="flex items-center gap-2">
             <span class="cg-timeline-ver" dir="ltr">v{{ c.v }}</span>
             <span v-if="c.v === state.version" class="cg-about-tag">{{ t('当前版本') }}</span>

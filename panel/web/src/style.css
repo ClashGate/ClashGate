@@ -600,49 +600,6 @@ html[lang="fa"] textarea.font-mono {
   color: #b04545;
 }
 
-.cg-rail-sep {
-  flex-shrink: 0;
-  width: 3px;
-  height: 3px;
-  border-radius: 999px;
-  background: #c3ccd8;
-}
-
-.cg-live {
-  position: relative;
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.cg-live.is-ok {
-  background: var(--color-green-600, #16a34a);
-}
-
-.cg-live.is-warn {
-  background: #d29a3a;
-}
-
-.cg-live.is-bad {
-  background: #c45c5c;
-}
-
-/* Running: a slow ring says the value is live (off with reduced motion, see below). */
-.cg-live.is-ok::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: inherit;
-  animation: cg-live-ring 2.4s ease-out infinite;
-}
-
-@keyframes cg-live-ring {
-  0% { transform: scale(1); opacity: 0.45; }
-  70%, 100% { transform: scale(2.6); opacity: 0; }
-}
-
 .cg-rail-rate {
   flex-shrink: 0;
   padding: 1px 7px;
@@ -776,12 +733,6 @@ html[lang="fa"] textarea.font-mono {
   font-weight: 650;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cg-live.is-ok::after {
-    display: none;
-  }
-}
-
 /* Inbound list and cluster members (1.56): the header counts the nodes per state; on each row the state is only the
    protocol tag's border, flowing in the state's colour: running green and slow, waiting for Apply Config
    amber, not running rose and fast, so a problem stands out without a status pill per row. */
@@ -832,14 +783,6 @@ html[lang="fa"] textarea.font-mono {
   border-color: var(--color-slate-200);
   background: transparent;
   color: var(--color-slate-500);
-}
-
-.cg-node-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--cg-st);
-  flex-shrink: 0;
 }
 
 /* The border is a gradient under a solid fill (padding-box / border-box). The gradient repeats every
@@ -1060,38 +1003,12 @@ html[lang="fa"] textarea.font-mono {
   background: #e7f6ee;
 }
 .cg-timeline {
-  position: relative;
   display: grid;
-  gap: 18px;
-  padding-inline-start: 22px;
+  gap: 14px;
 }
-.cg-timeline::before {
-  content: "";
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  inset-inline-start: 5px;
-  width: 2px;
-  border-radius: 2px;
-  background: linear-gradient(#cfe0fa, #eef2f7);
-}
-.cg-timeline-item {
-  position: relative;
-}
-.cg-timeline-dot {
-  position: absolute;
-  top: 5px;
-  inset-inline-start: -22px;
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  background: #fff;
-  border: 2px solid #c3d3ea;
-}
-.cg-timeline-item.is-current .cg-timeline-dot {
-  border-color: #1d6fe0;
-  background: #1d6fe0;
-  box-shadow: 0 0 0 4px rgba(29, 111, 224, 0.15);
+.cg-timeline-item + .cg-timeline-item {
+  border-top: 1px solid var(--color-slate-100);
+  padding-top: 14px;
 }
 .cg-timeline-ver {
   font-size: 13px;
@@ -1650,4 +1567,118 @@ textarea.cg-input:focus {
 @keyframes cg-breathe { 50% { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) {
   #cluster-task-overlay .cg-task-logo { animation: none; }
+}
+
+/* Keep the native select's keyboard, type-ahead, touch picker and form semantics. */
+select.cg-input {
+  --cg-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%237789a1' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  appearance: none;
+  cursor: pointer;
+  min-width: 0;
+  padding-block: 0;
+  padding-inline: 12px 38px;
+  line-height: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-image: var(--cg-arrow);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+select.cg-input:dir(rtl) {
+  background-position: left 11px center;
+}
+select.cg-input:disabled {
+  cursor: not-allowed;
+  background-color: var(--color-slate-50);
+  color: var(--color-slate-600);
+}
+@media (forced-colors: active) {
+  select.cg-input {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 12px;
+  }
+}
+
+/* Customizable native pickers live in the top layer, outside scrolling dialogs. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (pointer: fine) and (forced-colors: none) {
+    select.cg-input, select.cg-input::picker(select) {
+      appearance: base-select;
+    }
+    select.cg-input {
+      display: flex;
+      align-items: center;
+      background-image: none;
+      padding-inline-end: 12px;
+      gap: 10px;
+    }
+    select.cg-input > button {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-align: start;
+    }
+    select.cg-input selectedcontent {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    select.cg-input::picker-icon {
+      content: "";
+      margin-inline-start: auto;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      background: var(--cg-arrow) center no-repeat;
+    }
+    select.cg-input:open::picker-icon {
+      transform: rotate(180deg);
+    }
+    select.cg-input::picker(select) {
+      margin-block: 5px;
+      padding: 5px;
+      max-height: min(340px, 45dvh);
+      max-width: calc(100vw - 24px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      border-radius: 15px;
+      border: 1px solid var(--color-slate-200);
+      background-color: #fff;
+      color: var(--color-slate-900);
+      box-shadow: 0 12px 32px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 5%);
+    }
+    select.cg-input option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    select.cg-input option:checked {
+      background: var(--color-emerald-50);
+      color: var(--color-emerald-700);
+      font-weight: 600;
+    }
+    select.cg-input option:is(:hover, :focus-visible) {
+      background: var(--color-slate-100);
+    }
+    select.cg-input option:focus-visible {
+      outline: 2px solid var(--color-emerald-500);
+      outline-offset: -2px;
+    }
+    select.cg-input option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+    }
+  }
 }

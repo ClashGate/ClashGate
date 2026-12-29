@@ -424,6 +424,28 @@ class CustomInboundOptionsTest(unittest.TestCase):
         form.update({"adv_" + k: v for k, v in adv.items()})
         return P.build_inbound(kind, form, self.env, advanced=advanced)
 
+    def test_add_retry_after_client_timeout(self):
+        h = object.__new__(P.Panel)
+        cache = {}
+        form = {"kind": "shadowsocks", "req_id": "retry-id"}
+        lock = threading.Lock()
+        def respond(session, msg, ok=True, detail=""):
+            self.assertFalse(lock.locked())
+            return ok, msg
+        h.respond_mutation = respond
+        save = mock.Mock()
+        with mock.patch.dict(P.cg_http.__dict__, {
+            "LOCK": lock, "_RECENT_ADD_REQS": cache, "save_inbounds": save,
+            "record_pending_reload": mock.Mock(),
+        }):
+            first = h.do_add({}, form)
+            self.assertTrue(first[0], first)
+            at, summary = cache["retry-id"]
+            self.assertEqual(set(summary), {"kind", "name", "port"})
+            cache["retry-id"] = (at - 121, summary)
+            self.assertEqual(h.do_add({}, form), first)
+            save.assert_called_once()
+
     def test_blank_name_and_hysteria2_client(self):
         import cg_config
         hy = self.build("hysteria2", advanced=False)
