@@ -250,7 +250,7 @@ export function useUpdates(p) {
         if (Number(d.rc) === 0) {
           if (d.core_failed) {
             // 1.43: the panel was updated, the Mihomo core could not be (no version info / download failed)
-            showToast(t('面板已升级到 {v}，但 Mihomo 内核这次没有更新成功，可以稍后在首页单独更新内核', { v: d.version || '' }), false)
+            showToast(t('面板已升级到 {v}，但 Mihomo 内核这次没有更新成功，可以稍后在设置中单独更新内核', { v: d.version || '' }), false)
             await reloadSoon(4000, d.version)
             return
           }

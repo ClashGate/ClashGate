@@ -4,9 +4,10 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-31 (`v1.92`)
+## 0. Current status · 2026-12-31 (`v1.93`)
 
-- **Version:** **1.92** on both `test` and `main` (supersedes `1.91`). Next version number: **1.93**.
+- **Version:** **1.93** on both `test` and `main` (supersedes `1.92`). Next version number: **1.94**.
+- **What shipped in `v1.93`** — Status waves follow the existing core tone. The traffic card keeps cumulative totals and shows only download speed. `DownloadRate.vue` opens `/api/download-rate` (session-authenticated SSE, 12 concurrent streams per panel, reconnect after 120 samples) on the visible home page when the controller is listening. Only the `down` counter from Mihomo's local `/traffic` stream is forwarded. If samples are unavailable, the card falls back to the average between state refreshes. The version card now shows the panel and channel over animated SVG contours. Core updates remain in Settings. Rebuilt all themes and verified local Mihomo traffic, tab visibility, reduced motion and responsive layouts.
 - **What shipped in `v1.92`** — The new panel unit runs `certctl.sh post-update` so even an upgrade started by the older CLI checks the deployed pair. Under the certificate lock, the first start on a newer version resets only the matching three-failure pause and queues normal automatic renewal for a paused, invalid or temporary certificate. The timer can resume a missed migration. Keep `.cert-checked-version` in the installation root across restarts. A failed retry still backs off and pauses after three attempts. Manual certificates, internal TLS and no-cert installs are excluded.
 - **Cluster join** — Confirmation describes the two-way outbound changes without displaying the URL. The form retains errors until edited and clears the password. If the start response is lost, the task changes or three consecutive status requests fail, the UI asks the user to check membership before retrying.
 - **What shipped in `v1.91`** — Certificate deployment stages and validates the exact files to be installed, retains the previous key until the certificate rename succeeds, and reports failed copies, renames, ACME installs and Mihomo restarts. Failed deployment no longer counts as successful renewal or triggers stale-record cleanup. Controller recovery uses the same validated deployment path. ShellCheck warnings now fail the test runner instead of being ignored by an AND list.
@@ -100,6 +101,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.93` | Animate home status and panel version cards, stream download speed and show recent traffic history. |
 | `1.92` | Resume paused certificate renewal on upgrade and keep cluster join errors visible. |
 | `1.91` | Report certificate deployment failures, roll back partial writes and validate restored pairs. |
 | `1.90` | Hotfix `scripts/certctl.sh` `pubkey_sum` stdin redirect (`</dev/null`) that caused false cert/key mismatch on deploy; added deploy regression test. |

@@ -223,6 +223,7 @@ from cg_mcp import McpRoutesMixin
 
 
 _YAML_SLOTS = threading.BoundedSemaphore(2)
+_RATE_SLOTS = threading.BoundedSemaphore(12)
 
 
 def _core_yaml(raw, *, as_json=False):
@@ -772,6 +773,50 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
     def check_csrf(self, s, form):
         return hmac.compare_digest(form.get("csrf", ""), s["csrf"])
 
+    def _download_rate(self, tok):
+        """Forward only the current download rate. EventSource reconnects through session auth."""
+        from cg_cluster import _controller_requests
+        from http.client import HTTPException
+        from urllib.request import urlopen
+
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            if getattr(self, "_refresh_cookie", ""):
+                self.send_header("Set-Cookie", self._refresh_cookie)
+            self.end_headers()
+            self.wfile.write(b"retry: 15000\n\n")
+            for req, ctx in _controller_requests("GET", "/traffic"):
+                try:
+                    stream = urlopen(req, context=ctx, timeout=3)
+                except (OSError, HTTPException):
+                    continue
+                with stream:
+                    # Limit each connection's lifetime, including behind buffering reverse proxies.
+                    for i in range(120):
+                        raw = stream.readline(1024)
+                        if not raw.endswith(b"\n"):
+                            return
+                        sample = json.loads(raw)
+                        down = sample.get("down") if isinstance(sample, dict) else None
+                        if type(down) is not int or not 0 <= down < 2**63:
+                            return
+                        if tok != "preview":
+                            with _SESSION_LOCK:
+                                if self.sessions.get(tok, {}).get("exp", 0) <= time.time():
+                                    return
+                        if i == 0:
+                            self.wfile.write(b"retry: 1000\n\n")
+                        self.wfile.write(f"data: {down}\n\n".encode())
+                return
+        except (OSError, ValueError, HTTPException):
+            return
+
     # -- routes
     def do_GET(self):
         path = urlparse(self.path).path
@@ -839,6 +884,13 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.send(200, self.dashboard(s, initial_tab="cluster"))
         if path == "/api/backup":
             return self.do_backup_export(s)
+        if path == "/api/download-rate":
+            if not _RATE_SLOTS.acquire(blocking=False):
+                return self.send(204, b"", "text/event-stream")
+            try:
+                return self._download_rate(tok)
+            finally:
+                _RATE_SLOTS.release()
         if path == "/api/state":
             return self.send(200, json.dumps(self.build_client_state(s), ensure_ascii=False), "application/json; charset=utf-8")
         if path == "/api/upgrade-status":
