@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, defineAsyncComponent } from 'vue'
+import { computed, ref, defineAsyncComponent, onMounted, onUnmounted } from 'vue'
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
@@ -81,6 +81,9 @@ const operation = computed(() => {
 })
 const loginPwRevealed = ref(false)
 const loginSubmitting = ref(false)
+const resetLoginSubmitting = () => { loginSubmitting.value = false }
+onMounted(() => window.addEventListener('pageshow', resetLoginSubmitting))
+onUnmounted(() => window.removeEventListener('pageshow', resetLoginSubmitting))
 
 const navItems = computed(() => [
   { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
@@ -245,17 +248,22 @@ const navItems = computed(() => [
             <button
               v-if="toast.detail"
               type="button"
-              class="shrink-0 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              class="shrink-0 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
               :aria-label="t('关闭')"
               @click="closeToast"
-            >✕</button>
+            ><CgIcon name="x" :size="14" /></button>
           </div>
-          <pre
-            v-if="toast.detail && toast.open"
-            id="cg-toast-detail"
-            dir="ltr"
-            class="mt-2.5 max-h-48 overflow-auto rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] leading-relaxed text-slate-700 font-mono whitespace-pre-wrap break-all text-start"
-          >{{ toast.detail }}</pre>
+          <Transition name="cg-collapse">
+            <div v-if="toast.detail && toast.open" class="cg-collapse-body">
+              <div>
+                <pre
+                  id="cg-toast-detail"
+                  dir="ltr"
+                  class="mt-2.5 max-h-48 overflow-auto rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] leading-relaxed text-slate-700 font-mono whitespace-pre-wrap break-all text-start"
+                >{{ toast.detail }}</pre>
+              </div>
+            </div>
+          </Transition>
         </div>
       </transition>
     </Teleport>
@@ -277,7 +285,7 @@ const navItems = computed(() => [
           class="cg-modal-panel w-full max-w-md bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4">
           <div class="flex items-center justify-between gap-2">
             <h3 id="rename-dialog-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('重命名') }}</h3>
-            <button type="button" @click="closeRenameDialog" class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer" :aria-label="t('关闭')">✕</button>
+            <button type="button" @click="closeRenameDialog" class="cg-modal-close" :aria-label="t('关闭')"><CgIcon name="x" :size="16" /></button>
           </div>
           <label class="block text-xs font-medium text-slate-500">{{ t('新名称') }}
             <input id="rename-input" data-autofocus v-model="renameDialog.name" @keydown.enter.prevent="acceptRenameDialog" @keydown.esc="closeRenameDialog" class="cg-input mt-1 w-full h-10 px-3 rounded-xl border border-slate-200 text-sm" />
@@ -351,10 +359,10 @@ const navItems = computed(() => [
               <button
                 type="button"
                 @click="closeConfirmDialog"
-                class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer"
+                class="cg-modal-close"
                 :aria-label="t('关闭')"
               >
-                ✕
+                <CgIcon name="x" :size="16" />
               </button>
             </div>
             <p class="text-sm text-slate-600 leading-relaxed cg-wrap whitespace-pre-line select-text">{{ confirmDialog.message }}</p>
@@ -411,10 +419,10 @@ const navItems = computed(() => [
             <button
               type="button"
               @click="closePasswordModal"
-              class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer"
+              class="cg-modal-close"
               :aria-label="t('关闭')"
             >
-              ✕
+              <CgIcon name="x" :size="16" />
             </button>
           </div>
 
@@ -501,10 +509,10 @@ const navItems = computed(() => [
             <button
               type="button"
               @click="showSubQrModal = false"
-              class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer"
+              class="cg-modal-close"
               :aria-label="t('关闭')"
             >
-              ✕
+              <CgIcon name="x" :size="16" />
             </button>
           </div>
           <div class="flex flex-col items-center gap-3 py-2">
@@ -637,7 +645,8 @@ const navItems = computed(() => [
     <!-- Main Container -->
     <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6 flex-1">
       <!-- Status strip: homepage only -->
-      <div v-show="activeTab === 'inbounds'" class="space-y-3">
+      <Transition name="cg-tab">
+        <div v-show="activeTab === 'inbounds'" class="space-y-3">
         <div class="cg-rail">
           <!-- Runtime status: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
@@ -719,64 +728,76 @@ const navItems = computed(() => [
         </div>
 
         <!-- Certificate problem only (temporary / missing / expiring): the fix is on the HTTPS Certs page. -->
-        <button
-          v-if="certAlert"
-          id="cert-alert"
-          type="button"
-          class="w-full flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-start text-sm text-amber-900 hover:bg-amber-100/70 transition cursor-pointer"
-          @click="selectTab('certs')"
-        >
-          <span class="flex items-center gap-2 min-w-0">
-            <CgIcon name="shield" :size="15" />
-            <span class="cg-wrap">{{ certAlert }}</span>
-          </span>
-          <span class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold">{{ t('去处理') }}<CgIcon name="chevron" :size="13" class="rtl:rotate-180" /></span>
-        </button>
+        <Transition name="cg-collapse">
+          <div v-if="certAlert" class="cg-collapse-body">
+            <div>
+              <button
+                id="cert-alert"
+                type="button"
+                class="w-full flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-start text-sm text-amber-900 hover:bg-amber-100/70 transition cursor-pointer"
+                @click="selectTab('certs')"
+              >
+                <span class="flex items-center gap-2 min-w-0">
+                  <CgIcon name="shield" :size="15" />
+                  <span class="cg-wrap">{{ certAlert }}</span>
+                </span>
+                <span class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold">{{ t('去处理') }}<CgIcon name="chevron" :size="13" class="rtl:rotate-180" /></span>
+              </button>
+            </div>
+          </div>
+        </Transition>
 
         <Transition name="cg-collapse">
           <div
             v-if="state.pending_reload_count > 0"
             id="pending-reload-diff-panel"
-            class="rounded-2xl border px-4 py-3.5 text-xs space-y-2.5 bg-amber-50/90 border-amber-200/90 text-amber-950"
+            class="cg-collapse-body"
           >
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="font-semibold flex items-center gap-2">
-                <span>{{ t('待生效变更明细') }}（{{ state.pending_reload_count }}）</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <button
-                  id="discard-pending-btn"
-                  type="button"
-                  :disabled="busyKey === '/action/discard-pending' || busyKey === '/action/reload'"
-                  @click="confirmDiscardPending"
-                  class="px-3 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-rose-50 text-rose-600 border border-rose-200/90 disabled:opacity-50 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
-                >
-                  <CgSpinner v-if="busyKey === '/action/discard-pending'" :size="13" inherit />{{ busyKey === '/action/discard-pending' ? t('丢弃中…') : t('丢弃草稿') }}
-                </button>
-                <button
-                  type="button"
-                  :disabled="busyKey === '/action/reload' || busyKey === '/action/discard-pending'"
-                  @click="applyConfig"
-                  class="cg-btn-primary px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50 cursor-pointer inline-flex items-center justify-center gap-1.5"
-                >
-                  <CgSpinner v-if="busyKey === '/action/reload'" :size="13" light />{{ busyKey === '/action/reload' ? t('应用中…') : t('应用配置') }}
-                </button>
-              </div>
-            </div>
-            <div v-if="state.pending_reload_items && state.pending_reload_items.length > 0" class="space-y-1">
+            <div>
               <div
-                v-for="(it, idx) in state.pending_reload_items"
-                :key="idx"
-                class="px-3 py-1.5 rounded-xl bg-white/95 border border-amber-200/60 text-slate-800"
+                class="rounded-2xl border px-4 py-3.5 text-xs space-y-2.5 bg-amber-50/90 border-amber-200/90 text-amber-950"
               >
-                {{ formatPendingItem(it) }}
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="font-semibold flex items-center gap-2">
+                    <span>{{ t('待生效变更明细') }}（{{ state.pending_reload_count }}）</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button
+                      id="discard-pending-btn"
+                      type="button"
+                      :disabled="busyKey === '/action/discard-pending' || busyKey === '/action/reload'"
+                      @click="confirmDiscardPending"
+                      class="px-3 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-rose-50 text-rose-600 border border-rose-200/90 disabled:opacity-50 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    >
+                      <CgSpinner v-if="busyKey === '/action/discard-pending'" :size="13" inherit />{{ busyKey === '/action/discard-pending' ? t('丢弃中…') : t('丢弃草稿') }}
+                    </button>
+                    <button
+                      type="button"
+                      :disabled="busyKey === '/action/reload' || busyKey === '/action/discard-pending'"
+                      @click="applyConfig"
+                      class="cg-btn-primary px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50 cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    >
+                      <CgSpinner v-if="busyKey === '/action/reload'" :size="13" light />{{ busyKey === '/action/reload' ? t('应用中…') : t('应用配置') }}
+                    </button>
+                  </div>
+                </div>
+                <div v-if="state.pending_reload_items && state.pending_reload_items.length > 0" class="space-y-1">
+                  <div
+                    v-for="(it, idx) in state.pending_reload_items"
+                    :key="idx"
+                    class="px-3 py-1.5 rounded-xl bg-white/95 border border-amber-200/60 text-slate-800"
+                  >
+                    {{ formatPendingItem(it) }}
+                  </div>
+                </div>
+                <div v-else class="text-slate-500">{{ t('暂无待生效的变更') }}</div>
               </div>
             </div>
-            <div v-else class="text-slate-500">{{ t('暂无待生效的变更') }}</div>
           </div>
         </Transition>
 
-      </div>
+        </div>
+      </Transition>
 
       <nav class="cg-mobile-nav lg:hidden" :aria-label="t('导航')">
         <button
@@ -827,20 +848,22 @@ const navItems = computed(() => [
     </div>
   </div>
   <Teleport to="body">
-    <div v-if="langOpen" class="cg-lang-menu" :style="langMenuStyle" role="listbox" :aria-label="t('语言')">
-      <button
-        v-for="code in LANGS"
-        :key="code"
-        type="button"
-        role="option"
-        class="cg-lang-item"
-        :class="{ 'is-active': lang === code }"
-        :aria-selected="lang === code ? 'true' : 'false'"
-        @click="pickLang(code)"
-      >
-        <span dir="auto">{{ langLabel(code) }}</span>
-        <CgIcon v-if="lang === code" name="check" :size="14" />
-      </button>
-    </div>
+    <Transition name="cg-pop">
+      <div v-if="langOpen" class="cg-lang-menu" :style="langMenuStyle" role="listbox" :aria-label="t('语言')">
+        <button
+          v-for="code in LANGS"
+          :key="code"
+          type="button"
+          role="option"
+          class="cg-lang-item"
+          :class="{ 'is-active': lang === code }"
+          :aria-selected="lang === code ? 'true' : 'false'"
+          @click="pickLang(code)"
+        >
+          <span dir="auto">{{ langLabel(code) }}</span>
+          <CgIcon v-if="lang === code" name="check" :size="14" />
+        </button>
+      </div>
+    </Transition>
   </Teleport>
 </template>

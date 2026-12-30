@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, watch } from 'vue'
 import { t } from '../i18n.js'
-import { formatFetchError, postForm } from './api.js'
+import { formatFetchError, postForm, timeoutSignal } from './api.js'
 
 export function useConverter(p) {
   const { busyKey, showToast, state } = p
@@ -59,7 +59,7 @@ export function useConverter(p) {
     }
     busyKey.value = `convert-${mode}`
     try {
-      const { res, data, unauthorized } = await postForm('/api/convert-readable', { raw }, { csrf: state.csrf })
+      const { res, data, unauthorized } = await postForm('/api/convert-readable', { raw }, { csrf: state.csrf, signal: timeoutSignal(30000) })
       if (unauthorized || submitted !== revision) return
       if (!res.ok || !data || !data.ok) {
         converterError.value = (data && data.msg) || t('配置解析失败，请检查格式是否正确')

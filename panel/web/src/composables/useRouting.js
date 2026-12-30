@@ -35,14 +35,16 @@ export function useRouting(p) {
       showToast(check.msg, false)
       return
     }
+    const submittedName = createRoutingForm.name
+    const submittedRules = createRoutingForm.rules_raw
     const res = await postAction(
       '/routing/add',
-      { name, rules_raw: createRoutingForm.rules_raw },
+      { name, rules_raw: submittedRules },
       'routing-add',
     )
     if (res && res.ok) {
-      createRoutingForm.name = ''
-      createRoutingForm.rules_raw = ''
+      if (createRoutingForm.name === submittedName) createRoutingForm.name = ''
+      if (createRoutingForm.rules_raw === submittedRules) createRoutingForm.rules_raw = ''
     }
   }
 
@@ -62,10 +64,12 @@ export function useRouting(p) {
       showToast(urlCheck.msg, false)
       return
     }
+    const submittedName = importRoutingForm.name
+    const submittedUrl = importRoutingForm.url
     const res = await postAction('/routing/import', { name, url }, 'routing-import')
     if (res && res.ok) {
-      importRoutingForm.name = ''
-      importRoutingForm.url = ''
+      if (importRoutingForm.name === submittedName) importRoutingForm.name = ''
+      if (importRoutingForm.url === submittedUrl) importRoutingForm.url = ''
     }
   }
 
@@ -159,8 +163,13 @@ export function useRouting(p) {
       showToast(urlCheck.msg, false)
       return
     }
+    const submittedProvider = routingProvForm.provider
+    const submittedUrl = routingProvForm.url
     const res = await postAction('/routing/provider/add', { id: g.id, provider, url }, 'routing-prov-add')
-    if (res && res.ok) { routingProvForm.provider = ''; routingProvForm.url = '' }
+    if (res && res.ok) {
+      if (routingProvForm.provider === submittedProvider) routingProvForm.provider = ''
+      if (routingProvForm.url === submittedUrl) routingProvForm.url = ''
+    }
   }
 
   function deleteRoutingProvider(g, p) {

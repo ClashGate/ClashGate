@@ -200,6 +200,10 @@ html[data-theme="dark"] .cg-rail-cell {
   border: 1px solid #23272f;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.108) inset, 0 1px 2px rgba(0, 0, 0, 0.088), 0 10px 26px -22px rgba(22, 48, 86, 0.22);
 }
+html[data-theme="dark"] .cg-rail-cell:hover {
+  border-color: #28313d;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.108) inset, 0 2px 6px rgba(0, 0, 0, 0.11), 0 14px 28px -22px rgba(22, 48, 86, 0.28);
+}
 html[data-theme="dark"] .cg-rail-cell.tone-ok {
   border-color: #202a35;
 }
@@ -410,6 +414,13 @@ html[data-theme="dark"] .cg-btn-secondary:hover:not(:disabled) {
 html[data-theme="dark"] .cg-btn-danger {
   background: #15191e;
 }
+html[data-theme="dark"] .cg-modal-close {
+  color: #4e5b6e;
+}
+html[data-theme="dark"] .cg-modal-close:hover:not(:disabled) {
+  color: #91a1b7;
+  background-color: #1a1f24;
+}
 html[data-theme="dark"] .cg-tool.is-update {
   background: #1d6fe0;
   border-color: #1558b8;
@@ -436,6 +447,9 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb,
 html[data-theme="dark"] .cg-actions::-webkit-scrollbar-thumb,
 html[data-theme="dark"] .cg-mobile-nav::-webkit-scrollbar-thumb {
   background: rgba(141, 155, 173, 0.35);
+}
+html[data-theme="dark"] .cg-skeleton {
+  background: linear-gradient(90deg, #1d2126 25%, #22282f 50%, #1d2126 75%);
 }
 html[data-theme="dark"] .cg-btn-primary:hover:not(:disabled) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.024),
@@ -493,10 +507,14 @@ html[data-theme="dark"] .cg-app button.bg-white.border {
 html[data-theme="dark"] .cg-qr-box {
   background-color: #15191e;
 }
+html[data-theme="dark"] select.cg-input {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.088);
+}
 @supports (appearance: base-select) and selector(::picker(select)) {
 @media (pointer: fine) and (forced-colors: none) {
 html[data-theme="dark"] select.cg-input::picker(select) {
   background-color: #15191e;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.308), 0 2px 6px rgba(0, 0, 0, 0.11);
 }
 }
 }
@@ -544,10 +562,8 @@ html[data-theme="dark"] .bg-rose-600 {
 html[data-theme="dark"] .bg-rose-600:hover:not(:disabled) {
   background-color: #be123c;
 }
-html[data-theme="dark"] .cg-file-input::file-selector-button {
-  background-color: var(--color-slate-100);
-  color: var(--color-slate-700);
-}
-html[data-theme="dark"] .cg-file-input:hover::file-selector-button {
-  background-color: var(--color-slate-200);
+html[data-theme="dark"] .cg-surface,
+html[data-theme="dark"] .cg-surface-emerald,
+html[data-theme="dark"] .cg-modal-panel {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 34px -20px rgba(0, 0, 0, 0.65);
 }

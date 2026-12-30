@@ -1493,6 +1493,8 @@ def _sync_custom_conf_listeners(nodes: list, inbounds: list):
         st = load_cluster()
         l_body = (render_reality(nodes) + dump_yaml_proxies([i["listener"] for i in inbounds])
                   + dump_yaml_proxies(cluster_listeners(st)))
+        if ipv6_bind():
+            l_body = ipv6_listen(l_body)
         new_block = ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n"
         updated = replace_top_level_yaml_section(raw, "listeners", new_block)
         atomic_write(CUSTOM_CONF, updated, 0o640)

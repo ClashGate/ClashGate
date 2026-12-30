@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed, watch } from 'vue'
 import { t } from '../i18n.js'
-import { getJson, postForm } from './api.js'
+import { getJson, postForm, timeoutSignal } from './api.js'
 
 export function useCerts(p) {
   const { applyServerState, busyKey, guardBusy, maskAllSensitive, openConfirmDialog, postAction, showToast, state } = p
@@ -13,6 +13,7 @@ export function useCerts(p) {
     cf_token: state.cf_token || '',
   })
   const certRegenLock = ref(false)
+  const showCertGuide = ref(false)
 
   const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/
   function isIpHost(raw) {
@@ -112,7 +113,7 @@ export function useCerts(p) {
     try {
       const { data, unauthorized } = await postForm('/action/cert-select', {
         cert_mode: 'manual', preview: '1', ...await manualPayload(),
-      }, { csrf: state.csrf, signal: AbortSignal.timeout(15000) })
+      }, { csrf: state.csrf, signal: timeoutSignal(15000) })
       if (unauthorized || rev !== manual.revision) return
       if (!data?.ok) return showToast(data?.msg || t('操作失败'), false)
       manual.preview = data
@@ -148,7 +149,7 @@ export function useCerts(p) {
       await new Promise((r) => setTimeout(r, 1500))
       let d = null
       try {
-        const { data, unauthorized } = await getJson('/api/cert-task-status', { signal: AbortSignal.timeout(10000) })
+        const { data, unauthorized } = await getJson('/api/cert-task-status', { signal: timeoutSignal(10000) })
         if (unauthorized) return false
         if (!data) continue
         d = data
@@ -206,7 +207,7 @@ export function useCerts(p) {
     try {
       let data = null
       try {
-        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: AbortSignal.timeout(15000) })
+        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: timeoutSignal(15000) })
         if (r.unauthorized) return false
         data = r.data
       } catch {
@@ -234,6 +235,7 @@ export function useCerts(p) {
         headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
         credentials: 'same-origin',
         cache: 'no-store',
+        signal: timeoutSignal(10000),
       })
       if (!res.ok) return
       const d = await res.json()
@@ -278,9 +280,7 @@ export function useCerts(p) {
     if (certTokenOnly.value) {
       const tok = certModeForm.cf_token.trim()
       maskAllSensitive()
-      certRegenLock.value = true
       postAction('/action/cert-token', { cf_token: tok }, '/action/cert-token').finally(() => {
-        certRegenLock.value = false
         maskAllSensitive()
       })
       return
@@ -321,8 +321,10 @@ export function useCerts(p) {
 
   return {
     isIpHost,
+    dirOf,
     certModeForm,
     certRegenLock,
+    showCertGuide,
     certModeValue,
     certIsIp,
     certWarnDays,

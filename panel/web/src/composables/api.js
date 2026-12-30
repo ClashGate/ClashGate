@@ -1,6 +1,10 @@
 // Shared panel HTTP helpers. postAction in usePanel.js wraps postForm with UI state.
 import { t } from '../i18n.js'
 
+export function timeoutSignal(ms) {
+  return typeof globalThis.AbortSignal?.timeout === 'function' ? globalThis.AbortSignal.timeout(ms) : undefined
+}
+
 export function formatFetchError(err) {
   const raw = String((err && err.message) || err || '')
   if (/NetworkError|Failed to fetch|Load failed|network/i.test(raw)) {

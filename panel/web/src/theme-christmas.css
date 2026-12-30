@@ -142,6 +142,14 @@ html[data-theme="christmas"] .cg-top::after {
   opacity: 0.95;
 }
 
+@media (min-width: 1024px) {
+  /* Clear the 13px hanging string lights under the desktop topbar. */
+  html[data-theme="christmas"] #cg-toast { top: 5.25rem; }
+}
+html[data-theme="christmas"] .cg-dir-up {
+  color: var(--cgx-green);
+}
+
 @media (max-width: 1023px) {
   /* room for the candy-cane stripe and the Santa hat above the mobile logo */
   html[data-theme="christmas"] .cg-topbar { padding-top: 18px; }

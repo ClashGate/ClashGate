@@ -27,6 +27,7 @@ import {
   Cpu,
   Globe,
   Clock,
+  X,
 } from '@lucide/vue'
 
 const icons = {
@@ -58,6 +59,7 @@ const icons = {
   cpu: Cpu,
   globe: Globe,
   clock: Clock,
+  x: X,
 }
 
 defineProps({

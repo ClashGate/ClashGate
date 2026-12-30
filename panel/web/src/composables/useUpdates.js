@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, computed } from 'vue'
 import { t } from '../i18n.js'
-import { getJson, postForm } from './api.js'
+import { getJson, postForm, formatFetchError, timeoutSignal } from './api.js'
 
 export function useUpdates(p) {
   const { applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, showToast, showVersionPanel, state } = p
@@ -100,25 +100,41 @@ export function useUpdates(p) {
     if (guardBusy()) return
     busyKey.value = '/action/update-core'
     try {
+      let sawRunning = false
+      let startErr = null
       try {
-        const { data: startData, unauthorized } = await postForm('/action/update-core', { async: '1' }, { csrf: state.csrf })
+        const { data: startData, unauthorized } = await postForm(
+          '/action/update-core',
+          { async: '1' },
+          { csrf: state.csrf, signal: timeoutSignal(15000) }
+        )
         if (unauthorized) return
         if (startData && startData.running === false) {
           if (startData.state) applyServerState(startData.state)
           showToast(startData.msg || (startData.ok ? t('内核更新成功') : t('更新内核失败')), !!startData.ok)
           return
         }
-      } catch {
-        // Fall through to poll /api/update-core-status
+        if (startData && startData.running === true) sawRunning = true
+      } catch (e) {
+        startErr = e
+        // Fall through to poll /api/update-core-status in case the request reached the server
       }
 
       const deadline = Date.now() + 180000
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1200))
         try {
-          const { data: pollData, unauthorized } = await getJson('/api/update-core-status')
+          const { data: pollData, unauthorized } = await getJson('/api/update-core-status', { signal: timeoutSignal(10000) })
           if (unauthorized) return
+          if (pollData && pollData.running === true) {
+            sawRunning = true
+            continue
+          }
           if (pollData && pollData.running === false) {
+            if (!sawRunning) {
+              showToast(startErr ? formatFetchError(startErr) : t('更新内核失败'), false)
+              return
+            }
             if (pollData.state) applyServerState(pollData.state)
             showToast(pollData.msg || (pollData.ok ? t('内核更新成功') : t('更新内核失败')), !!pollData.ok)
             return
@@ -173,6 +189,7 @@ export function useUpdates(p) {
         headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
         credentials: 'same-origin',
         cache: 'no-store',
+        signal: timeoutSignal(10000),
       })
       if (!res.ok) return
       const d = await res.json()
@@ -211,6 +228,7 @@ export function useUpdates(p) {
             headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
             credentials: 'same-origin',
             cache: 'no-store',
+            signal: timeoutSignal(10000),
           })
           if (res.status === 401) { reloading = true; window.location.reload(); return }
           if (!res.ok) { sawDown = true; continue }

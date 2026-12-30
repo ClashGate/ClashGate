@@ -63,7 +63,8 @@ def _resolve_dir(dir_name, root=None):
             if not f.is_file() or f.suffix.lower() not in ('.pem', '.crt', '.cer', '.key'):
                 continue
             try:
-                head = f.read_bytes()[:4096]
+                with f.open('rb') as fp:
+                    head = fp.read(4096)
             except OSError:
                 continue
             if cert_path is None and b'-----BEGIN CERTIFICATE-----' in head and 'key' not in f.name.lower():

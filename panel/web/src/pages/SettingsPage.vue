@@ -344,16 +344,16 @@ const {
                   <button
                     type="button"
                     @click="closeMcpModal"
-                    class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer shrink-0"
+                    class="cg-modal-close shrink-0"
                     :aria-label="t('关闭')"
-                  >✕</button>
+                  ><CgIcon name="x" :size="16" /></button>
                 </div>
 
                 <div class="space-y-3">
                   <div>
                     <div class="text-xs font-medium text-slate-500 mb-1.5">{{ t('接口地址：') }}</div>
                     <div class="flex items-center gap-2">
-                      <code id="mcp-url" dir="ltr" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 font-mono text-xs break-all">{{ state.mcp_url }}</code>
+                      <code id="mcp-url" dir="ltr" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#f5f8fd] border border-emerald-100 text-slate-700 font-mono text-xs break-all">{{ state.mcp_url }}</code>
                       <button
                         type="button"
                         class="cg-btn-sm cg-btn-secondary shrink-0"
@@ -374,10 +374,10 @@ const {
                         role="button"
                         :aria-expanded="mcpTokenRevealed ? 'true' : 'false'"
                         @click="revealMcpToken"
-                        @keydown.enter.prevent="mcpTokenRevealed = !mcpTokenRevealed"
-                        @keydown.space.prevent="mcpTokenRevealed = !mcpTokenRevealed"
+                        @keydown.enter.prevent="state.mcp_token && (mcpTokenRevealed = !mcpTokenRevealed)"
+                        @keydown.space.prevent="state.mcp_token && (mcpTokenRevealed = !mcpTokenRevealed)"
                         @blur="mcpTokenRevealed = false"
-                        class="cg-input flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50/60 font-mono text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
+                        class="cg-input flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#f5f8fd] hover:bg-emerald-50/50 border border-emerald-100 font-mono text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
                         :class="mcpTokenRevealed ? 'text-slate-800 break-all select-all' : 'text-slate-500 tracking-widest select-none'"
                       >
                         <span class="min-w-0" :class="mcpTokenRevealed ? '' : 'truncate'">{{ mcpTokenRevealed ? state.mcp_token : '••••••••••••••••••••••••' }}</span>

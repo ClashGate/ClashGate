@@ -606,7 +606,10 @@ def custom_conf_with_cluster(raw: str, old_names: set = None, renames: dict = No
            if not (isinstance(x, dict) and str(x.get("name") or "").startswith(CLUSTER_LISTENER_PREFIX))]
     prox = [p for p in (prox if isinstance(prox, list) else [])
             if not (isinstance(p, dict) and (str(p.get("name") or "") in drop or is_cluster_outbound(p.get("name"))))]
-    l_body = dump_yaml_proxies(lst + cluster_listeners(st))
+    cl_lst = cluster_listeners(st)
+    if ipv6_bind():
+        cl_lst = [dict(x, listen="::") if x.get("listen") == "0.0.0.0" else x for x in cl_lst]
+    l_body = dump_yaml_proxies(lst + cl_lst)
     p_body = dump_yaml_proxies(prox + [cluster_proxy_from_link(l) for l in st["links"] if l.get("product") != "singgate"])
     raw = replace_top_level_yaml_section(raw, "listeners", ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n")
     return replace_top_level_yaml_section(raw, "proxies", ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n")
@@ -1294,7 +1297,7 @@ def refresh_cluster_fragments() -> bool:
             # where an IPv6-only server listens on "::" (assemble_config -> ipv6_listen).
             custom = is_custom_config_mode()
             live_want = want
-            if not custom and ipv6_bind():
+            if ipv6_bind():
                 live_want = ([dict(x, listen="::") if x.get("listen") == "0.0.0.0" else x for x in want[0]], want[1])
             with open(CUSTOM_CONF if custom else CONF) as f:
                 stale = _conf_cluster_entries(f.read()) != live_want
@@ -1700,10 +1703,11 @@ def cluster_sync() -> dict:
         for m in mem:
             if is_removed(m):
                 l = _link_by(load_cluster(), instance=holder)
-                try:
-                    cluster_call(l, "/api/cluster/forget", {"target": m["instance"]})
-                except ClusterError:
-                    pass
+                if l:
+                    try:
+                        cluster_call(l, "/api/cluster/forget", {"target": m["instance"]})
+                    except ClusterError:
+                        pass
         views[holder] = [m for m in mem if not is_removed(m)]
     # A newer link to a removed panel means somebody added it back: the tombstone no longer applies.
     revived = {m["instance"] for mem in views.values() for m in mem if m["instance"] in removed}

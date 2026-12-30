@@ -1181,15 +1181,19 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         return self.redirect("/", self._session_cookie(tok))
 
     def do_discard_pending(self, s):
+        err = None
         with LOCK:
             try:
                 discard_pending_reload()
             except Exception as e:
-                return self.respond_mutation(s, f"丢弃草稿失败：{e}", False)
-            try:
-                refresh_template_if_flagged()   # an update that waited for the drafts lands now
-            except Exception as e:
-                sys.stderr.write(f"template refresh failed: {e}\n")
+                err = f"丢弃草稿失败：{e}"
+            if err is None:
+                try:
+                    refresh_template_if_flagged()   # an update that waited for the drafts lands now
+                except Exception as e:
+                    sys.stderr.write(f"template refresh failed: {e}\n")
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         run_snell_migration()
         return self.respond_mutation(s, "已丢弃待应用草稿", True)
 
@@ -1217,6 +1221,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             updates["update_channel"] = ch
         if not updates:
             return self.respond_mutation(s, "设置项无效", False)
+        early_resp = None
         with LOCK:
             if updates.get("custom_server_enabled") is False and is_custom_config_mode():
                 # 1.47: two separate modes. The default mode comes back as it was before custom mode;
@@ -1225,25 +1230,30 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     used = disable_custom_config()
                     clear_pending_reload()
                 except Exception as e:
-                    return self.respond_mutation(s, f"切换回默认服务端模板失败：{e}", False)
-                save_panel_settings({"custom_server_enabled": False})
-                updates.pop("custom_server_enabled")
-                if not updates:
-                    if used == "reset":
-                        return self.respond_mutation(s, "已关闭自定义服务端。没有可用的默认模式配置，已生成新的 VlessReality 节点（分流组保持不变），请在客户端更新订阅。", True)
-                    if used == "reset-all":
-                        return self.respond_mutation(s, "已关闭自定义服务端。默认模式配置无法使用，已恢复默认服务端模板并生成新的 VlessReality 节点，请在客户端更新订阅。", True)
-                    return self.respond_mutation(s, "已关闭自定义服务端，默认模式已恢复成开启自定义服务端之前的样子。", True)
-            if updates.get("mcp_enabled") and not load_panel_settings().get("mcp_token"):
-                updates["mcp_token"] = secrets.token_urlsafe(32)
-            if "update_channel" in updates:
-                apply_update_channel_env(updates["update_channel"])
-                # Keep other toggles if sent together.
-                other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token", "node_name", "telemetry_enabled") if k in updates}
-                if other:
-                    save_panel_settings(other)
-            else:
-                save_panel_settings(updates)
+                    early_resp = (f"切换回默认服务端模板失败：{e}", False)
+                else:
+                    save_panel_settings({"custom_server_enabled": False})
+                    updates.pop("custom_server_enabled")
+                    if not updates:
+                        if used == "reset":
+                            early_resp = ("已关闭自定义服务端。没有可用的默认模式配置，已生成新的 VlessReality 节点（分流组保持不变），请在客户端更新订阅。", True)
+                        elif used == "reset-all":
+                            early_resp = ("已关闭自定义服务端。默认模式配置无法使用，已恢复默认服务端模板并生成新的 VlessReality 节点，请在客户端更新订阅。", True)
+                        else:
+                            early_resp = ("已关闭自定义服务端，默认模式已恢复成开启自定义服务端之前的样子。", True)
+            if early_resp is None:
+                if updates.get("mcp_enabled") and not load_panel_settings().get("mcp_token"):
+                    updates["mcp_token"] = secrets.token_urlsafe(32)
+                if "update_channel" in updates:
+                    apply_update_channel_env(updates["update_channel"])
+                    # Keep other toggles if sent together.
+                    other = {k: updates[k] for k in ("custom_server_enabled", "auto_update", "mcp_enabled", "mcp_token", "node_name", "telemetry_enabled") if k in updates}
+                    if other:
+                        save_panel_settings(other)
+                else:
+                    save_panel_settings(updates)
+        if early_resp is not None:
+            return self.respond_mutation(s, early_resp[0], early_resp[1])
         has_links = bool(load_cluster()["links"]) if node_name_new else False
         if node_name_new and has_links:
             cluster_push_name_async()
@@ -1281,6 +1291,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         cur_pw = form.get("current_password", "")
         new_pw = form.get("new_password", "")
         confirm_pw = form.get("confirm_password", "")
+        err = None
         with LOCK:
             with _SESSION_LOCK:
                 disk_cfg = dict(self.cfg)
@@ -1296,17 +1307,20 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 except Exception:
                     pass
             if not cur_pw or not verify_password(cur_pw, disk_cfg.get("password_hash", "")):
-                return self.respond_mutation(s, "当前密码错误", False)
-            if len(new_pw) < 8:
-                return self.respond_mutation(s, "新密码长度至少 8 位", False)
-            if confirm_pw and new_pw != confirm_pw:
-                return self.respond_mutation(s, "两次输入的新密码不一致", False)
-            new_hash = hash_password(new_pw)
-            with _SESSION_LOCK:
-                self.cfg["password_hash"] = new_hash
-            disk_cfg["password_hash"] = new_hash
-            if cfg_file:
-                atomic_write(cfg_file, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
+                err = "当前密码错误"
+            elif len(new_pw) < 8:
+                err = "新密码长度至少 8 位"
+            elif confirm_pw and new_pw != confirm_pw:
+                err = "两次输入的新密码不一致"
+            else:
+                new_hash = hash_password(new_pw)
+                with _SESSION_LOCK:
+                    self.cfg["password_hash"] = new_hash
+                disk_cfg["password_hash"] = new_hash
+                if cfg_file:
+                    atomic_write(cfg_file, json.dumps(disk_cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         revoke_other_sessions(self.session()[0])
         return self.respond_mutation(s, "面板密码已修改", True)
 
@@ -1314,6 +1328,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         # This baseline lives on the panel module; other save_* functions rebind it there.
         mod = sys.modules.get("panel") or sys.modules["__main__"]
         zh = {"reload": "应用配置"}[action]
+        early_err = None
+        rc = 1
+        out = ""
         with LOCK:
             pending_st = load_pending_reload()
             # A pending new API secret / subscription token only becomes real after the new config
@@ -1354,35 +1371,39 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 get_routing().regenerate_frags()
             except Exception as e:
                 restore()
-                return self.respond_mutation(s, f"分流配置组装失败：{e}", False)
-            atomic_write(CONF, assemble_config(), 0o640)
-            rc, out = validate_config()
-            if rc != 0:
-                restore()
-                return self.respond_mutation(s, f"配置校验未通过，未执行{zh}：" + out[-300:], False)
-            new_specs = collect_ufw_specs(cur_nodes, cur_inbs)
-            old_specs = mod._PENDING_UFW_BASELINE if mod._PENDING_UFW_BASELINE is not None else new_specs
-            sync_ufw(old_specs, new_specs)
-            mod._PENDING_UFW_BASELINE = new_specs
-            # 1.43: the ports were checked right after `systemctl reload`, which returns before the core
-            # has applied the file, so adding an inbound nearly always ended in a restart (every
-            # connection dropped). reload_core waits for the ports first.
-            rc, out = reload_core({int(n["port"]) for n in cur_nodes} | {int(i["port"]) for i in cur_inbs} | cluster_ports())
-            if rc != 0:
-                restore()
-                run([SYSTEMCTL, "restart", "mihomo"])
-            if rc == 0:
-                if new_secret:
-                    write_env_var("MIHOMO_SECRET", new_secret)
-                if new_token:
-                    self._commit_sub_token(new_token)
-                clear_pending_reload()
-                try:
-                    os.remove(TEMPLATE_REFRESH_FLAG)   # assembled with the current template just now
-                except OSError:
-                    pass
-                sync_client_files()
-                wait_mihomo_ports()
+                early_err = f"分流配置组装失败：{e}"
+            if early_err is None:
+                atomic_write(CONF, assemble_config(), 0o640)
+                rc, out = validate_config()
+                if rc != 0:
+                    restore()
+                    early_err = f"配置校验未通过，未执行{zh}：" + out[-300:]
+            if early_err is None:
+                new_specs = collect_ufw_specs(cur_nodes, cur_inbs)
+                old_specs = mod._PENDING_UFW_BASELINE if mod._PENDING_UFW_BASELINE is not None else new_specs
+                sync_ufw(old_specs, new_specs)
+                mod._PENDING_UFW_BASELINE = new_specs
+                # 1.43: the ports were checked right after `systemctl reload`, which returns before the core
+                # has applied the file, so adding an inbound nearly always ended in a restart (every
+                # connection dropped). reload_core waits for the ports first.
+                rc, out = reload_core({int(n["port"]) for n in cur_nodes} | {int(i["port"]) for i in cur_inbs} | cluster_ports())
+                if rc != 0:
+                    restore()
+                    run([SYSTEMCTL, "restart", "mihomo"])
+                if rc == 0:
+                    if new_secret:
+                        write_env_var("MIHOMO_SECRET", new_secret)
+                    if new_token:
+                        self._commit_sub_token(new_token)
+                    clear_pending_reload()
+                    try:
+                        os.remove(TEMPLATE_REFRESH_FLAG)   # assembled with the current template just now
+                    except OSError:
+                        pass
+                    sync_client_files()
+                    wait_mihomo_ports()
+        if early_err is not None:
+            return self.respond_mutation(s, early_err, False)
         if rc == 0:
             run_snell_migration()
         _, active = run([SYSTEMCTL, "is-active", "mihomo"])
@@ -1420,13 +1441,10 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
     def do_reset_secret(self, s):
         alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
         new_secret = "".join(secrets.choice(alphabet) for _ in range(20))
+        err = None
         with LOCK:
             try:
                 _ensure_pending_baseline()
-                env = read_env()
-                env_draft = dict(env)
-                env_draft["MIHOMO_SECRET"] = new_secret
-                atomic_write(FRAG_CONTROLLER, render_controller_fragment(env_draft), 0o640)
                 record_pending_reload(
                     op="reset-secret",
                     kind="secret",
@@ -1435,7 +1453,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     mihomo_secret=new_secret,
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"重置密钥失败：{e}", False)
+                err = f"重置密钥失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, "已生成新 Zashboard API 密钥，请点顶部「应用配置」生效（应用后直连地址才会更新）。", True)
 
     def do_update_core(self, s, form=None):
@@ -1500,11 +1520,16 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         cmd_bin = CLASHGATE_BIN if os.path.isfile(CLASHGATE_BIN) else "/usr/local/bin/clashgate"
         if not os.path.isfile(cmd_bin):
             return self.respond_mutation(s, "升级失败：未找到 clashgate 管理脚本", False)
+        already_running = False
+        err = None
         with LOCK:
             cur = load_upgrade_status()
             if cur.get("state") == "running" and time.time() - float(cur.get("started_at") or 0) < 600:
-                return self.respond_mutation(s, "升级正在进行中，请稍候……", True)
-            err = start_upgrade_job(cmd_bin)
+                already_running = True
+            else:
+                err = start_upgrade_job(cmd_bin)
+        if already_running:
+            return self.respond_mutation(s, "升级正在进行中，请稍候……", True)
         if err:
             return self.respond_mutation(s, f"升级失败：{err}", False)
         return self.respond_mutation(s, "已开始升级，完成后面板会自动重启并刷新（约 1 分钟）……", True)
@@ -1563,50 +1588,59 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         )
 
     def do_delete(self, s, iid):
+        err = None
         with LOCK:
             _RECENT_ADD_REQS.clear()
             cur = load_inbounds()
             removed = [i for i in cur if i["id"] == iid]
             new = [i for i in cur if i["id"] != iid]
             if len(new) == len(cur):
-                return self.respond_mutation(s, "入站节点不存在", False)
-            try:
-                save_inbounds(new)
-                for rm in removed:
-                    record_pending_reload(
-                        op="delete",
-                        kind=rm.get("kind", ""),
-                        name=rm["name"],
-                        port=rm.get("port"),
-                        detail=f"- 删除节点「{rm['name']}」",
-                    )
-            except Exception as e:
-                return self.respond_mutation(s, f"删除失败：{e}", False)
+                err = "入站节点不存在"
+            else:
+                try:
+                    save_inbounds(new)
+                    for rm in removed:
+                        record_pending_reload(
+                            op="delete",
+                            kind=rm.get("kind", ""),
+                            name=rm["name"],
+                            port=rm.get("port"),
+                            detail=f"- 删除节点「{rm['name']}」",
+                        )
+                except Exception as e:
+                    err = f"删除失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, "节点删除成功，应用配置后生效", True)
 
     def do_delete_node(self, s, name):
+        err = None
         with LOCK:
             _RECENT_ADD_REQS.clear()
             cur = read_nodes()
             removed = [n for n in cur if n["name"] == name]
             new = [n for n in cur if n["name"] != name]
             if len(new) == len(cur):
-                return self.respond_mutation(s, "入站节点不存在", False)
-            try:
-                save_nodes(new)
-                for rm in removed:
-                    record_pending_reload(
-                        op="delete",
-                        kind="vless-reality",
-                        name=rm["name"],
-                        port=rm.get("port"),
-                        detail=f"- 删除节点「{rm['name']}」",
-                    )
-            except Exception as e:
-                return self.respond_mutation(s, f"删除失败：{e}", False)
+                err = "入站节点不存在"
+            else:
+                try:
+                    save_nodes(new)
+                    for rm in removed:
+                        record_pending_reload(
+                            op="delete",
+                            kind="vless-reality",
+                            name=rm["name"],
+                            port=rm.get("port"),
+                            detail=f"- 删除节点「{rm['name']}」",
+                        )
+                except Exception as e:
+                    err = f"删除失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已删除节点「{name}」，请点顶部「应用配置」生效", True)
 
     def do_reset_node_password(self, s, name):
+        err = None
         with LOCK:
             cur = read_nodes()
             found = False
@@ -1628,20 +1662,24 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                         n["enc"] = enc
                     new_nodes.append(n)
                 if not found:
-                    return self.respond_mutation(s, "入站节点不存在", False)
-                save_nodes(new_nodes)
-                record_pending_reload(
-                    op="reset-password",
-                    kind="vless-reality",
-                    name=name,
-                    port=found_port,
-                    detail=f"~ 重置密码「{name}」",
-                )
+                    err = "入站节点不存在"
+                else:
+                    save_nodes(new_nodes)
+                    record_pending_reload(
+                        op="reset-password",
+                        kind="vless-reality",
+                        name=name,
+                        port=found_port,
+                        detail=f"~ 重置密码「{name}」",
+                    )
             except Exception as e:
-                return self.respond_mutation(s, f"重置密钥失败：{e}", False)
+                err = f"重置密钥失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已重置节点「{name}」的 UUID、Reality 私钥与 VLESS 加密密钥，应用配置后生效", True)
 
     def do_reset_inbound_password(self, s, iid):
+        err = None
         with LOCK:
             cur = load_inbounds()
             target_name = ""
@@ -1652,24 +1690,29 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 for i in cur:
                     if i["id"] == iid:
                         if not can_reset_inbound_password(i):
-                            return self.respond_mutation(s, "该入站协议无需密码，不支持重置密码", False)
+                            err = "该入站协议无需密码，不支持重置密码"
+                            break
                         target_name = i["name"]
                         target_kind = i["kind"]
                         target_port = i.get("port")
                         i = rotate_inbound_credentials(i)
                     new_inbs.append(i)
-                if not target_name:
-                    return self.respond_mutation(s, "入站节点不存在", False)
-                save_inbounds(new_inbs)
-                record_pending_reload(
-                    op="reset-password",
-                    kind=target_kind,
-                    name=target_name,
-                    port=target_port,
-                    detail=f"~ 重置密码「{target_name}」",
-                )
+                if err is None:
+                    if not target_name:
+                        err = "入站节点不存在"
+                    else:
+                        save_inbounds(new_inbs)
+                        record_pending_reload(
+                            op="reset-password",
+                            kind=target_kind,
+                            name=target_name,
+                            port=target_port,
+                            detail=f"~ 重置密码「{target_name}」",
+                        )
             except Exception as e:
-                return self.respond_mutation(s, f"重置密码失败：{e}", False)
+                err = f"重置密码失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, "密码重置成功，应用配置后生效", True)
 
     def do_add_proxies(self, s, form):
@@ -1678,6 +1721,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             added = _import_proxies(raw)
         except Exception as e:
             return self.respond_mutation(s, f"添加服务端 proxies 节点失败：{e}", False)
+        err = None
         with LOCK:
             try:
                 taken = cluster_proxy_names()
@@ -1704,31 +1748,40 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                         detail=f"+ 添加服务端出站「{p['name']}」",
                     )
             except Exception as e:
-                return self.respond_mutation(s, f"添加服务端 proxies 节点失败：{e}", False)
+                err = f"添加服务端 proxies 节点失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         names = "、".join(p["name"] for p in added)
         return self.respond_mutation(s, f"已添加 {len(added)} 个服务端出站（{names}），已保存，请点顶部「应用配置」生效", True)
 
     def do_delete_proxy(self, s, name):
+        early_resp = None
         with LOCK:
             cur = load_server_proxies()
             new = [p for p in cur if p["name"] != name]
             if len(new) == len(cur):
-                return self.respond_mutation(s, "已删除", True)
-            try:
-                save_server_proxies(new)
-                record_pending_reload(
-                    op="delete-proxy",
-                    kind="proxy",
-                    name=name,
-                    detail=f"- 删除服务端出站「{name}」",
-                )
-            except Exception as e:
-                return self.respond_mutation(s, f"删除服务端节点失败：{e}", False)
+                early_resp = ("已删除", True)
+            else:
+                try:
+                    save_server_proxies(new)
+                    record_pending_reload(
+                        op="delete-proxy",
+                        kind="proxy",
+                        name=name,
+                        detail=f"- 删除服务端出站「{name}」",
+                    )
+                except Exception as e:
+                    early_resp = (f"删除服务端节点失败：{e}", False)
+        if early_resp is not None:
+            return self.respond_mutation(s, early_resp[0], early_resp[1])
         return self.respond_mutation(s, f"已删除节点「{name}」，请点顶部「应用配置」生效", True)
 
     def do_add_provider(self, s, form):
         url = form.get("sub_url", "")
         name = form.get("provider_name", "")
+        err = None
+        prov_name = ""
+        entry = None
         with LOCK:
             try:
                 cur = load_proxy_providers()
@@ -1743,26 +1796,32 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail=f"+ 导入订阅源「{prov_name}」",
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"导入订阅链接失败：{e}", False)
+                err = f"导入订阅链接失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(
             s, f"已导入订阅源「{prov_name}」（路径 {entry['path']}），已保存，请点顶部「应用配置」生效", True)
 
     def do_delete_provider(self, s, name):
+        early_resp = None
         with LOCK:
             cur = load_proxy_providers()
             if name not in cur:
-                return self.respond_mutation(s, "已删除", True)
-            merged = {k: v for k, v in cur.items() if k != name}
-            try:
-                save_proxy_providers(merged)
-                record_pending_reload(
-                    op="delete-provider",
-                    kind="provider",
-                    name=name,
-                    detail=f"- 删除订阅源「{name}」",
-                )
-            except Exception as e:
-                return self.respond_mutation(s, f"删除订阅源失败：{e}", False)
+                early_resp = ("已删除", True)
+            else:
+                merged = {k: v for k, v in cur.items() if k != name}
+                try:
+                    save_proxy_providers(merged)
+                    record_pending_reload(
+                        op="delete-provider",
+                        kind="provider",
+                        name=name,
+                        detail=f"- 删除订阅源「{name}」",
+                    )
+                except Exception as e:
+                    early_resp = (f"删除订阅源失败：{e}", False)
+        if early_resp is not None:
+            return self.respond_mutation(s, early_resp[0], early_resp[1])
         return self.respond_mutation(s, f"已删除订阅源「{name}」，请点顶部「应用配置」生效", True)
 
 
@@ -1774,6 +1833,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.respond_mutation(s, "请填写分流组名称", False)
         if not (rules_raw or "").strip() and not (yaml_raw or "").strip():
             return self.respond_mutation(s, "请粘贴至少一条分流规则（如 - DOMAIN-SUFFIX,example.com）", False)
+        err = None
+        entry = None
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1787,7 +1848,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail=f"+ 添加分流组「{entry['name']}」",
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"添加分流组失败：{e}", False)
+                err = f"添加分流组失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已添加分流组「{entry['name']}」，已保存，请点顶部「应用配置」生效", True)
 
     def do_routing_import(self, s, form):
@@ -1797,6 +1860,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
             return self.respond_mutation(s, "请填写分流组名称", False)
         if not url:
             return self.respond_mutation(s, "请填写外部规则集 URL", False)
+        err = None
+        entry = None
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1810,11 +1875,15 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail=f"+ 引入分流组「{entry['name']}」",
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"引入分流规则失败：{e}", False)
+                err = f"引入分流规则失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已引入分流组「{entry['name']}」，已保存，请点顶部「应用配置」生效", True)
 
     def do_routing_delete(self, s, form):
         gid = (form.get("id") or "").strip()
+        early_resp = None
+        name = ""
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1822,20 +1891,24 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 _ensure_pending_baseline()
                 name = get_routing().delete_group(gid)
                 if not name:
-                    return self.respond_mutation(s, "已删除", True)
-                record_pending_reload(
-                    op="delete-routing",
-                    kind="routing",
-                    name=name,
-                    detail=f"- 删除分流组「{name}」",
-                )
+                    early_resp = ("已删除", True)
+                else:
+                    record_pending_reload(
+                        op="delete-routing",
+                        kind="routing",
+                        name=name,
+                        detail=f"- 删除分流组「{name}」",
+                    )
             except Exception as e:
-                return self.respond_mutation(s, f"删除分流组失败：{e}", False)
+                early_resp = (f"删除分流组失败：{e}", False)
+        if early_resp is not None:
+            return self.respond_mutation(s, early_resp[0], early_resp[1])
         return self.respond_mutation(s, f"已删除分流组「{name}」，请点顶部「应用配置」生效", True)
 
     def do_routing_rename(self, s, form):
         gid = (form.get("id") or "").strip()
         new_name = (form.get("name") or "").strip()
+        err = None
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1850,12 +1923,16 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                         detail=f"~ 重命名分流组「{old_name}」→「{new_name}」",
                     )
             except Exception as e:
-                return self.respond_mutation(s, f"重命名分流组失败：{e}", False)
+                err = f"重命名分流组失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已重命名分流组为「{new_name}」，请点顶部「应用配置」生效", True)
 
     def do_routing_provider(self, s, form, add: bool):
         gid = (form.get("id") or "").strip()
         pname = (form.get("provider") or "").strip()
+        err = None
+        detail = ""
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1873,11 +1950,14 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail = f"- 分流组「{gname}」删除规则集「{pname}」"
                 record_pending_reload(op="update-routing", kind="routing", name=gname, detail=detail)
             except Exception as e:
-                return self.respond_mutation(s, f"修改规则集失败：{e}", False)
+                err = f"修改规则集失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"{detail.lstrip('+- ')}，请点顶部「应用配置」生效", True)
 
     def do_routing_reorder(self, s, form):
         raw = (form.get("order") or "").strip()
+        err = None
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1898,7 +1978,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail="~ 调整分流顺序",
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"调整分流顺序失败：{e}", False)
+                err = f"调整分流顺序失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, "已调整分流顺序，请点顶部「应用配置」生效", True)
 
     def do_routing_rules(self, s, form):
@@ -1906,6 +1988,8 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         rules_raw = form.get("rules_raw", "")
         if not gid:
             return self.respond_mutation(s, "缺少分流组 id", False)
+        err = None
+        name = ""
         with LOCK:
             try:
                 if is_custom_config_mode():
@@ -1919,7 +2003,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     detail=f"~ 更新分流组「{name}」规则",
                 )
             except Exception as e:
-                return self.respond_mutation(s, f"更新分流规则失败：{e}", False)
+                err = f"更新分流规则失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, f"已更新分流组「{name}」规则，请点顶部「应用配置」生效", True)
 
     def do_save_custom_config(self, s, form):
@@ -1928,6 +2014,7 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
         raw = form.get("custom_config_raw", "")
         auto_fix = form.get("auto_fix_certs") == "1"
         fixed = 0
+        err = None
         with LOCK:
             try:
                 env = read_env()
@@ -1936,7 +2023,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                 apply_custom_config(raw)
                 clear_pending_reload()
             except Exception as e:
-                return self.respond_mutation(s, f"更新自定义服务端配置失败：{e}", False)
+                err = f"更新自定义服务端配置失败：{e}"
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         if fixed:
             return self.respond_mutation(s, f"已自动配置 {fixed} 处证书路径，自定义 Mihomo 服务端配置已通过校验并应用生效。", True)
         return self.respond_mutation(s, "自定义 Mihomo 服务端配置已通过校验并应用生效。", True)
@@ -1944,14 +2033,18 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
     def do_reset_template_config(self, s):
         if not load_panel_settings().get("custom_server_enabled"):
             return self.respond_mutation(s, "高级功能请到设置页开启", False)
+        err = None
         with LOCK:
             try:
                 reset_to_template_config()
                 clear_pending_reload()
             except Exception as e:
-                return self.respond_mutation(s, f"恢复默认配置失败：{e}", False)
-            # 1.41: back on the template, so custom mode is turned off too (Settings shows it off)
-            save_panel_settings({"custom_server_enabled": False})
+                err = f"恢复默认配置失败：{e}"
+            else:
+                # 1.41: back on the template, so custom mode is turned off too (Settings shows it off)
+                save_panel_settings({"custom_server_enabled": False})
+        if err is not None:
+            return self.respond_mutation(s, err, False)
         return self.respond_mutation(s, "已恢复默认服务端模板并关闭自定义服务端，已生成新的默认 VlessReality 节点，请在客户端更新订阅。", True)
 
     # -- views

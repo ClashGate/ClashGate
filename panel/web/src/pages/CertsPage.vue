@@ -8,11 +8,10 @@ import CgSpinner from '../CgSpinner.vue'
 import { vCgRadioGroup } from '../radio-group.js'
 import { vCgDialog } from '../dialog.js'
 
-const showGuide = ref(false)
 const guideTab = ref('port')
 function openGuide() {
   guideTab.value = certModeForm.mode
-  showGuide.value = true
+  showCertGuide.value = true
 }
 
 const {
@@ -22,6 +21,7 @@ const {
   busyKey,
   certModeForm,
   certRegenLock,
+  showCertGuide,
   certTaskElapsed,
   certModeValue,
   certIsIp,
@@ -115,7 +115,7 @@ const {
             </div>
 
             <!-- Certificate details field grid -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
               <div class="rounded-xl bg-[#f7f9fc] border border-slate-200/80 p-3.5">
                 <div class="text-xs font-medium text-slate-500">{{ certIsIp ? t('IP 地址') : t('域名') }}</div>
                 <div id="cert-domain" dir="ltr" class="mt-1.5 text-sm font-bold text-slate-900 font-mono break-all text-start">
@@ -145,7 +145,7 @@ const {
               </div>
 
               <div
-                class="rounded-xl border p-3.5 sm:col-span-2 lg:col-span-1"
+                class="rounded-xl border p-3.5 sm:col-span-2 xl:col-span-1"
                 :class="
                   certDaysValue !== null && certDaysValue < certWarnDays
                     ? 'bg-amber-50/80 border-amber-200/90'
@@ -264,8 +264,8 @@ const {
                   :disabled="certRegenDisabled"
                   class="cg-btn-primary w-full h-10 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                 >
-                  <CgSpinner v-if="manual.reading || certRegenLock" :size="14" light />
-                  {{ manual.reading ? t('正在识别证书…') : certRegenLock ? t('正在处理…') :
+                  <CgSpinner v-if="manual.reading || certRegenLock || busyKey === '/action/cert-token'" :size="14" light />
+                  {{ manual.reading ? t('正在识别证书…') : certRegenLock || busyKey === '/action/cert-token' ? t('正在处理…') :
                     certModeForm.mode === 'manual' && !manual.preview ? t('识别证书') :
                     certTokenOnly ? t('更新 Cloudflare API Token') : t('校验并切换') }}
                 </button>
@@ -276,10 +276,10 @@ const {
           <Teleport to="body">
             <Transition name="cg-modal">
               <div
-                v-if="showGuide"
+                v-if="showCertGuide"
                 id="cert-guide-modal"
                 class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
-                @click.self="showGuide = false"
+                @click.self="showCertGuide = false"
               >
                 <div
                   v-cg-dialog
@@ -288,16 +288,15 @@ const {
                   aria-labelledby="cert-guide-title"
                   tabindex="-1"
                   class="cg-modal-panel w-full max-w-lg bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
-                  @keydown.esc="showGuide = false"
                 >
                   <div class="flex items-center justify-between gap-2">
                     <h3 id="cert-guide-title" class="text-base font-bold text-slate-900 tracking-tight">{{ t('配置指引') }}</h3>
                     <button
                       type="button"
-                      class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer"
+                      class="cg-modal-close"
                       :aria-label="t('关闭')"
-                      @click="showGuide = false"
-                    >✕</button>
+                      @click="showCertGuide = false"
+                    ><CgIcon name="x" :size="16" /></button>
                   </div>
 
                   <div
@@ -320,52 +319,54 @@ const {
                     </button>
                   </div>
 
-                  <div v-if="guideTab === 'manual'" class="space-y-3">
-                    <h4 class="text-sm font-semibold text-slate-900">{{ t('如何使用自己的证书') }}</h4>
-                    <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                      <li>{{ t('填写服务器上的证书目录路径，自动识别证书链和私钥。') }}</li>
-                      <li>{{ t('自动识别证书地址。多个地址可选，泛域名需要具体域名。') }}</li>
-                    </ol>
-                  </div>
-
-                  <div v-else-if="guideTab === 'ip'" class="space-y-3">
-                    <h4 class="text-sm font-semibold text-slate-900">{{ t('IP 证书需要准备什么') }}</h4>
-                    <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                      <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || state.server_ip || '1.2.3.4' }) }}</li>
-                      <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
-                    </ol>
-                  </div>
-
-                  <div v-else-if="guideTab === 'port'" class="space-y-3">
-                    <h4 class="text-sm font-semibold text-slate-900">{{ t('端口模式需要准备什么') }}</h4>
-                    <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                      <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: selectedHost || 'panel.example.com' }) }}</li>
-                      <li>{{ t('Cloudflare 解析请设为灰云（DNS only）。') }}</li>
-                      <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
-                    </ol>
-                  </div>
-
-                  <div v-else class="space-y-3">
-                    <h4 class="text-sm font-semibold text-slate-900">{{ t('如何获取 Cloudflare API Token') }}</h4>
-                    <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
-                      <li>
-                        {{ t('打开 Cloudflare Dashboard → My Profile →') }} <a
-                          href="https://dash.cloudflare.com/profile/api-tokens"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-emerald-700 hover:text-emerald-600 underline underline-offset-2 font-mono break-all"
-                        >API Tokens</a>。
-                      </li>
-                      <li>
-                        {{ t('点击') }} <b class="font-semibold text-slate-900">Create Token</b> →
-                        <b class="font-semibold text-slate-900">Edit zone DNS</b>{{ t('，授权当前域名所在 Zone 的') }} <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Zone.DNS Edit</code>。
-                      </li>
-                      <li>{{ t('复制生成的 Token（仅显示一次），粘贴到左侧并提交。') }}</li>
-                    </ol>
-                    <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
-                      {{ t('无需开放 80 端口；面板与订阅使用非标端口，DNS 记录仍需设为灰云（DNS only）。') }}
+                  <Transition name="cg-tab" mode="out-in">
+                    <div v-if="guideTab === 'manual'" key="manual" class="space-y-3">
+                      <h4 class="text-sm font-semibold text-slate-900">{{ t('如何使用自己的证书') }}</h4>
+                      <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                        <li>{{ t('填写服务器上的证书目录路径，自动识别证书链和私钥。') }}</li>
+                        <li>{{ t('自动识别证书地址。多个地址可选，泛域名需要具体域名。') }}</li>
+                      </ol>
                     </div>
-                  </div>
+
+                    <div v-else-if="guideTab === 'ip'" key="ip" class="space-y-3">
+                      <h4 class="text-sm font-semibold text-slate-900">{{ t('IP 证书需要准备什么') }}</h4>
+                      <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                        <li>{{ t("直接用本机公网 IP（{domain}）申请 Let's Encrypt 短期证书，无需域名或 Cloudflare。", { domain: selectedHost || state.server_ip || '1.2.3.4' }) }}</li>
+                        <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
+                      </ol>
+                    </div>
+
+                    <div v-else-if="guideTab === 'port'" key="port" class="space-y-3">
+                      <h4 class="text-sm font-semibold text-slate-900">{{ t('端口模式需要准备什么') }}</h4>
+                      <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                        <li>{{ t('{domain} 的 A / AAAA 记录需指向本机公网 IP（删除无关 AAAA 记录）。', { domain: selectedHost || 'panel.example.com' }) }}</li>
+                        <li>{{ t('Cloudflare 解析请设为灰云（DNS only）。') }}</li>
+                        <li>{{ t('放行防火墙 / 安全组 TCP 80 端口，且本机 80 端口未被占用（到期自动续期同样需要）。') }}</li>
+                      </ol>
+                    </div>
+
+                    <div v-else key="dns" class="space-y-3">
+                      <h4 class="text-sm font-semibold text-slate-900">{{ t('如何获取 Cloudflare API Token') }}</h4>
+                      <ol class="space-y-2 text-xs text-slate-700 leading-relaxed list-decimal list-inside">
+                        <li>
+                          {{ t('打开 Cloudflare Dashboard → My Profile →') }} <a
+                            href="https://dash.cloudflare.com/profile/api-tokens"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-emerald-700 hover:text-emerald-600 underline underline-offset-2 font-mono break-all"
+                          >API Tokens</a>。
+                        </li>
+                        <li>
+                          {{ t('点击') }} <b class="font-semibold text-slate-900">Create Token</b> →
+                          <b class="font-semibold text-slate-900">Edit zone DNS</b>{{ t('，授权当前域名所在 Zone 的') }} <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono">Zone.DNS Edit</code>。
+                        </li>
+                        <li>{{ t('复制生成的 Token（仅显示一次），粘贴到左侧并提交。') }}</li>
+                      </ol>
+                      <div class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
+                        {{ t('无需开放 80 端口；面板与订阅使用非标端口，DNS 记录仍需设为灰云（DNS only）。') }}
+                      </div>
+                    </div>
+                  </Transition>
                 </div>
               </div>
             </Transition>

@@ -277,9 +277,23 @@ onMounted(() => {
 
       <div
         v-if="clusterNodesLoading && !clusterNodes.length"
-        class="py-6 text-center text-sm text-slate-500 inline-flex items-center justify-center gap-2 w-full"
+        class="space-y-3"
+        aria-busy="true"
+        :aria-label="t('正在获取集群成员节点…')"
       >
-        <CgSpinner :size="14" /><span>{{ t('正在获取集群成员节点…') }}</span>
+        <div v-for="n in 2" :key="n" class="rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 flex items-center justify-between gap-2">
+            <div class="cg-skeleton h-4 w-32 rounded-md"></div>
+            <div class="cg-skeleton h-3.5 w-16 rounded-md"></div>
+          </div>
+          <div class="px-4 py-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 flex-1">
+              <div class="cg-skeleton h-5 w-16 rounded-md"></div>
+              <div class="cg-skeleton h-4 w-28 rounded-md"></div>
+            </div>
+            <div class="cg-skeleton h-7 w-16 rounded-lg"></div>
+          </div>
+        </div>
       </div>
 
       <div v-else-if="clusterNodes.length" class="space-y-3">
@@ -456,9 +470,9 @@ onMounted(() => {
               <button
                 type="button"
                 @click="closeAddInboundModal"
-                class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer shrink-0"
+                class="cg-modal-close shrink-0"
                 :aria-label="t('关闭')"
-              >✕</button>
+              ><CgIcon name="x" :size="16" /></button>
             </div>
 
             <form @submit.prevent="submitAddInbound">

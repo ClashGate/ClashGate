@@ -54,20 +54,20 @@ const {
               <div class="text-sm font-semibold text-slate-700">{{ t('暂无分流组') }}</div>
               <p class="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">{{ t('还没有自定义分流。用下方「引入外部分流」挂规则集，或「新建分流组」粘贴本地规则。') }}</p>
             </div>
-            <div v-else class="space-y-2">
+            <TransitionGroup v-else name="cg-list" tag="div" class="space-y-2">
               <div
                 v-for="(g, idx) in routingGroups"
                 :key="g.id"
-                draggable="true"
+                :draggable="routingPanelOpen !== g.id"
                 class="rounded-xl border bg-white px-3.5 py-3 transition hover:border-slate-300 hover:shadow-sm"
                 :class="[routingDragOver === idx ? 'border-sky-400 ring-2 ring-sky-100' : 'border-slate-200', routingDragIdx === idx ? 'opacity-50' : '']"
-                @dragstart="onRoutingDragStart(idx, $event)"
+                @dragstart="routingPanelOpen !== g.id && onRoutingDragStart(idx, $event)"
                 @dragover.prevent="routingDragOver = idx"
                 @dragleave="routingDragOver === idx && (routingDragOver = -1)"
                 @drop.prevent="onRoutingDrop(idx)"
                 @dragend="routingDragIdx = -1; routingDragOver = -1"
               >
-                <div class="flex items-center gap-2 flex-wrap cursor-move select-none">
+                <div class="flex items-center gap-2 flex-wrap select-none" :class="routingPanelOpen !== g.id ? 'cursor-move' : ''">
                   <span class="text-slate-400 text-lg leading-none" aria-hidden="true">⋮⋮</span>
                   <span class="text-xs text-slate-400 tabular-nums w-5">{{ idx + 1 }}</span>
                   <div class="min-w-0 flex-1">
@@ -120,53 +120,55 @@ const {
                   </div>
                 </div>
 
-                <div
-                  v-if="routingPanelOpen === g.id && isLocalRoutingGroup(g)"
-                  class="mt-3 space-y-2 border-t border-slate-100 pt-3"
-                  draggable="true"
-                  @dragstart.stop.prevent
-                >
-                  <p class="text-xs text-slate-500">{{ t('每行一条经典规则，如 - DOMAIN-SUFFIX,example.com。') }}</p>
-                  <textarea
-                    v-model="routingRuleDraft[g.id]"
-                    dir="ltr"
-                    rows="6"
-                    @keydown.ctrl.s.prevent="saveLocalRoutingRules(g)"
-                    @keydown.meta.s.prevent="saveLocalRoutingRules(g)"
-                    class="cg-input w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-left"
-                    :placeholder="'- DOMAIN-SUFFIX,example.com\n- DOMAIN-KEYWORD,openai'"
-                  ></textarea>
-                  <div class="flex justify-end">
-                    <button
-                      type="button"
-                      class="cg-btn-primary h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                      :disabled="busyKey === `routing-rules-${g.id}`"
-                      @click="saveLocalRoutingRules(g)"
-                    ><CgSpinner v-if="busyKey === `routing-rules-${g.id}`" :size="13" light />{{ busyKey === `routing-rules-${g.id}` ? t('保存中…') : t('保存规则') }}</button>
-                  </div>
-                </div>
+                <Transition name="cg-collapse">
+                  <div v-if="routingPanelOpen === g.id" class="cg-collapse-body">
+                    <div>
+                      <div
+                        v-if="isLocalRoutingGroup(g)"
+                        class="mt-3 space-y-2 border-t border-slate-100 pt-3"
+                      >
+                        <p class="text-xs text-slate-500">{{ t('每行一条经典规则，如 - DOMAIN-SUFFIX,example.com。') }}</p>
+                        <textarea
+                          v-model="routingRuleDraft[g.id]"
+                          dir="ltr"
+                          rows="6"
+                          @keydown.ctrl.s.prevent="saveLocalRoutingRules(g)"
+                          @keydown.meta.s.prevent="saveLocalRoutingRules(g)"
+                          class="cg-input w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-left"
+                          :placeholder="'- DOMAIN-SUFFIX,example.com\n- DOMAIN-KEYWORD,openai'"
+                        ></textarea>
+                        <div class="flex justify-end">
+                          <button
+                            type="button"
+                            class="cg-btn-primary cg-btn-sm"
+                            :disabled="busyKey === `routing-rules-${g.id}`"
+                            @click="saveLocalRoutingRules(g)"
+                          ><CgSpinner v-if="busyKey === `routing-rules-${g.id}`" :size="13" light />{{ busyKey === `routing-rules-${g.id}` ? t('保存中…') : t('保存规则') }}</button>
+                        </div>
+                      </div>
 
-                <div
-                  v-else-if="routingPanelOpen === g.id"
-                  class="mt-3 space-y-2 border-t border-slate-100 pt-3"
-                  draggable="true"
-                  @dragstart.stop.prevent
-                >
-                  <div v-if="!(g.rule_providers || []).length" class="text-xs text-slate-500">{{ t('暂无规则集') }}</div>
-                  <div v-for="p in (g.rule_providers || [])" :key="p.name" class="flex items-center gap-2 text-xs">
-                    <span class="font-semibold text-slate-800 shrink-0">{{ p.name }}</span>
-                    <span dir="ltr" class="text-slate-500 truncate flex-1 min-w-0 text-start">{{ p.url }}</span>
-                    <button type="button" class="cg-btn-sm cg-btn-xs cg-btn-danger shrink-0" :disabled="busyKey === `routing-prov-del-${p.name}`" @click="deleteRoutingProvider(g, p)"><CgSpinner v-if="busyKey === `routing-prov-del-${p.name}`" :size="13" inherit />{{ busyKey === `routing-prov-del-${p.name}` ? t('删除中…') : t('删除') }}</button>
+                      <div
+                        v-else
+                        class="mt-3 space-y-2 border-t border-slate-100 pt-3"
+                      >
+                        <div v-if="!(g.rule_providers || []).length" class="text-xs text-slate-500">{{ t('暂无规则集') }}</div>
+                        <div v-for="p in (g.rule_providers || [])" :key="p.name" class="flex items-center gap-2 text-xs">
+                          <span class="font-semibold text-slate-800 shrink-0">{{ p.name }}</span>
+                          <span dir="ltr" class="text-slate-500 truncate flex-1 min-w-0 text-start">{{ p.url }}</span>
+                          <button type="button" class="cg-btn-sm cg-btn-xs cg-btn-danger shrink-0" :disabled="busyKey === `routing-prov-del-${p.name}`" @click="deleteRoutingProvider(g, p)"><CgSpinner v-if="busyKey === `routing-prov-del-${p.name}`" :size="13" inherit />{{ busyKey === `routing-prov-del-${p.name}` ? t('删除中…') : t('删除') }}</button>
+                        </div>
+                        <p class="text-xs text-slate-500">{{ t('可再为此分流组追加一个规则集（名称 + URL）。新建整组请用下方「引入外部分流」。') }}</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <input v-model="routingProvForm.provider" :placeholder="t('规则集名称（英文）')" class="cg-input h-9 px-3 rounded-xl border border-slate-200 text-xs" />
+                          <input v-model="routingProvForm.url" dir="ltr" placeholder="https://" class="cg-input sm:col-span-2 h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono" />
+                          <button type="button" class="cg-btn-primary h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5" :disabled="busyKey === 'routing-prov-add'" @click="addRoutingProvider(g)"><CgSpinner v-if="busyKey === 'routing-prov-add'" :size="13" light />{{ busyKey === 'routing-prov-add' ? t('添加中…') : t('添加规则集') }}</button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <p class="text-xs text-slate-500">{{ t('可再为此分流组追加一个规则集（名称 + URL）。新建整组请用下方「引入外部分流」。') }}</p>
-                  <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                    <input v-model="routingProvForm.provider" :placeholder="t('规则集名称（英文）')" class="cg-input h-9 px-3 rounded-xl border border-slate-200 text-xs" />
-                    <input v-model="routingProvForm.url" dir="ltr" placeholder="https://" class="cg-input sm:col-span-2 h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono" />
-                    <button type="button" class="cg-btn-primary h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5" :disabled="busyKey === 'routing-prov-add'" @click="addRoutingProvider(g)"><CgSpinner v-if="busyKey === 'routing-prov-add'" :size="13" light />{{ busyKey === 'routing-prov-add' ? t('添加中…') : t('添加规则集') }}</button>
-                  </div>
-                </div>
+                </Transition>
               </div>
-            </div>
+            </TransitionGroup>
           </section>
 
           <div

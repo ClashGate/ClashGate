@@ -317,8 +317,12 @@ html[data-theme="glass"] .cg-surface .bg-slate-50\/80,
 html[data-theme="glass"] .cg-surface .bg-slate-100,
 html[data-theme="glass"] .cg-surface-emerald .bg-slate-100,
 html[data-theme="glass"] .cg-segmented {
-  background-color: rgba(255, 255, 255, 0.42);
+  background-color: rgba(255, 255, 255, 0.36);
   border-color: rgba(255, 255, 255, 0.68);
+}
+html[data-theme="glass"] .cg-segmented .bg-white {
+  background-color: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 2px 8px -2px rgba(15, 35, 85, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 html[data-theme="glass"] #confirm-modal .bg-rose-600,
 html[data-theme="glass"] #confirm-modal .bg-amber-600,
@@ -341,7 +345,8 @@ html[data-theme="glass"] #cg-toast {
   html[data-theme="glass"] .cg-login-card,
   html[data-theme="glass"] .cg-rail-cell,
   html[data-theme="glass"] .cg-modal-panel,
-  html[data-theme="glass"] .cg-lang-menu { background-color: rgba(255, 255, 255, 0.93); }
+  html[data-theme="glass"] .cg-lang-menu,
+  html[data-theme="glass"] select.cg-input::picker(select) { background-color: rgba(255, 255, 255, 0.95); }
   html[data-theme="glass"] .cg-top,
   html[data-theme="glass"] .cg-side { background: rgba(250, 252, 255, 0.95); }
 }
@@ -351,7 +356,8 @@ html[data-theme="glass"] #cg-toast {
   html[data-theme="glass"] .cg-login-card,
   html[data-theme="glass"] .cg-rail-cell,
   html[data-theme="glass"] .cg-modal-panel,
-  html[data-theme="glass"] .cg-lang-menu { background-color: rgba(255, 255, 255, 0.95); }
+  html[data-theme="glass"] .cg-lang-menu,
+  html[data-theme="glass"] select.cg-input::picker(select) { background-color: rgba(255, 255, 255, 0.97); }
   html[data-theme="glass"] .cg-top,
   html[data-theme="glass"] .cg-side { background: rgba(250, 252, 255, 0.97); }
 }
@@ -366,6 +372,7 @@ html[data-theme="glass"] #cg-toast {
 
 html[data-theme="glass"] select.cg-input::picker(select) {
   background: rgba(250, 252, 255, 0.94);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   backdrop-filter: blur(22px) saturate(140%);
   border-color: rgba(255, 255, 255, 0.8);
   box-shadow: inset 0 0 0 1px rgba(155, 177, 212, 0.2), 0 14px 38px rgba(26, 48, 90, 0.16);

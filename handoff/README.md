@@ -4,14 +4,14 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-30 (`v1.85`)
+## 0. Current status · 2026-12-30 (`v1.86`)
 
-- **Version:** **1.85** on both `test` and `main` (supersedes `1.84`). Next version number: **1.86**.
-
-- Removed decorative and redundant status dots. Counts, status text, warning colours and protocol borders remain. Node and certificate selects use native customizable pickers on supported desktops and the system picker elsewhere. Regenerate the dark skin and rebuild dist after changing shared styles.
-- Add-node retries use the submitted fields and a five-minute server cache containing only confirmation metadata. Responses are sent outside the mutation lock. Edited drafts survive late replies.
-- Protect converter results, file imports and unsaved DNS token edits from stale responses. Bound state polling and recovery requests. Reject non-boolean success flags.
-- Checked the desktop picker in Chromium across all four themes, Escape handling, Sudoku mode changes and long certificate labels. Other browsers and live VPS upgrades were not exercised.
+- **Version:** **1.86** on both `test` and `main` (supersedes `1.85`). Next version number: **1.87**.
+- **What shipped in `v1.86`:**
+  - **Backend & shell hardening:** Fixed AB-BA lock-order inversion in `cg_http_certs.do_cert_manual` (`cert_task_lock` before `LOCK`, I/O and restarts outside locks); moved `respond_mutation()` / `_cjson()` outside `LOCK` and `_SESSION_LOCK` across `cg_http.py` and `cg_http_cluster.py`; removed premature `FRAG_CONTROLLER` write in `do_reset_secret`; applied `ipv6_listen()` in custom config mode (`_sync_custom_conf_listeners`, `custom_conf_with_cluster`, `refresh_cluster_fragments`); fixed `external-controller-tls:` port remap regex and `ROUTING_JSON` `0o600` mode in `cg_deploy.py`; moved `clear_pending_reload()` after `reload_core()` succeeds in `cg_deploy.py`/`cg_backup.py`; guarded `None` link in `cg_cluster.cluster_sync`; bounded candidate file reads in `cg_manual._resolve_dir` to 4 KiB; validated `http_user`/`socks_user` in `cg_inbounds.py`; synced Hysteria2 `fast-open: true` / `del(.tfo)` normalization into `core.sh` and `clashgate.sh`; fixed `test_status_summaries_156` and cleaned up unused UI i18n keys.
+  - **Frontend stability:** Added safe `timeoutSignal()` helper in `api.js` and bounded previously unbounded fetches; preserved in-flight draft edits in `useOutbounds.js` and `useRouting.js`; prevented false core-update success on failed start requests; removed misleading cert overlay on CF token-only saves; synced untouched cert target/manual dir on state polls; snapshotted `deployForm` before confirm; fixed `copyRaw` timer race, confirm-dialog error handling, `pending_reload_count` watcher disposal, `pageshow` bfcache login button reset, Escape handling during blocking operations and `#cert-guide-modal`, expanded routing editor text selection, config-sync modal disabled states, empty-field keyboard reveal, and `dialog.js` focus trap selector.
+  - **UI animations & visual polish:** Upgraded `.cg-collapse` to CSS Grid `0fr → 1fr` (pending diff, cert alert, toast detail, routing editors); added `.cg-pop` lang menu + rotating caret, native `<select>` picker-icon rotation and `@starting-style` fade/slide, FLIP `.cg-list-move` for routing reorder, cluster nodes `.cg-skeleton` shimmer, tactile button press, optically centered Lucide `X` modal close buttons (`.cg-modal-close`), responsive `xl:grid-cols-5` cert grid, unified MCP secret pill styling, and proper `prefers-reduced-motion` static spinner arc. Updated `dark-theme.py` for CSS Color 4 `rgb(r g b / a)` shadows + subtle dark card highlight, boosted Liquid Glass active segmented contrast + picker fallbacks, fixed Christmas `.cg-dir-up` blue leak + toast clearance, and added `.cg-page-title` to Farsi font fallback.
+- **Earlier `v1.85` notes:** Removed decorative and redundant status dots. Node and certificate selects use native customizable pickers on supported desktops and the system picker elsewhere. Add-node retries use submitted fields and a five-minute server cache containing only confirmation metadata.
 
 - Add-node leaves the name blank across protocol changes and after success. Blank names resolve to `<protocol>-<allocated port>` on the server. Explicit names and existing node names stay unchanged.
 - Hysteria2 client exports include `fast-open: true` and omit `tfo`, including previously saved nodes and custom listeners. Local HTTP over Hysteria v2.14.1 timed out against Mihomo v1.19.36 without Fast Open even with sniffing disabled. The same request worked with Fast Open or with an official Hysteria server. TCP Fast Open (tfo) is separate.
@@ -88,6 +88,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.86` | Backend lock-ordering & custom-mode IPv6 fixes, frontend async/draft/a11y hardening, CSS Grid collapse/FLIP/picker animations, and four-theme UI polish. |
 | `1.85` | Simplified status dots, native node/certificate pickers, stale-response protection for async forms and add-node retries. |
 | `1.84` | Generate blank node names from protocol and port. Export Hysteria2 clients with Fast Open enabled and no tfo field. |
 | `1.83` | Simplified manual cert mode to a single directory path (`_resolve_dir`) with auto-detection; removed upload UI, misleading upload-renewal notice, and `（端口模式）` suffix on IP cert label. |

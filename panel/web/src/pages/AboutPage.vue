@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.86', desc: '修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节' },
   { v: '1.85', desc: '简化状态指示点，节点和证书选择改用原生下拉，修复异步表单的过期响应问题' },
   { v: '1.84', desc: '节点名称留空时按协议和端口自动命名，Hysteria2 默认开启 Fast Open，改善第三方客户端兼容性' },
   { v: '1.83', desc: '手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.81', desc: '支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗' },
   { v: '1.80', desc: '修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示' },
   { v: '1.79', desc: '支持自动识别和同步外部证书，优化集群添加流程' },
-  { v: '1.78', desc: '更换面板地址保留节点和订阅令牌，并自动同步集群地址' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

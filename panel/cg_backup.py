@@ -389,11 +389,11 @@ def restore_backup_tar(raw_bytes: bytes) -> dict:
             rc, err = validate_config(CONF)
             if rc != 0:
                 raise _RestoreFailed(f"恢复后的配置未通过校验：{err}")
-            clear_pending_reload()
-            sync_client_files()
             rc, err = reload_core(restart=True)
             if rc != 0:
                 raise _RestoreFailed(f"配置已回滚，重启核心失败：{err}", need_reload=True)
+            clear_pending_reload()
+            sync_client_files()
             try:
                 new_specs = collect_ufw_specs(read_nodes(), load_inbounds()) | cluster_ufw_specs()
                 sync_ufw(old_specs, new_specs)

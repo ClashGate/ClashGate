@@ -543,11 +543,16 @@ class ClusterRoutesMixin:
         cmd_bin = CLASHGATE_BIN if os.path.isfile(CLASHGATE_BIN) else "/usr/local/bin/clashgate"
         if not os.path.isfile(cmd_bin):
             return self._cjson(500, {"ok": False, "code": "error", "msg": "未找到 clashgate 管理脚本"})
+        already_running = False
+        job_err = None
         with LOCK:
             cur = load_upgrade_status()
             if cur.get("state") == "running" and time.time() - float(cur.get("started_at") or 0) < 600:
-                return self._cjson(200, {"ok": True, "running": True, "msg": "升级正在进行中，请稍候"})
-            job_err = start_upgrade_job(cmd_bin)
+                already_running = True
+            else:
+                job_err = start_upgrade_job(cmd_bin)
+        if already_running:
+            return self._cjson(200, {"ok": True, "running": True, "msg": "升级正在进行中，请稍候"})
         if job_err:
             return self._cjson(500, {"ok": False, "code": "error", "msg": f"升级失败：{job_err}"})
         return self._cjson(200, {"ok": True, "running": True, "msg": "已开始升级，完成后面板会自动重启（约 1 分钟）"})
@@ -624,6 +629,7 @@ class ClusterRoutesMixin:
             return self._cjson(422, {"ok": False, "code": "incompatible", "msg": "不支持跨面板同步配置"})
         ip = self.login_bucket()
         now = time.time()
+        rate_limited = False
         with _SESSION_LOCK:
             recent = [t for t in self.fails.get(ip, []) if now - t < LOGIN_WINDOW]
             if recent:
@@ -631,8 +637,11 @@ class ClusterRoutesMixin:
             else:
                 self.fails.pop(ip, None)
             if len(recent) >= LOGIN_MAX_FAILS_PER_IP:
-                return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试"})
-            disk_cfg = dict(self.cfg)
+                rate_limited = True
+            else:
+                disk_cfg = dict(self.cfg)
+        if rate_limited:
+            return self._cjson(429, {"ok": False, "code": "rate_limited", "msg": "尝试次数过多，请 10 分钟后再试"})
         cfg_file = self.cfg_path or (CS_ROOT + "/panel.json" if os.path.isfile(CS_ROOT + "/panel.json") else "")
         if cfg_file and os.path.isfile(cfg_file):
             try:
@@ -1082,10 +1091,11 @@ class ClusterRoutesMixin:
         with LOCK:
             st = load_cluster()
             hit = [p for p in st["pending"] if cluster_pending_id(p) == pid]
-            if not hit:
-                return self.respond_mutation(s, "这条等待互联的记录已经不在了", True)
-            st["pending"] = [p for p in st["pending"] if cluster_pending_id(p) != pid]
-            save_cluster(st)
+            if hit:
+                st["pending"] = [p for p in st["pending"] if cluster_pending_id(p) != pid]
+                save_cluster(st)
+        if not hit:
+            return self.respond_mutation(s, "这条等待互联的记录已经不在了", True)
         return self.respond_mutation(s, f"已忽略「{hit[0].get('name', '')}」；下次点「检查」时会再试着和它互联", True)
 
     def do_cluster_leave_ui(self, s, form=None):
