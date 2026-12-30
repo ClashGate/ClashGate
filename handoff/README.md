@@ -4,9 +4,11 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-30 (`v1.86`)
+## 0. Current status · 2026-12-30 (`v1.87`)
 
-- **Version:** **1.86** on both `test` and `main` (supersedes `1.85`). Next version number: **1.87**.
+- **Version:** **1.87** on both `test` and `main` (supersedes `1.86`). Next version number: **1.88**.
+- **What shipped in `v1.87`:**
+  - **Homepage UI polish & SingGate logo:** Added the official SingGate icon (`panel/web/public/assets/singgate.png`) to `#about-friends` in `AboutPage.vue` matching the Mihomo/Xray credit cards; stretched top homepage cards (`#sub-card` and `#zashboard-card`) to equal height while keeping `#host-info-card` at single-column width below; added unified `.cg-rail-icon` header badges, subtle footer dividers, `.cg-home-card`/`.cg-host-row` hover polish, and refined `.cg-rail-cell` typography/chips/lift across all themes.
 - **What shipped in `v1.86`:**
   - **Backend & shell hardening:** Fixed AB-BA lock-order inversion in `cg_http_certs.do_cert_manual` (`cert_task_lock` before `LOCK`, I/O and restarts outside locks); moved `respond_mutation()` / `_cjson()` outside `LOCK` and `_SESSION_LOCK` across `cg_http.py` and `cg_http_cluster.py`; removed premature `FRAG_CONTROLLER` write in `do_reset_secret`; applied `ipv6_listen()` in custom config mode (`_sync_custom_conf_listeners`, `custom_conf_with_cluster`, `refresh_cluster_fragments`); fixed `external-controller-tls:` port remap regex and `ROUTING_JSON` `0o600` mode in `cg_deploy.py`; moved `clear_pending_reload()` after `reload_core()` succeeds in `cg_deploy.py`/`cg_backup.py`; guarded `None` link in `cg_cluster.cluster_sync`; bounded candidate file reads in `cg_manual._resolve_dir` to 4 KiB; validated `http_user`/`socks_user` in `cg_inbounds.py`; synced Hysteria2 `fast-open: true` / `del(.tfo)` normalization into `core.sh` and `clashgate.sh`; fixed `test_status_summaries_156` and cleaned up unused UI i18n keys.
   - **Frontend stability:** Added safe `timeoutSignal()` helper in `api.js` and bounded previously unbounded fetches; preserved in-flight draft edits in `useOutbounds.js` and `useRouting.js`; prevented false core-update success on failed start requests; removed misleading cert overlay on CF token-only saves; synced untouched cert target/manual dir on state polls; snapshotted `deployForm` before confirm; fixed `copyRaw` timer race, confirm-dialog error handling, `pending_reload_count` watcher disposal, `pageshow` bfcache login button reset, Escape handling during blocking operations and `#cert-guide-modal`, expanded routing editor text selection, config-sync modal disabled states, empty-field keyboard reveal, and `dialog.js` focus trap selector.
@@ -88,6 +90,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.87` | Homepage card & status rail UI polish (equal-height top cards, icon headers, dividers) and official SingGate logo in AboutPage friends card. |
 | `1.86` | Backend lock-ordering & custom-mode IPv6 fixes, frontend async/draft/a11y hardening, CSS Grid collapse/FLIP/picker animations, and four-theme UI polish. |
 | `1.85` | Simplified status dots, native node/certificate pickers, stale-response protection for async forms and add-node retries. |
 | `1.84` | Generate blank node names from protocol and port. Export Hysteria2 clients with Fast Open enabled and no tfo field. |

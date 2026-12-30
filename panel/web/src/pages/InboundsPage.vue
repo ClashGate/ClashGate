@@ -54,10 +54,11 @@ const ipStackLabel = computed(() => {
       <!-- Client subscription link -->
       <section
         id="sub-card"
-        class="cg-home-sub cg-surface-emerald rounded-2xl p-5 sm:p-6 flex flex-col gap-3.5"
+        class="cg-home-sub cg-home-card cg-surface-emerald rounded-2xl p-5 sm:p-6 flex flex-col gap-4"
       >
         <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="cg-rail-icon is-ok"><CgIcon name="globe" :size="15" /></span>
             <h2 class="text-base font-bold text-slate-900">{{ t('订阅链接') }}</h2>
             <span
               class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70"
@@ -123,7 +124,7 @@ const ipStackLabel = computed(() => {
           </div>
         </div>
 
-        <div class="mt-auto pt-0.5 min-h-[28px] text-xs text-slate-500 flex items-center gap-1.5">
+        <div class="mt-auto pt-3.5 border-t border-slate-100 min-h-[32px] text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
           <span>{{ t('本地客户端备份：') }}</span>
           <code class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs">/etc/clashgate/client/</code>
         </div>
@@ -135,10 +136,11 @@ const ipStackLabel = computed(() => {
       <section
         v-if="state.mode !== 'no-cert'"
         id="zashboard-card"
-        class="cg-home-zb cg-surface rounded-2xl p-5 sm:p-6 flex flex-col gap-3.5"
+        class="cg-home-zb cg-home-card cg-surface rounded-2xl p-5 sm:p-6 flex flex-col gap-4"
       >
         <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="cg-rail-icon is-blue"><CgIcon name="cpu" :size="15" /></span>
             <h2 class="text-base font-bold text-slate-900">{{ t('Zashboard 控制面板') }}</h2>
             <span
               class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full tabular-nums"
@@ -200,7 +202,7 @@ const ipStackLabel = computed(() => {
           </div>
         </div>
 
-        <div class="mt-auto pt-0.5 min-h-[28px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="mt-auto pt-3.5 border-t border-slate-100 min-h-[32px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="text-xs font-medium text-slate-500 shrink-0">{{ t('API 密钥 (Secret)：') }}</span>
             <code
@@ -241,10 +243,13 @@ const ipStackLabel = computed(() => {
       </section>
 
       <!-- No-cert fallback card: quick link to Nodes tab -->
-      <section v-else class="cg-home-zb cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-3.5">
-        <div>
-          <h2 class="text-base font-bold text-slate-900">{{ t('节点') }}</h2>
-          <p class="text-xs text-slate-500 mt-1">{{ nodesOnlineText }}</p>
+      <section v-else class="cg-home-zb cg-home-card cg-surface rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div class="flex items-center gap-2.5">
+          <span class="cg-rail-icon is-blue"><CgIcon name="layers" :size="15" /></span>
+          <div>
+            <h2 class="text-base font-bold text-slate-900">{{ t('节点') }}</h2>
+            <p class="text-xs text-slate-500 mt-0.5">{{ nodesOnlineText }}</p>
+          </div>
         </div>
         <button type="button" class="cg-btn-primary cg-btn-sm self-start" @click="selectTab('nodes')">
           {{ t('管理节点') }}
@@ -253,27 +258,27 @@ const ipStackLabel = computed(() => {
     </div>
 
     <!-- Host IP & System Info -->
-    <section id="host-info-card" class="cg-home-host cg-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
+    <section id="host-info-card" class="cg-home-host cg-home-card cg-surface rounded-2xl p-5 sm:p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="cg-rail-icon is-blue"><CgIcon name="server" :size="15" /></span>
+          <span class="cg-rail-icon is-slate"><CgIcon name="server" :size="15" /></span>
           <h2 class="text-base font-bold text-slate-900 tracking-tight">{{ t('服务器信息') }}</h2>
           <span
             v-if="ipStackLabel"
-            class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/70"
+            class="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200/70"
           >{{ ipStackLabel }}</span>
         </div>
-        <span v-if="hostInfo.os_name || hostInfo.hostname" class="text-xs text-slate-500 truncate" dir="ltr">{{ hostInfo.os_name || hostInfo.hostname }}</span>
+        <span v-if="hostInfo.os_name || hostInfo.hostname" class="text-xs font-medium text-slate-500 truncate" dir="ltr">{{ hostInfo.os_name || hostInfo.hostname }}</span>
       </div>
 
       <div class="space-y-2">
         <div v-if="hostInfo.ipv4" class="cg-host-row">
           <span class="cg-host-k">IPv4</span>
-          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv4 }}</span>
+          <span class="cg-host-v font-mono truncate select-all" dir="ltr">{{ hostInfo.ipv4 }}</span>
         </div>
         <div v-if="hostInfo.ipv6" class="cg-host-row">
           <span class="cg-host-k">IPv6</span>
-          <span class="cg-host-v font-mono truncate" dir="ltr">{{ hostInfo.ipv6 }}</span>
+          <span class="cg-host-v font-mono truncate select-all" dir="ltr">{{ hostInfo.ipv6 }}</span>
         </div>
         <div class="cg-host-row">
           <span class="cg-host-k">{{ t('系统运行') }}</span>
