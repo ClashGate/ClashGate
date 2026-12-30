@@ -18,7 +18,8 @@ echo "ok (${#SH[@]} files)"
 step "shellcheck"
 if command -v shellcheck >/dev/null; then
   # SC2034: globals defined in sourced libs and used by other files.
-  shellcheck -S warning -e SC2034 "${SH[@]}" && echo ok
+  shellcheck -S warning -e SC2034 "${SH[@]}"
+  echo ok
 else
   echo "shellcheck not installed; skipped" >&2
   [[ -z ${CI:-} ]] || exit 1

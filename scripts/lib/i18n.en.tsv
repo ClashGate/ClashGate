@@ -224,6 +224,8 @@ DNS API 模式缺少 Cloudflare API Token	DNS API mode is missing the Cloudflare
 向 %s 申请 %s 的证书（%s）	Requesting from %s a certificate for %s (%s)
 证书申请失败（请检查 Cloudflare API Token 是否具备 %s 的 DNS 编辑权限）	Certificate request failed (check that the Cloudflare API Token has DNS edit permission for %s)
 证书申请失败（请检查域名 A/AAAA 记录是否指向本机、云防火墙是否放行 TCP 80）	Certificate request failed (check that the domain A/AAAA records point to this server and the cloud firewall allows TCP 80)
+私钥回滚失败，原私钥保存在 %s	Private key rollback failed. The previous key is saved at %s
+证书未能部署到 %s	Could not deploy the certificate to %s
 证书已签发但未能部署到 %s	The certificate was issued but could not be deployed to %s
 \n\033[1;32m✔ 安装完成（ClashGate v%s）\033[0m\n	\n\033[1;32m✔ Installed (ClashGate v%s)\033[0m\n
 请在云服务商防火墙放行 TCP 端口：%s\n	Open these TCP ports in your cloud firewall: %s\n

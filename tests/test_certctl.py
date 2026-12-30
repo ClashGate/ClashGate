@@ -5,7 +5,33 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-HARNESS = r'''
+DEPLOY_SETUP = r'''
+cat > "$work/bin/install" <<'SH'
+#!/usr/bin/env bash
+if [[ ${FAIL_KEY_COPY:-0} == 1 && ${!#} == */.deploy.*/privkey.pem ]]; then exit 1; fi
+args=()
+while (($#)); do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec /usr/bin/install "${args[@]}"
+SH
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/systemctl"
+chmod +x "$work/bin/install" "$work/bin/systemctl"
+export PATH="$work/bin:$PATH" CLASHGATE_LANG=en CS_NO_RESTART_MIHOMO=1
+
+mkdir -p "$cs/acme.sh/live"
+new_pair() {
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+  -subj "/CN=example.test" -addext "subjectAltName=DNS:example.test" \
+  -keyout "$cs/acme.sh/live/privkey.pem" -out "$cs/acme.sh/live/fullchain.pem" >/dev/null 2>&1
+}
+new_pair
+'''
+
+SETUP = r'''
 set -euo pipefail
 repo=$PWD
 work=$(mktemp -d)
@@ -21,7 +47,8 @@ export CLASHGATE_LANG=en ACME_ARGS=$work/acme.args
 cat > "$cs/acme.sh/acme.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$ACME_ARGS"
-if [[ " $* " == *' --cron '* ]]; then exit 0; fi
+if [[ " $* " == *' --cron '* ]]; then exit "${FAKE_CRON_RC:-0}"; fi
+if [[ " $* " == *' --issue '* && -n ${FAKE_ISSUE_RC:-} ]]; then exit "$FAKE_ISSUE_RC"; fi
 echo '--keylength ec-256 is no longer recommended, please use ec-384 instead.'
 echo "Add '--force' if you really want to use ec-256."
 echo 'token=test-token-private'
@@ -39,6 +66,8 @@ if [[ $TEST_ACTION == renew || $TEST_ACTION == changed ]]; then
   printf "Le_API='%s'\nLe_Webroot='no'\nLe_CertCreateTime='123'\nLe_Keylength='ec-256'\n" "$api" > "$cs/acme.sh/example.test_ecc/example.test.conf"
   touch "$cs/acme.sh/example.test_ecc/fullchain.cer"
 fi
+'''
+RUN = r'''
 action=$TEST_ACTION
 if [[ $action == attempts ]]; then
   for attempt in 1 2 3 4; do
@@ -63,10 +92,16 @@ fi
 '''
 
 
+HARNESS = SETUP + RUN
+
+
 class CertctlTest(unittest.TestCase):
+    def deploy_setup(self):
+        return "TEST_MODE=port TEST_ACTION=renew\n" + SETUP + DEPLOY_SETUP
+
     def run_ctl(self, mode="port", action="issue", domain="example.test", server_ip=""):
         result = subprocess.run(
-            ["bash", "-s"], input=HARNESS, cwd=REPO,
+            ["bash", "-s"], input=(SETUP + DEPLOY_SETUP + RUN if action == "renew" else HARNESS), cwd=REPO,
             env=dict(os.environ, TEST_MODE=mode, TEST_ACTION=action, TEST_DOMAIN=domain, TEST_SERVER_IP=server_ip),
             capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
@@ -194,36 +229,7 @@ class CertctlTest(unittest.TestCase):
         self.assertIn("STALE_KEPT=1", r.stdout)
 
     def test_deploy_valid_pair_matches_and_rejects_mismatch(self):
-        script = r'''
-set -euo pipefail
-repo=$PWD
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-export CLASHGATE_ROOT=$work
-cs=$work/etc/clashgate
-mkdir -p "$cs/scripts/lib" "$cs/acme.sh/live" "$work/bin"
-cp "$repo/scripts/lib/"{acme.sh,i18n.sh,i18n.en.tsv,i18n.ru.tsv} "$cs/scripts/lib/"
-for f in "$cs/scripts/lib/"*; do sed -i 's/\r$//' "$f"; done
-sed "s|^LOCK_FILE=.*|LOCK_FILE=$work/cert.lock|" "$repo/scripts/certctl.sh" > "$cs/scripts/certctl.sh"
-printf 'DOMAIN="example.test"\nTLS="production"\nCERT_MODE="port"\n' > "$cs/clashgate.env"
-cat > "$work/bin/install" <<'SH'
-#!/usr/bin/env bash
-args=()
-while (($#)); do
-  case "$1" in
-    -o|-g) shift 2 ;;
-    *) args+=("$1"); shift ;;
-  esac
-done
-exec /usr/bin/install "${args[@]}"
-SH
-printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/systemctl"
-chmod +x "$work/bin/install" "$work/bin/systemctl"
-export PATH="$work/bin:$PATH" CLASHGATE_LANG=en CS_NO_RESTART_MIHOMO=1
-
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
-  -subj "/CN=example.test" -addext "subjectAltName=DNS:example.test" \
-  -keyout "$cs/acme.sh/live/privkey.pem" -out "$cs/acme.sh/live/fullchain.pem" >/dev/null 2>&1
+        script = self.deploy_setup() + r'''
 bash "$cs/scripts/certctl.sh" deploy
 echo "DEPLOY_OK=$?"
 
@@ -231,6 +237,11 @@ openssl ecparam -name prime256v1 -genkey -noout -out "$cs/acme.sh/live/privkey.p
 rc=0
 bash "$cs/scripts/certctl.sh" deploy || rc=$?
 echo "MISMATCH_RC=$rc"
+printf 'broken' > "$cs/acme.sh/live/privkey.pem"
+rc=0
+bash "$cs/scripts/certctl.sh" deploy || rc=$?
+echo "BROKEN_RC=$rc"
+
 '''
         r = subprocess.run(
             ["bash", "-s"], input=script, cwd=REPO,
@@ -239,6 +250,63 @@ echo "MISMATCH_RC=$rc"
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("DEPLOY_OK=0", r.stdout)
         self.assertIn("MISMATCH_RC=1", r.stdout)
+        self.assertIn("BROKEN_RC=1", r.stdout)
+
+
+    def test_restart_failure_is_reported(self):
+        script = self.deploy_setup() + r'''
+printf 'certificate: certs/fullchain.pem\n' > "$cs/config.yaml"
+printf '#!/usr/bin/env bash\n[[ $1 != restart ]]\n' > "$work/bin/systemctl"
+if CS_NO_RESTART_MIHOMO=0 bash "$cs/scripts/certctl.sh" deploy; then exit 15; fi
+'''
+        result = subprocess.run(["bash", "-s"], input=script, cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Failed to restart Mihomo", result.stderr)
+
+    def test_failed_deploy_preserves_old_pair(self):
+        script = self.deploy_setup() + r'''
+bash "$cs/scripts/certctl.sh" deploy
+cp -a "$cs/certs" "$work/original"
+new_pair
+cat > "$work/bin/mv" <<'SH'
+#!/usr/bin/env bash
+if [[ ${FAIL_RENAME:-0} == 1 && ${!#} == */certs/fullchain.pem ]]; then exit 1; fi
+exec /usr/bin/mv "$@"
+SH
+chmod +x "$work/bin/mv"
+for fault in FAIL_KEY_COPY FAIL_RENAME; do
+  if env "$fault=1" bash "$cs/scripts/certctl.sh" deploy; then exit 11; fi
+  diff -r "$work/original" "$cs/certs"
+done
+bash "$cs/scripts/certctl.sh" deploy
+diff -r "$cs/acme.sh/live" "$cs/certs"
+'''
+        result = subprocess.run(["bash", "-s"], input=script, cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_acme_success_cannot_mask_failed_install_or_deploy(self):
+        script = self.deploy_setup() + r'''
+bash "$cs/scripts/certctl.sh" deploy
+cp -a "$cs/certs" "$work/original"
+mkdir -p "$cs/acme.sh/old.example_ecc"
+touch "$cs/acme.sh/old.example_ecc/old.example.conf"
+# Issue skipped, but --install-cert failed. The old, valid live pair must not mask the error.
+if FAKE_ISSUE_RC=2 bash "$cs/scripts/certctl.sh" issue; then exit 12; fi
+[[ -s $cs/cert-failed ]]
+printf 'broken' > "$cs/acme.sh/live/privkey.pem"
+for action in issue renew; do
+  if FAKE_ISSUE_RC=0 bash "$cs/scripts/certctl.sh" "$action"; then exit 13; fi
+  [[ -s $cs/cert-failed && -d $cs/acme.sh/old.example_ecc ]]
+  diff -r "$work/original" "$cs/certs"
+done
+new_pair
+if FAKE_CRON_RC=17 bash "$cs/scripts/certctl.sh" renew; then exit 14; fi
+diff -r "$work/original" "$cs/certs"
+bash "$cs/scripts/certctl.sh" renew
+[[ ! -e $cs/cert-failed && ! -d $cs/acme.sh/old.example_ecc ]]
+'''
+        result = subprocess.run(["bash", "-s"], input=script, cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
