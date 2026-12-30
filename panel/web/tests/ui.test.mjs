@@ -207,3 +207,54 @@ test('selecting a second file or typing during import preserves the latest input
     delete globalThis.FileReader
   }
 })
+
+test('cluster join omits the URL, retains failures, and clears the form only on confirmed success', async (ctx) => {
+  const { useCluster } = await server.ssrLoadModule('/src/composables/useCluster.js')
+  let dialog
+  const busyKey = ref('')
+  const cluster = useCluster({
+    activeTab: ref('cluster'), state: { csrf: 'x', cluster: { members: [], node_name: 'A' } },
+    busyKey, applyServerState() {}, showToast() {}, openConfirmDialog(d) { dialog = d },
+  })
+  const url = 'https://example.test:8443'
+  cluster.clusterForm.url = url
+  const replies = []
+  const requests = []
+  ctx.mock.method(globalThis, 'fetch', async (path, options) => {
+    requests.push([path, new URLSearchParams(options.body)])
+    const reply = replies.shift()
+    if (!reply) throw new Error('network')
+    return Response.json(reply)
+  })
+  async function join(...responses) {
+    replies.push(...responses)
+    cluster.clusterForm.password = 'secret'
+    await cluster.submitAddCluster()
+    assert.ok(dialog.message)
+    assert.doesNotMatch(JSON.stringify(dialog), /example\.test|secret/)
+    await dialog.onConfirm()
+    assert.equal(busyKey.value, '')
+    assert.equal(cluster.clusterTask.show, false)
+    assert.equal(cluster.clusterForm.password, '')
+    assert.equal(cluster.clusterTouched.password, false)
+  }
+  await join({ ok: false, msg: 'Busy' })
+  assert.equal(cluster.clusterAddError.value, 'Busy')
+  assert.equal(requests[0][1].get('url'), url)
+  const running = { ok: true, running: true, id: 5 }
+  const done = { ok: true, running: false, id: 5, kind: 'add', done: true }
+  await join(running, { ...done, ok: false, msg: 'Wrong password' })
+  assert.equal(cluster.clusterAddError.value, 'Wrong password')
+  assert.equal(cluster.clusterForm.url, url)
+  await join(null)
+  const unknown = cluster.clusterAddError.value
+  assert.ok(unknown)
+  await join(running, { ...done, id: 6, kind: 'deploy', detail: 'private' })
+  assert.equal(cluster.clusterAddError.value, unknown)
+  await join(running, null, null, null)
+  assert.equal(cluster.clusterAddError.value, unknown)
+  assert.equal(cluster.clusterForm.url, url)
+  await join(running, null, done)
+  assert.equal(cluster.clusterForm.url, '')
+  assert.equal(cluster.clusterAddError.value, '')
+})

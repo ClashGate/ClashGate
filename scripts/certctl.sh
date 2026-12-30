@@ -3,6 +3,7 @@
 #   certctl.sh issue    issue certificate and deploy to /etc/clashgate/certs (called on install)
 #   certctl.sh renew    renew via acme.sh --cron; re-issues if initial issue never succeeded (panel)
 #   certctl.sh auto     same as renew, invoked by systemd timer; backs off on consecutive failures
+#   certctl.sh post-update  check local TLS once per installed version and resume paused renewals
 #   certctl.sh deploy   acme.sh reloadcmd hook: copies certs for Mihomo and panel, restarts Mihomo if changed
 #
 # Modes (CERT_MODE):
@@ -59,21 +60,26 @@ case $ACTION in
   auto)
     ACTION=renew
     AUTO=1 ;;
-  deploy|issue|renew) ;;
+  deploy|issue|renew|post-update) ;;
   *) err "用法：certctl.sh issue|renew|reissue|auto|deploy"; exit 1 ;;
 esac
 
 # Serialize concurrent runs BEFORE reading clashgate.env so waiting timer jobs never act on stale state.
 if [[ $ACTION != deploy && ${CS_CERT_LOCKED:-0} != 1 ]]; then
   exec 9>"$LOCK_FILE"
-  flock -w 600 9 || { err "另一个证书任务仍在运行"; exit 1; }
+  if [[ $ACTION == post-update ]]; then
+    # Never block panel startup on ACME. The next timer tick can finish the migration.
+    flock -w 2 9 || exit 0
+  else
+    flock -w 600 9 || { err "另一个证书任务仍在运行"; exit 1; }
+  fi
 fi
 
 [[ -r $ENV_FILE ]] || { err "缺少配置文件 $ENV_FILE"; exit 1; }
 while IFS='=' read -r _k _v; do
   _v=${_v%\"}; _v=${_v#\"}
   case "$_k" in
-    DOMAIN|SERVER_IP|TLS|CERT_MODE|CF_TOKEN|EMAIL|REPO_NAME|CLASHGATE_LANG|CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP)
+    MODE|DOMAIN|SERVER_IP|TLS|CERT_MODE|CF_TOKEN|EMAIL|REPO_NAME|CLASHGATE_LANG|CS_ACME_SERVER|CS_ACME_INSECURE|CS_DNS_HOOK|CS_DNSSLEEP)
       printf -v "$_k" '%s' "$_v" ;;
   esac
 done < "$ENV_FILE"
@@ -84,6 +90,9 @@ else
   TLS=${TLS:-production}
 fi
 CERT_MODE=${CERT_MODE:-port}
+if [[ $ACTION == post-update || $AUTO == 1 ]]; then
+  [[ ${MODE:-auto-cert} == auto-cert && ( $CERT_MODE == port || $CERT_MODE == dns ) && $TLS != internal ]] || exit 0
+fi
 if ((IS_REISSUE)) || [[ $ACTION == deploy ]]; then
   # Optional overrides from the panel / CLI so clashgate.env stays untouched until reissue succeeds
   # (avoids racing clashgate-cert.timer during a domain/mode/token switch).
@@ -284,13 +293,57 @@ if [[ -f $FAILED_FILE ]]; then
   { read -r last_at; read -r _; read -r _; read -r saved_scope tries; } <"$FAILED_FILE" 2>/dev/null || true
   if [[ $saved_scope == "auto=$scope" && $tries =~ ^[0-3]$ ]]; then
     auto_fails=$tries
-    if ((AUTO && auto_fails)); then
-      if ((auto_fails >= 3)); then exit 0; fi
-      wait_hours=5
-      if ((!IS_IP)); then wait_hours=$((24 * auto_fails - 2)); fi
-      if [[ $last_at =~ ^[0-9]+$ ]] && (($(date +%s) - last_at < wait_hours * 3600)); then exit 0; fi
+  fi
+fi
+
+newer_version() {
+  local current=$1 previous=$2
+  [[ $current =~ ^[0-9]+\.[0-9]+$ ]] || return 1
+  [[ $previous =~ ^[0-9]+\.[0-9]+$ ]] || return 0
+  ((10#${current%.*} > 10#${previous%.*} ||
+    (10#${current%.*} == 10#${previous%.*} && 10#${current#*.} > 10#${previous#*.})))
+}
+
+# A new panel also starts after a CLI/remote upgrade performed by an older updater.
+# Claim each version under the certificate lock. Ordinary restarts must never allow
+# more attempts after three failures on the current version.
+if [[ $ACTION == post-update || $AUTO == 1 ]]; then
+  marker=$CS_ROOT/.cert-checked-version
+  version=$(sed -n 's/^CS_VERSION=\([0-9]*\.[0-9]*\)$/\1/p' "$CS_ROOT/scripts/lib/common.sh" 2>/dev/null) || version=
+  checked=''
+  if [[ -f $marker ]]; then read -r checked < "$marker" || checked=''; fi
+  if newer_version "$version" "$checked"; then
+    retry=0
+    if ((auto_fails == 3)); then
+      # Preserve the previous error, timestamp and total until a real renewal succeeds.
+      tmp=$(mktemp "$FAILED_FILE.XXXXXXXX")
+      sed '4s/ 3$/ 0/' "$FAILED_FILE" > "$tmp"
+      mv -fT "$tmp" "$FAILED_FILE"
+      auto_fails=0
+      retry=1
+    fi
+    if [[ $ACTION == post-update ]]; then
+      if ! valid_pair "$DEST/fullchain.pem" "$DEST/privkey.pem" || is_temp; then
+        retry=1
+      fi
+    fi
+    tmp=$(mktemp "$marker.XXXXXXXX")
+    printf '%s\n' "$version" > "$tmp"
+    mv -fT "$tmp" "$marker"
+    if [[ $ACTION == post-update && $retry == 1 ]]; then
+      # Queue normal automatic renewal, never a forced reissue. If queuing fails,
+      # the existing timer still sees the restored retry budget.
+      systemctl --no-block start clashgate-cert.service || exit 1
     fi
   fi
+  [[ $ACTION != post-update ]] || exit 0
+fi
+
+if ((AUTO && auto_fails)); then
+  if ((auto_fails >= 3)); then exit 0; fi
+  wait_hours=5
+  if ((!IS_IP)); then wait_hours=$((24 * auto_fails - 2)); fi
+  if [[ $last_at =~ ^[0-9]+$ ]] && (($(date +%s) - last_at < wait_hours * 3600)); then exit 0; fi
 fi
 
 # 1.47: from here on a failure is a failed certificate request: keep its reason for the panel

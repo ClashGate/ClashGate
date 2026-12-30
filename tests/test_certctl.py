@@ -108,6 +108,73 @@ class CertctlTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
+    def run_upgrade(self, scenario):
+        script = self.deploy_setup() + r'''
+ctl=$cs/scripts/certctl.sh
+bash "$ctl" deploy
+cat > "$work/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$CLASHGATE_ROOT/queued"
+SH
+version() { echo "CS_VERSION=$1" > "$cs/scripts/lib/common.sh"; }
+pause() {
+  for i in 1 2 3; do
+    if FAKE_CRON_RC=17 bash "$ctl" auto; then exit 31; fi
+    sed -i '1s/.*/1/' "$cs/cert-failed"
+  done
+  grep -q '^auto=.* 3$' "$cs/cert-failed"
+  rm -f "$ACME_ARGS"
+}
+''' + scenario
+        r = subprocess.run(["bash", "-s"], input=script, cwd=REPO,
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_upgrade_resumes_paused_cert_only_once(self):
+        self.run_upgrade(r'''
+pause
+echo 'previous failure' >> "$cs/cert-failed"
+version 1.92
+bash "$ctl" post-update
+grep -q '^auto=.* 0$' "$cs/cert-failed"
+grep -q 'previous failure' "$cs/cert-failed"
+[[ $(sed -n '3p' "$cs/cert-failed") == 3 && ! -f $ACME_ARGS ]]
+[[ $(cat "$work/queued") == '--no-block start clashgate-cert.service' ]]
+pause
+bash "$ctl" post-update
+version 1.91
+bash "$ctl" post-update
+bash "$ctl" auto
+[[ $(wc -l < "$work/queued") == 1 && ! -f $ACME_ARGS ]]
+grep -q '^auto=.* 3$' "$cs/cert-failed"
+# The timer can recover a skipped startup hook after a newer update.
+version 1.93
+bash "$ctl" auto
+grep -qx -- --cron "$ACME_ARGS"
+[[ ! -f $cs/cert-failed ]]
+''')
+
+    def test_upgrade_checks_active_pair_and_skips_non_acme_modes(self):
+        self.run_upgrade(r'''
+version 1.92
+bash "$ctl" post-update
+[[ ! -f $work/queued && ! -f $ACME_ARGS ]]
+rm "$cs/certs/privkey.pem"
+version 1.93
+for setting in CERT_MODE=manual TLS=internal MODE=no-cert; do
+  cp "$cs/clashgate.env" "$work/env"
+  echo "$setting" >> "$cs/clashgate.env"
+  bash "$ctl" post-update
+  bash "$ctl" auto
+  mv "$work/env" "$cs/clashgate.env"
+done
+[[ ! -f $work/queued && ! -f $ACME_ARGS ]]
+bash "$ctl" post-update
+[[ $(cat "$work/queued") == '--no-block start clashgate-cert.service' ]]
+bash "$ctl" auto
+cmp "$cs/certs/privkey.pem" "$cs/acme.sh/live/privkey.pem"
+''')
+
     def test_three_automatic_failures_allow_manual_retry(self):
         out = self.run_ctl(action="attempts")
         self.assertIn("REQUEST 3", out)
