@@ -150,7 +150,8 @@ trap 'err "第 $LINENO 行执行失败：$BASH_COMMAND"' ERR
 restart_mihomo() {
   systemctl is-active --quiet mihomo || return 0
   grep -qE "($DEST/|certs/)" "$MIHOMO_CONF" 2>/dev/null || return 0
-  systemctl restart mihomo && say "已重启 Mihomo 以加载新证书" || err "重启 Mihomo 失败"
+  systemctl restart mihomo || { err "重启 Mihomo 失败"; return 1; }
+  say "已重启 Mihomo 以加载新证书"
 }
 
 pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
@@ -175,30 +176,52 @@ valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and m
   [[ -n $a && $a == "$b" ]] || { err "证书与私钥不匹配：$crt"; return 1; }
 }
 
-deploy() { # deploy <crt> <key> -> returns 0 on change, 2 if unchanged, 1 if invalid (preserves current cert on error)
-  local crt=$1 key=$2
-  valid_pair "$crt" "$key" || return 1
-  install -d -m 750 -o root -g mihomo "$DEST"
-  if [[ -f $DEST/fullchain.pem && -f $DEST/privkey.pem ]] && cmp -s "$crt" "$DEST/fullchain.pem" && cmp -s "$key" "$DEST/privkey.pem"; then
+# Called under `||`, so errexit cannot be relied on here. Publish only validated
+# staged bytes and retain the old key until the final certificate rename succeeds.
+# Return 0 for changed, 2 for unchanged and 1 on failure.
+deploy() (
+  local crt=$1 key=$2 stage end
+  install -d -m 750 -o root -g mihomo "$DEST" || return 1
+  # The reload hook cannot take its parent's ACME lock. Serialize only the file swap.
+  exec 8<"$DEST" || return 1
+  flock -w 30 8 || return 1
+  stage=$(mktemp -d "$DEST/.deploy.XXXXXXXX") || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  install -m 640 -o root -g mihomo "$crt" "$stage/fullchain.pem" || return 1
+  install -m 640 -o root -g mihomo "$key" "$stage/privkey.pem" || return 1
+  valid_pair "$stage/fullchain.pem" "$stage/privkey.pem" || return 1
+  if cmp -s "$stage/fullchain.pem" "$DEST/fullchain.pem" && cmp -s "$stage/privkey.pem" "$DEST/privkey.pem"; then
     chown root:mihomo "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
-    chmod 640 "$DEST/fullchain.pem" "$DEST/privkey.pem" 2>/dev/null || true
+    chmod 640 "$DEST/fullchain.pem" "$DEST/privkey.pem" || return 1
     return 2
   fi
-  install -m 640 -o root -g mihomo "$crt" "$DEST/fullchain.pem.new"
-  install -m 640 -o root -g mihomo "$key" "$DEST/privkey.pem.new"
-  mv -f "$DEST/privkey.pem.new" "$DEST/privkey.pem"
-  mv -f "$DEST/fullchain.pem.new" "$DEST/fullchain.pem"
-  local end; end=$(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" | cut -d= -f2)
+  end=$(openssl x509 -noout -enddate -in "$stage/fullchain.pem" | cut -d= -f2) || return 1
+  if [[ -f $DEST/privkey.pem ]]; then
+    ln "$DEST/privkey.pem" "$stage/previous.key" || return 1
+  fi
+  mv -fT "$stage/privkey.pem" "$DEST/privkey.pem" || return 1
+  if ! mv -fT "$stage/fullchain.pem" "$DEST/fullchain.pem"; then
+    if [[ -f $stage/previous.key ]]; then
+      # Keep the recoverable copy if the filesystem also blocks rollback.
+      if ! mv -fT "$stage/previous.key" "$DEST/privkey.pem"; then
+        trap - EXIT
+        err "私钥回滚失败，原私钥保存在 $stage/previous.key"
+      fi
+    else
+      rm -f "$DEST/privkey.pem"
+    fi
+    return 1
+  fi
   say "证书已更新 -> $DEST（到期：$end）"
   return 0
-}
+)
 
 deploy_live() { # Copy acme.sh output -> /etc/clashgate/certs; idempotent
   [[ -f $LIVE/fullchain.pem && -f $LIVE/privkey.pem ]] || { err "$LIVE 中没有证书"; return 1; }
   local drc=0
   deploy "$LIVE/fullchain.pem" "$LIVE/privkey.pem" || drc=$?
   if ((drc == 0)); then
-    [[ ${CS_NO_RESTART_MIHOMO:-0} == 1 ]] || restart_mihomo
+    if [[ ${CS_NO_RESTART_MIHOMO:-0} != 1 ]]; then restart_mihomo || return 1; fi
     return 0
   fi
   ((drc == 2)) && return 0
@@ -388,13 +411,17 @@ issued=0
 if [[ $ACTION == renew ]] && ((issued)) && [[ $saved_api == "$api" && $saved_webroot == "$want_webroot" && $saved_profile == "$want_profile" && $saved_alt == "$want_alt" ]] && ! is_temp; then
   rc=0
   acme --cron "${extra[@]}" || rc=$?
-  deploy_live || true   # Self-heal if /etc/clashgate/certs was deleted or modified (no-op if unchanged)
   if ((rc != 0)); then
     err "续期失败；当前证书仍可用到 $(openssl x509 -noout -enddate -in "$DEST/fullchain.pem" 2>/dev/null | cut -d= -f2)"
-  else
-    cleanup_stale_acme_dirs
+    exit "$rc"
   fi
-  exit "$rc"
+  # A successful cron invocation alone does not mean the active files are usable.
+  if ! deploy_live; then
+    err "证书未能部署到 $DEST"
+    exit 1
+  fi
+  cleanup_stale_acme_dirs
+  exit 0
 fi
 
 mode_args=()
@@ -456,13 +483,15 @@ rc=0
 acme --issue "${dom_args[@]}" "${mode_args[@]}" "${profile_args[@]}" --server "$server" -k ec-384 "${inst[@]}" "${force[@]}" "${extra[@]}" || rc=$?
 case $rc in
   0) ;;
-  2) acme --install-cert -d "$BASE_DOMAIN" --ecc "${inst[@]}" >/dev/null || true ;;   # Cert still valid; skipped
+  2) # The CA skipped issuance. A failed install must not reuse an older live pair.
+    acme --install-cert -d "$BASE_DOMAIN" --ecc "${inst[@]}" >/dev/null || {
+      err "证书未能部署到 $DEST"; exit 1
+    } ;;
   *)
     err "证书申请失败，请查看上方 acme.sh 的具体错误"
     exit 1 ;;
 esac
-deploy_live || true
-if is_temp || ! valid_pair "$DEST/fullchain.pem" "$DEST/privkey.pem"; then
+if ! deploy_live || is_temp || ! valid_pair "$DEST/fullchain.pem" "$DEST/privkey.pem"; then
   err "证书已签发但未能部署到 $DEST"; exit 1
 fi
 cleanup_stale_acme_dirs

@@ -4,9 +4,11 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-30 (`v1.90`)
+## 0. Current status · 2026-12-31 (`v1.91`)
 
-- **Version:** **1.90** on both `test` and `main` (supersedes `1.89`). Next version number: **1.91**.
+- **Version:** **1.91** on both `test` and `main` (supersedes `1.90`). Next version number: **1.92**.
+- **What shipped in `v1.91`** — Certificate deployment stages and validates the exact files to be installed, retains the previous key until the certificate rename succeeds, and reports failed copies, renames, ACME installs and Mihomo restarts. Failed deployment no longer counts as successful renewal or triggers stale-record cleanup. Controller recovery uses the same validated deployment path. ShellCheck warnings now fail the test runner instead of being ignored by an AND list.
+- **v1.90 incident review** — On 2026-12-20 at 14:47 UTC+8, `bf2d0cf` (test still labelled 1.60, after `f3e935a`) redirected stdin in the shared public-key helper. The certificate side reads its public key from a pipe, so it instead hashed empty output. Inside conditional shell calls, failed pipelines could still leave a digest in both variables. This rejected matching pairs and could accept malformed keys. The first subsequent test release was 1.61, and the first affected main release was 1.62 (`da068d0`, 2026-12-21). 1.89 inherited it. 1.90 (`ec53a28`) restored the pipe and checked failures. Replayed those revisions offline with valid, mismatched and malformed keys. Earlier fake ACME tests verified flags and cron status without a successful deployment. Keep real offline OpenSSL fixtures, test the files after failed updates, and never rely on errexit inside a function invoked under `||` or `if`.
 - **What shipped in `v1.90`:**
   - **Hotfix `scripts/certctl.sh` `pubkey_sum` stdin redirect:** Removed `</dev/null` from `pubkey_sum()` (keeping `</dev/null` only on the `-in "$key"` call and guarding both calls under `pipefail`) so `valid_pair()` no longer hashes empty stdin (`e3b0c44...`) instead of the piped certificate public key, fixing `证书与私钥不匹配` failures on `certctl.sh deploy`; added `test_deploy_valid_pair_matches_and_rejects_mismatch` in `tests/test_certctl.py`.
 - **What shipped in `v1.89`:**
@@ -96,6 +98,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.91` | Report certificate deployment failures, roll back partial writes and validate restored pairs. |
 | `1.90` | Hotfix `scripts/certctl.sh` `pubkey_sum` stdin redirect (`</dev/null`) that caused false cert/key mismatch on deploy; added deploy regression test. |
 | `1.89` | Rendered SingGate vinyl logo as inline `<svg>` in `AboutPage.vue` and added `image/svg+xml` MIME type in `panel/cg_http.py`. |
 | `1.88` | Updated SingGate logo to new vinyl SVG and added staggered entry, live status pulse, sheen, and micro-motion animations to the top 3 homepage cards. |

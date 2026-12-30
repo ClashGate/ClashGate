@@ -653,7 +653,7 @@ export const EN = {
   "紧急修复 certctl.sh 证书与私钥公钥校验因重定向 /dev/null 导致必报不匹配的问题": "Hotfix certctl.sh pubkey_sum redirecting stdin to /dev/null, which broke certificate-key matching on deploy",
   "证书目录": "Certificate directory",
   "填写服务器上的证书目录路径，自动识别证书链和私钥。": "Enter the certificate directory on the server; the certificate chain and private key are detected automatically.",
-  "手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号": "Simplify manual certificates to a single directory path with auto-detection; remove upload UI, misleading notice, and IP cert suffix"
+  "修复证书部署失败仍显示续期成功的问题，写入失败时恢复原私钥，恢复证书时重新校验": "Report certificate deployment failures, roll back partial key changes and validate restored certificates."
 }
 
 export const LANGS = ['zh', 'en', 'ru', 'fa']

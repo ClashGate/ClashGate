@@ -708,7 +708,8 @@ do_cert() {
     [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
     die "另一个证书任务正在运行，请稍后再试"
   fi
-  local target_url="https://$(url_host "${NEW_DOMAIN#\*.}"):$(panel_port)"
+  local target_url
+  target_url="https://$(url_host "${NEW_DOMAIN#\*.}"):$(panel_port)"
   if has_tty && [[ $(ask "确定更换为 $target_url？节点和订阅令牌将保留，请更新客户端订阅地址 [y/N]：" n) != [yY]* ]]; then
     [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]] && rm -rf "$nd" || true
     echo "已取消"; return 0

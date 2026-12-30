@@ -311,9 +311,9 @@ render_controller() {
     if [[ ! -f $CONF_DIR/certs/fullchain.pem || ! -f $CONF_DIR/certs/privkey.pem ]]; then
       local live=$ACME_HOME/live
       if [[ ${CERT_MODE:-port} != manual && -s $live/fullchain.pem && -s $live/privkey.pem ]]; then
-        install -d -m 750 -o root -g mihomo "$CONF_DIR/certs"
-        install -m 640 -o root -g mihomo "$live/fullchain.pem" "$CONF_DIR/certs/fullchain.pem"
-        install -m 640 -o root -g mihomo "$live/privkey.pem" "$CONF_DIR/certs/privkey.pem"
+        # Recovery must perform the same domain, expiry and pair checks as renewal.
+        CS_NO_RESTART_MIHOMO=1 "$LIB_DIR/scripts/certctl.sh" deploy \
+          || die "证书未能部署到 $CONF_DIR/certs"
       fi
       [[ -f $CONF_DIR/certs/fullchain.pem && -f $CONF_DIR/certs/privkey.pem ]] \
         || die "证书文件缺失：$CONF_DIR/certs/fullchain.pem。请把证书放回该目录，或运行 clashgate cert 重新申请证书"
