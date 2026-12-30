@@ -200,9 +200,12 @@ html[data-theme="dark"] .cg-rail-cell {
   border: 1px solid #23272f;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.108) inset, 0 1px 2px rgba(0, 0, 0, 0.088), 0 10px 26px -22px rgba(22, 48, 86, 0.22);
 }
+html[data-theme="dark"] .cg-rail-cell::after {
+  background: linear-gradient(110deg, transparent 30%, rgba(21, 25, 30, 0.55) 50%, transparent 70%);
+}
 html[data-theme="dark"] .cg-rail-cell:hover {
-  border-color: #283341;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.11) inset, 0 4px 10px -4px rgba(0, 0, 0, 0.132), 0 16px 32px -22px rgba(22, 48, 86, 0.3);
+  border-color: #283646;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.11) inset, 0 6px 14px -6px rgba(0, 0, 0, 0.176), 0 18px 34px -22px rgba(22, 48, 86, 0.32);
 }
 html[data-theme="dark"] .cg-rail-cell.tone-ok {
   border-color: #202a35;

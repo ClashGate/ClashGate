@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.88', desc: '更新 SingGate 新版黑胶图标，为首页顶部三张状态卡片增加错峰入场、状态脉冲与悬停微动效' },
   { v: '1.87', desc: '美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标' },
   { v: '1.86', desc: '修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节' },
   { v: '1.85', desc: '简化状态指示点，节点和证书选择改用原生下拉，修复异步表单的过期响应问题' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.83', desc: '手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号' },
   { v: '1.82', desc: '优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试' },
   { v: '1.81', desc: '支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗' },
-  { v: '1.80', desc: '修复证书切换、双栈监听与多语言问题，优化集群按钮、深色/玻璃主题与界面提示' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
@@ -83,7 +83,7 @@ const CREDITS = [
     <section id="about-friends" class="cg-surface rounded-2xl p-5 sm:p-6">
       <h3 class="text-base font-bold text-slate-900 tracking-tight">{{ t('友链') }}</h3>
       <a href="https://github.com/ClashGate/SingGate" target="_blank" rel="noopener noreferrer" class="cg-credit mt-4 items-center">
-        <img src="/assets/singgate.png" alt="" width="40" height="40" loading="lazy" class="cg-credit-mark" />
+        <img src="/assets/singgate.svg" alt="" width="40" height="40" loading="lazy" class="cg-credit-mark cg-credit-mark-svg" />
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
             <span class="text-sm font-bold text-slate-900">SingGate</span>
