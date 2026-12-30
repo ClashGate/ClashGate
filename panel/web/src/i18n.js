@@ -72,7 +72,7 @@ export const EN = {
   "证书 {n} 天后过期，自动续期可能没有成功": "The certificate expires in {n} days; automatic renewal may have failed",
   "证书 {n} 天后过期，请更换手动证书": "The certificate expires in {n} days; replace the manual certificate",
   "配置指引": "Setup guide",
-  "支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗": "Allow certificate and domain changes in custom server mode and move setup guides into a modal",
+  "关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题": "Render the SingGate logo as an inline SVG in AboutPage and add SVG MIME type support in the panel server",
   "证书仅剩 {n} 小时过期，自动续期可能没有成功": "The certificate expires in {n} hours; automatic renewal may have failed",
   "证书仅剩 {n} 小时过期，请更换手动证书": "The certificate expires in {n} hours; replace the manual certificate",
   "证书已过期，客户端无法更新订阅": "The certificate has expired; clients cannot update the subscription",
