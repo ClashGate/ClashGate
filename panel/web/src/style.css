@@ -446,6 +446,8 @@ html[lang="fa"] textarea.font-mono {
 }
 
 .cg-rail-cell {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-rows: 26px 32px auto;
   align-content: start;
@@ -457,12 +459,39 @@ html[lang="fa"] textarea.font-mono {
   border-radius: 16px;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 26px -22px rgba(22, 48, 86, 0.22);
   text-align: start;
-  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease, box-shadow 200ms ease;
+  animation: cg-rail-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cg-rail-cell:nth-child(2) { animation-delay: 55ms; }
+.cg-rail-cell:nth-child(3) { animation-delay: 110ms; }
+.cg-rail-cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-110%);
+  opacity: 0;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
 }
 .cg-rail-cell:hover {
-  transform: translateY(-1px);
-  border-color: #cdd8e6;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 4px 10px -4px rgba(16, 24, 40, 0.06), 0 16px 32px -22px rgba(22, 48, 86, 0.3);
+  transform: translateY(-2px);
+  border-color: #c8d5e5;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 6px 14px -6px rgba(16, 24, 40, 0.08), 0 18px 34px -22px rgba(22, 48, 86, 0.32);
+}
+.cg-rail-cell:hover::after {
+  transform: translateX(110%);
+  opacity: 1;
+}
+@keyframes cg-rail-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .cg-rail-cell.tone-ok {
@@ -506,21 +535,49 @@ html[lang="fa"] textarea.font-mono {
   flex-shrink: 0;
   background: #eff4fb;
   color: #465669;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+.cg-rail-cell:hover .cg-rail-icon {
+  transform: scale(1.08);
 }
 
 .cg-rail-icon.is-ok {
   background: #e8f7ee;
   color: #15803d;
 }
+#stat-card-status .cg-rail-icon.is-ok {
+  animation: cg-status-pulse-ok 3s ease-out infinite;
+}
+@keyframes cg-status-pulse-ok {
+  0% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0.28); }
+  55% { box-shadow: 0 0 0 6px rgba(21, 128, 61, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0); }
+}
 
 .cg-rail-icon.is-warn {
   background: #fef3dc;
   color: #b46d12;
 }
+#stat-card-status .cg-rail-icon.is-warn {
+  animation: cg-status-pulse-warn 2.6s ease-out infinite;
+}
+@keyframes cg-status-pulse-warn {
+  0% { box-shadow: 0 0 0 0 rgba(180, 109, 18, 0.3); }
+  55% { box-shadow: 0 0 0 6px rgba(180, 109, 18, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(180, 109, 18, 0); }
+}
 
 .cg-rail-icon.is-bad {
   background: #fdebec;
   color: #be3b3b;
+}
+#stat-card-status .cg-rail-icon.is-bad {
+  animation: cg-status-pulse-bad 2.2s ease-out infinite;
+}
+@keyframes cg-status-pulse-bad {
+  0% { box-shadow: 0 0 0 0 rgba(190, 59, 59, 0.34); }
+  55% { box-shadow: 0 0 0 6px rgba(190, 59, 59, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(190, 59, 59, 0); }
 }
 
 .cg-rail-icon.is-blue {
@@ -578,13 +635,50 @@ html[lang="fa"] textarea.font-mono {
 }
 
 .cg-dir-down {
+  display: inline-block;
   color: #15803d;
   font-weight: 700;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .cg-dir-up {
+  display: inline-block;
   color: #1d6fe0;
   font-weight: 700;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#stat-card-traffic:hover .cg-dir-down {
+  transform: translateY(1.5px);
+}
+
+#stat-card-traffic:hover .cg-dir-up {
+  transform: translateY(-1.5px);
+}
+
+#stat-card-traffic .cg-rail-icon svg {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#stat-card-traffic:hover .cg-rail-icon svg {
+  transform: scale(1.06) rotate(-8deg);
+}
+
+#stat-card-version .cg-rail-icon svg {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#stat-card-version:hover .cg-rail-icon svg {
+  transform: translateY(-1px);
+}
+
+.cg-ver-up svg {
+  animation: cg-up-nudge 1.8s ease-in-out infinite;
+}
+
+@keyframes cg-up-nudge {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
 }
 
 .cg-rail-sub {
@@ -1073,6 +1167,14 @@ html[lang="fa"] textarea.font-mono {
   object-fit: cover;
   background: #ffffff;
   box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+.cg-credit-mark-svg {
+  padding: 3px;
+  object-fit: contain;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cg-credit:hover .cg-credit-mark-svg {
+  transform: rotate(36deg) scale(1.04);
 }
 .cg-credit-go {
   color: #94a3b8;
@@ -1626,6 +1728,19 @@ textarea.cg-input:focus {
   .cg-modal-enter-from .cg-modal-panel,
   .cg-modal-leave-to .cg-modal-panel {
     transform: none !important;
+  }
+  .cg-rail-cell,
+  .cg-rail-cell:hover,
+  .cg-rail-cell:hover .cg-rail-icon,
+  .cg-credit:hover .cg-credit-mark-svg,
+  #stat-card-traffic:hover .cg-dir-down,
+  #stat-card-traffic:hover .cg-dir-up,
+  #stat-card-traffic:hover .cg-rail-icon svg,
+  #stat-card-version:hover .cg-rail-icon svg {
+    transform: none !important;
+  }
+  .cg-rail-cell::after {
+    display: none !important;
   }
   .cg-list-move {
     transition: none !important;

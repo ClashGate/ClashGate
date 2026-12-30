@@ -4,9 +4,11 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-30 (`v1.87`)
+## 0. Current status · 2026-12-30 (`v1.88`)
 
-- **Version:** **1.87** on both `test` and `main` (supersedes `1.86`). Next version number: **1.88**.
+- **Version:** **1.88** on both `test` and `main` (supersedes `1.87`). Next version number: **1.89**.
+- **What shipped in `v1.88`:**
+  - **New SingGate vinyl SVG logo & homepage top-card animations:** Replaced `singgate.png` with the new official `singgate.svg` vinyl record icon (`panel/web/public/assets/singgate.svg`) with subtle hover spin in `AboutPage.vue`; added staggered entry (`cg-rail-in`), hover sheen sweep, live status icon pulse rings (`cg-status-pulse-*`), traffic directional micro-motion, and update-available arrow nudge (`cg-up-nudge`) to the three top homepage status cards (`#stat-card-status`, `#stat-card-traffic`, `#stat-card-version`) with full `prefers-reduced-motion` support.
 - **What shipped in `v1.87`:**
   - **Homepage UI polish & SingGate logo:** Added the official SingGate icon (`panel/web/public/assets/singgate.png`) to `#about-friends` in `AboutPage.vue` matching the Mihomo/Xray credit cards; stretched top homepage cards (`#sub-card` and `#zashboard-card`) to equal height while keeping `#host-info-card` at single-column width below; added unified `.cg-rail-icon` header badges, subtle footer dividers, `.cg-home-card`/`.cg-host-row` hover polish, and refined `.cg-rail-cell` typography/chips/lift across all themes.
 - **What shipped in `v1.86`:**
@@ -90,6 +92,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.88` | Updated SingGate logo to new vinyl SVG and added staggered entry, live status pulse, sheen, and micro-motion animations to the top 3 homepage cards. |
 | `1.87` | Homepage card & status rail UI polish (equal-height top cards, icon headers, dividers) and official SingGate logo in AboutPage friends card. |
 | `1.86` | Backend lock-ordering & custom-mode IPv6 fixes, frontend async/draft/a11y hardening, CSS Grid collapse/FLIP/picker animations, and four-theme UI polish. |
 | `1.85` | Simplified status dots, native node/certificate pickers, stale-response protection for async forms and add-node retries. |
