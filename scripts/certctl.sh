@@ -153,7 +153,7 @@ restart_mihomo() {
   systemctl restart mihomo && say "已重启 Mihomo 以加载新证书" || err "重启 Mihomo 失败"
 }
 
-pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
+pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
 
 valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and matching private key
   local crt=$1 key=$2 a b
@@ -170,8 +170,8 @@ valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and m
         || { err "证书不包含域名 $DOMAIN：$crt"; return 1; }
     fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | pubkey_sum -pubin)
-  b=$(pubkey_sum -in "$key")
+  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | pubkey_sum -pubin) || a=
+  b=$(pubkey_sum -in "$key" </dev/null) || b=
   [[ -n $a && $a == "$b" ]] || { err "证书与私钥不匹配：$crt"; return 1; }
 }
 

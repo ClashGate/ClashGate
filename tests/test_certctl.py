@@ -193,6 +193,53 @@ class CertctlTest(unittest.TestCase):
         self.assertIn("RESULT=1", r.stdout)
         self.assertIn("STALE_KEPT=1", r.stdout)
 
+    def test_deploy_valid_pair_matches_and_rejects_mismatch(self):
+        script = r'''
+set -euo pipefail
+repo=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export CLASHGATE_ROOT=$work
+cs=$work/etc/clashgate
+mkdir -p "$cs/scripts/lib" "$cs/acme.sh/live" "$work/bin"
+cp "$repo/scripts/lib/"{acme.sh,i18n.sh,i18n.en.tsv,i18n.ru.tsv} "$cs/scripts/lib/"
+for f in "$cs/scripts/lib/"*; do sed -i 's/\r$//' "$f"; done
+sed "s|^LOCK_FILE=.*|LOCK_FILE=$work/cert.lock|" "$repo/scripts/certctl.sh" > "$cs/scripts/certctl.sh"
+printf 'DOMAIN="example.test"\nTLS="production"\nCERT_MODE="port"\n' > "$cs/clashgate.env"
+cat > "$work/bin/install" <<'SH'
+#!/usr/bin/env bash
+args=()
+while (($#)); do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec /usr/bin/install "${args[@]}"
+SH
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/systemctl"
+chmod +x "$work/bin/install" "$work/bin/systemctl"
+export PATH="$work/bin:$PATH" CLASHGATE_LANG=en CS_NO_RESTART_MIHOMO=1
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+  -subj "/CN=example.test" -addext "subjectAltName=DNS:example.test" \
+  -keyout "$cs/acme.sh/live/privkey.pem" -out "$cs/acme.sh/live/fullchain.pem" >/dev/null 2>&1
+bash "$cs/scripts/certctl.sh" deploy
+echo "DEPLOY_OK=$?"
+
+openssl ecparam -name prime256v1 -genkey -noout -out "$cs/acme.sh/live/privkey.pem" >/dev/null 2>&1
+rc=0
+bash "$cs/scripts/certctl.sh" deploy || rc=$?
+echo "MISMATCH_RC=$rc"
+'''
+        r = subprocess.run(
+            ["bash", "-s"], input=script, cwd=REPO,
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("DEPLOY_OK=0", r.stdout)
+        self.assertIn("MISMATCH_RC=1", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

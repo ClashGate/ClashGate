@@ -650,7 +650,7 @@ export const EN = {
   "将本机配置覆盖到所选成员（不含证书与集群互联）。": "Overwrite selected members with this panel's config (excludes certificates and cluster links).",
   "正在处理…": "Processing…",
   "确定从「{name}」恢复配置？当前节点、出站、分流与设置将被替换（保留现有证书与集群互联），验证失败会自动回滚。": "Restore configuration from “{name}”? Current nodes, outbounds, routing, and settings will be replaced (existing certificates and cluster links are kept). Validation failures roll back automatically.",
-  "优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试": "Polish HTTPS certificate page button and copy, fix i18n parity and script warnings, and add regression tests",
+  "紧急修复 certctl.sh 证书与私钥公钥校验因重定向 /dev/null 导致必报不匹配的问题": "Hotfix certctl.sh pubkey_sum redirecting stdin to /dev/null, which broke certificate-key matching on deploy",
   "证书目录": "Certificate directory",
   "填写服务器上的证书目录路径，自动识别证书链和私钥。": "Enter the certificate directory on the server; the certificate chain and private key are detected automatically.",
   "手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号": "Simplify manual certificates to a single directory path with auto-detection; remove upload UI, misleading notice, and IP cert suffix"

@@ -4,9 +4,11 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-30 (`v1.89`)
+## 0. Current status · 2026-12-30 (`v1.90`)
 
-- **Version:** **1.89** on both `test` and `main` (supersedes `1.88`). Next version number: **1.90**.
+- **Version:** **1.90** on both `test` and `main` (supersedes `1.89`). Next version number: **1.91**.
+- **What shipped in `v1.90`:**
+  - **Hotfix `scripts/certctl.sh` `pubkey_sum` stdin redirect:** Removed `</dev/null` from `pubkey_sum()` (keeping `</dev/null` only on the `-in "$key"` call and guarding both calls under `pipefail`) so `valid_pair()` no longer hashes empty stdin (`e3b0c44...`) instead of the piped certificate public key, fixing `证书与私钥不匹配` failures on `certctl.sh deploy`; added `test_deploy_valid_pair_matches_and_rejects_mismatch` in `tests/test_certctl.py`.
 - **What shipped in `v1.89`:**
   - **Inline SVG SingGate logo & SVG MIME type fix:** Replaced the broken external `<img src="/assets/singgate.svg">` in `AboutPage.vue` with an inline `<svg>` vinyl record mark (deleted unused `panel/web/public/assets/singgate.svg`), and added `image/svg+xml; charset=utf-8` MIME type handling to `panel/cg_http.py` `/assets/` serving so future `.svg` assets are not blocked under `X-Content-Type-Options: nosniff`.
 - **What shipped in `v1.88`:**
@@ -94,6 +96,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.90` | Hotfix `scripts/certctl.sh` `pubkey_sum` stdin redirect (`</dev/null`) that caused false cert/key mismatch on deploy; added deploy regression test. |
 | `1.89` | Rendered SingGate vinyl logo as inline `<svg>` in `AboutPage.vue` and added `image/svg+xml` MIME type in `panel/cg_http.py`. |
 | `1.88` | Updated SingGate logo to new vinyl SVG and added staggered entry, live status pulse, sheen, and micro-motion animations to the top 3 homepage cards. |
 | `1.87` | Homepage card & status rail UI polish (equal-height top cards, icon headers, dividers) and official SingGate logo in AboutPage friends card. |
