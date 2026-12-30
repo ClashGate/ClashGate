@@ -8,9 +8,15 @@ import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.j
 export function useCluster(p) {
   const { activeTab, applyServerState, busyKey, guardBusy, openConfirmDialog, postAction, refreshServerStateSilent, showToast, state } = p
 
+  const clusterAddError = ref('')
+  const unknownJoin = () => ({ ok: false, msg: t('暂时无法确认是否已加入集群，请刷新页面查看成员列表。') })
+
   // Foreground actions share the blocking task dialog. Automatic checks stay silent.
   function report(d) {
     const message = d.msg || (d.ok ? t('操作成功') : t('操作失败'))
+    if (clusterTask.show && clusterTask.kind === 'add') {
+      clusterAddError.value = d.ok ? '' : [message, d.detail].filter(Boolean).join('\n')
+    }
     if (clusterTask.show && clusterTask.kind === 'deploy') {
       const fullMessage = (!d.ok && d.detail) ? `${message}\n\n${d.detail}` : message
       clusterTask.show = false
@@ -34,7 +40,8 @@ export function useCluster(p) {
   // expectId: the task this page started (null when the start request failed and the id is unknown).
   // quiet (the automatic check when the cluster page opens): no toasts, the list shows the result.
   async function pollClusterTask(expectId = null, quiet = false, seq = runSeq) {
-    const toast = (msg, ok, detail = '') => { if (!quiet) showToast(msg, ok, detail) }
+    const joining = clusterBusy.value === 'cluster-add'
+    let misses = 0
     const deadline = Date.now() + 15 * 60 * 1000
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000))
@@ -43,12 +50,16 @@ export function useCluster(p) {
       try {
         d = await fetchClusterTask()
       } catch {
-        continue   // a dropped request: the task keeps running on the server
+        // A dropped status request does not stop the server task.
       }
-      if (!d) continue
-      if (d.gone) return null
-      if (seq !== runSeq) return null
+      if (seq !== runSeq || d?.gone) return null
+      if (!d) {
+        if (joining && ++misses >= 3) break
+        continue
+      }
+      misses = 0
       if (expectId !== null && d.id !== expectId) break
+      if (joining && (d.kind !== 'add' || (!d.running && !d.done))) break
       if (d.running) {
         if (expectId === null) expectId = d.id   // the start request was lost but the task did start
         const next = d.stage || ''
@@ -62,13 +73,13 @@ export function useCluster(p) {
       if (d.state) applyServerState(d.state)
       if (expectId === null || d.id !== expectId) {
         // Our start request never answered and nothing is running: do not show an older task's result.
-        toast(t('网络连接中断或服务正在重启，请稍后刷新页面查看状态'), false)
+        if (!quiet) showToast(t('网络连接中断或服务正在重启，请稍后刷新页面查看状态'), false)
         return null
       }
       if (d.done && !quiet) report(d)
       return d
     }
-    toast(t('集群操作还没有结束，请稍后刷新页面查看'), false)
+    if (!quiet) report(joining ? unknownJoin() : { ok: false, msg: t('集群操作还没有结束，请稍后刷新页面查看') })
     return null
   }
 
@@ -93,6 +104,12 @@ export function useCluster(p) {
         data = r.data
       } catch {
         data = null   // the request may still have started: follow the task status
+      }
+      if (seq !== runSeq) return null
+      // A lost POST has no task id. Never display another operation's result as a join.
+      if (kind === 'add' && (!data || (data.running && !data.id))) {
+        report(unknownJoin())
+        return null
       }
       if (data && !data.running) {   // refused before starting (another operation, bad input)
         if (data.state) applyServerState(data.state)
@@ -265,6 +282,7 @@ export function useCluster(p) {
 
   async function submitAddCluster() {
     if (busyKey.value || clusterBusy.value) return
+    clusterAddError.value = ''
     clusterTouched.url = true
     clusterTouched.password = true
     const err = clusterUrlErr.value || clusterPwErr.value
@@ -274,9 +292,15 @@ export function useCluster(p) {
     }
     const url = clusterForm.url.trim()
     openConfirmDialog({
-      title: t('添加到集群'), message: url, confirmText: t('确认'),
+      title: t('确认加入集群？'),
+      message: t('加入后，两台服务器会双向互联，并将对方添加到服务端出站。'),
+      confirmText: t('确认加入'),
       onConfirm: async () => {
-        if (clusterBusy.value || busyKey.value || clusterForm.url.trim() !== url) return
+        if (clusterForm.url.trim() !== url) return
+        if (clusterBusy.value || busyKey.value) {
+          clusterAddError.value = t('上一个操作还在进行，请稍候')
+          return
+        }
         const res = await runClusterTask(
           '/cluster/add',
           { url: clusterForm.url.trim(), password: clusterForm.password },
@@ -284,13 +308,11 @@ export function useCluster(p) {
           'add',
           { overlay: true }
         )
-        if (res && res.ok) {
+        clusterForm.password = ''
+        clusterTouched.password = false
+        if (res?.ok) {
           clusterForm.url = ''
-          clusterForm.password = ''
           clusterTouched.url = false
-          clusterTouched.password = false
-        } else if (res) {
-          clusterForm.password = ''
         }
       },
     })
@@ -650,6 +672,7 @@ export function useCluster(p) {
     saveNodeName,
     clusterAddMode,
     clusterForm,
+    clusterAddError,
     clusterTouched,
     clusterUrlErr,
     clusterPwErr,

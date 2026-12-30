@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.92', desc: '升级后自动检查证书并恢复已暂停的自动续期，简化加入集群的确认提示，保留失败原因' },
   { v: '1.91', desc: '修复证书部署失败仍显示续期成功的问题，写入失败时恢复原私钥，恢复证书时重新校验' },
   { v: '1.90', desc: '紧急修复 certctl.sh 证书与私钥公钥校验因重定向 /dev/null 导致必报不匹配的问题' },
   { v: '1.89', desc: '关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.87', desc: '美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标' },
   { v: '1.86', desc: '修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节' },
   { v: '1.85', desc: '简化状态指示点，节点和证书选择改用原生下拉，修复异步表单的过期响应问题' },
-  { v: '1.84', desc: '节点名称留空时按协议和端口自动命名，Hysteria2 默认开启 Fast Open，改善第三方客户端兼容性' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

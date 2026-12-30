@@ -8,6 +8,9 @@ Type=simple
 WorkingDirectory=/etc/clashgate
 # Runs as root so it can rewrite /etc/clashgate and call systemctl; serves HTTPS itself with the certificate in /etc/clashgate/certs.
 ExecStart=/usr/bin/python3 /etc/clashgate/panel/panel.py serve --config /etc/clashgate/panel.json
+# The previous updater installs this unit before restarting the new panel.
+# Only a short local check runs here. ACME, if needed, runs in the timer's service.
+ExecStartPost=-/etc/clashgate/scripts/certctl.sh post-update
 Restart=on-failure
 RestartSec=3
 PrivateTmp=true

@@ -17,6 +17,7 @@ const {
   saveNodeName,
   clusterAddMode,
   clusterForm,
+  clusterAddError,
   clusterTouched,
   clusterUrlErr,
   clusterPwErr,
@@ -282,7 +283,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     ><CgSpinner v-if="clusterBusy === 'cluster-deploy'" :size="13" light />{{ clusterBusy === 'cluster-deploy' ? t('正在部署并加入集群…') : t('开始 SSH 部署') }}</button>
                   </form>
 
-                  <form v-else @submit.prevent="submitAddCluster" class="space-y-3" novalidate>
+                  <form v-else @input="clusterAddError = ''" @submit.prevent="submitAddCluster" class="space-y-3" novalidate>
                     <div>
                       <label for="cl-url" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('对方面板地址') }}</label>
                       <input
@@ -316,6 +317,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                       <p v-if="clusterTouched.password && clusterPwErr" class="text-xs text-rose-600 mt-1">{{ clusterPwErr }}</p>
                       <p v-else class="text-xs text-slate-500 mt-1">{{ t('密码仅用于本次配对，不保存；后续修改面板密码不影响已有互联。') }}</p>
                     </div>
+                    <p v-if="clusterAddError" role="alert" class="text-sm text-rose-600 whitespace-pre-wrap cg-wrap">{{ clusterAddError }}</p>
                     <button
                       type="submit"
                       :disabled="!!busyKey || !!clusterBusy || !state.cluster.self_url"
