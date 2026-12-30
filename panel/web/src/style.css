@@ -460,8 +460,9 @@ html[lang="fa"] textarea.font-mono {
   transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 .cg-rail-cell:hover {
-  border-color: #d2dbe7;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 2px 6px rgba(16, 24, 40, 0.05), 0 14px 28px -22px rgba(22, 48, 86, 0.28);
+  transform: translateY(-1px);
+  border-color: #cdd8e6;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 4px 10px -4px rgba(16, 24, 40, 0.06), 0 16px 32px -22px rgba(22, 48, 86, 0.3);
 }
 
 .cg-rail-cell.tone-ok {
@@ -499,8 +500,8 @@ html[lang="fa"] textarea.font-mono {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 8px;
   flex-shrink: 0;
   background: #eff4fb;
@@ -555,10 +556,10 @@ html[lang="fa"] textarea.font-mono {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 22px;
+  font-size: 23px;
   line-height: 30px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   color: #0f172a;
 }
 
@@ -569,6 +570,7 @@ html[lang="fa"] textarea.font-mono {
   padding: 2px 8px;
   border-radius: 7px;
   background: #f3f6fb;
+  border: 1px solid #e6edf6;
   color: #3a4654;
   font-size: 11.5px;
   font-weight: 600;
@@ -664,11 +666,28 @@ html[lang="fa"] textarea.font-mono {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 30px;
-  padding: 5px 11px;
-  border-radius: 10px;
+  min-height: 36px;
+  padding: 7px 13px;
+  border-radius: 12px;
   background: #f6f9fd;
-  border: 1px solid #edf2f8;
+  border: 1px solid #e9eff7;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.cg-host-row:hover {
+  border-color: #d6e1ee;
+  background: #f1f6fc;
+}
+
+.cg-home-card {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.cg-home-card:hover {
+  border-color: #d2dbe7;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.05),
+    0 16px 36px -22px rgba(22, 48, 86, 0.22);
 }
 
 .cg-host-k {
@@ -1254,7 +1273,13 @@ html[lang="fa"] textarea.font-mono {
     display: none;
   }
 
-  .cg-home,
+  .cg-home {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 20px;
+    row-gap: 18px;
+    align-items: stretch;
+  }
+
   .cg-nodes {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 20px;
@@ -1262,7 +1287,7 @@ html[lang="fa"] textarea.font-mono {
   }
 
   /* Independent left (sub) and right (Zashboard) stacks:
-     each card takes its natural height without forcing gaps on the opposite column. */
+     equal-height hero cards on top, host info card stays single-column width below. */
   .cg-home-col {
     display: flex;
     flex-direction: column;
@@ -1270,7 +1295,10 @@ html[lang="fa"] textarea.font-mono {
     min-width: 0;
   }
   .cg-home-sub,
-  .cg-home-zb,
+  .cg-home-zb {
+    flex: 1;
+    order: 0;
+  }
   .cg-home-host,
   .cg-nodes-list,
   .cg-nodes-add {
