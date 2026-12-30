@@ -259,13 +259,15 @@ export function usePanel() {
     // Escape dismisses the open picker first, leaving its parent dialog in place.
     const select = ev.target?.closest?.('select')
     if (select && CSS.supports('selector(select:open)') && select.matches(':open')) return
-    if (cluster.clusterTask.show || certs.certRegenLock.value) return
+    const blockingOp = busyKey.value === '/action/reload' || busyKey.value === 'save-custom' || busyKey.value.startsWith('cl-up-')
+    if (cluster.clusterTask.show || certs.certRegenLock.value || blockingOp) return
     if (langOpen.value) langOpen.value = false
     else if (confirmDialog.show) closeConfirmDialog()
     else if (routing.renameDialog.show) routing.closeRenameDialog()
     else if (settings.showPasswordModal.value) settings.closePasswordModal()
     else if (settings.showMcpModal.value) settings.closeMcpModal()
     else if (cluster.configSync.show) cluster.closeConfigSyncModal()
+    else if (certs.showCertGuide.value) certs.showCertGuide.value = false
     else if (inbounds.showAddInboundModal.value) inbounds.closeAddInboundModal()
     else if (showSubQrModal.value) showSubQrModal.value = false
   }
@@ -321,7 +323,11 @@ export function usePanel() {
     const fn = confirmDialog.onCancel
     closeConfirmDialog()
     if (typeof fn === 'function') {
-      await fn()
+      try {
+        await fn()
+      } catch (e) {
+        showToast(formatFetchError(e), false)
+      }
     }
   }
 
@@ -329,7 +335,11 @@ export function usePanel() {
     const fn = confirmDialog.onConfirm
     closeConfirmDialog()
     if (typeof fn === 'function') {
-      await fn()
+      try {
+        await fn()
+      } catch (e) {
+        showToast(formatFetchError(e), false)
+      }
     }
   }
 
@@ -631,17 +641,29 @@ export function usePanel() {
     if (newState.controller_listening !== undefined) state.controller_listening = newState.controller_listening
     if (newState.certs_present !== undefined) state.certs_present = newState.certs_present
     if (newState.mode !== undefined) state.mode = newState.mode
+    const prevManualDir = certs.dirOf(state.manual_source?.cert)
     for (const key of ['manual_source', 'manual_error', 'server_ip', 'panel_port']) {
       if (newState[key] !== undefined) state[key] = newState[key]
     }
+    if (newState.manual_source !== undefined) {
+      const nextManualDir = certs.dirOf(state.manual_source?.cert)
+      if (nextManualDir !== prevManualDir && certs.manual.dir === prevManualDir) {
+        certs.manual.dir = nextManualDir
+      }
+    }
     const prevMode = state.cert_mode || 'port'
     const prevDomain = state.domain || ''
+    const prevTarget = certs.isIpHost(prevDomain) ? '' : prevDomain
     const prevBaseline = prevMode === 'port' && certs.isIpHost(prevDomain) ? 'ip' : prevMode
     const nextMode = newState.cert_mode !== undefined ? (newState.cert_mode || 'port') : prevMode
     const nextDomain = newState.domain !== undefined ? (newState.domain || '') : prevDomain
+    const nextTarget = certs.isIpHost(nextDomain) ? '' : nextDomain
     const nextBaseline = nextMode === 'port' && certs.isIpHost(nextDomain) ? 'ip' : nextMode
     if ((newState.cert_mode !== undefined || newState.domain !== undefined) && nextBaseline !== prevBaseline && certs.certModeForm.mode === prevBaseline) {
       certs.certModeForm.mode = nextBaseline
+    }
+    if (newState.domain !== undefined && nextTarget !== prevTarget && certs.target.value === prevTarget) {
+      certs.target.value = nextTarget
     }
     if (newState.cert_mode !== undefined) state.cert_mode = newState.cert_mode
     if (newState.domain !== undefined) state.domain = newState.domain
@@ -794,11 +816,14 @@ export function usePanel() {
     })
   }
 
+  let copiedTimer = null
   async function copyRaw(text, key) {
     if (!text) return
     const done = () => {
       copiedKey.value = key
-      setTimeout(() => {
+      if (copiedTimer) clearTimeout(copiedTimer)
+      copiedTimer = setTimeout(() => {
+        copiedTimer = null
         if (copiedKey.value === key) copiedKey.value = ''
       }, 1600)
     }
@@ -893,6 +918,16 @@ export function usePanel() {
     if (langOpen.value) langOpen.value = false
   }
 
+  // Tab title shows the pending count, e.g. "(3) ClashGate", so other open tabs show it too.
+  if (pageMode.value === 'dashboard') {
+    const baseTitle = document.title || 'ClashGate'
+    watch(
+      () => state.pending_reload_count,
+      (n) => { document.title = n > 0 ? `(${n}) ${baseTitle}` : baseTitle },
+      { immediate: true }
+    )
+  }
+
   onMounted(() => {
     if (boot.flash_msg) {
       showToast(boot.flash_msg, boot.flash_ok !== false)
@@ -918,13 +953,6 @@ export function usePanel() {
     document.addEventListener('keydown', handleKeydown)
     nextTick(scrollActiveNavIntoView)
     if (pageMode.value === 'dashboard') {
-      // Tab title shows the pending count, e.g. "(3) ClashGate", so other open tabs show it too.
-      const baseTitle = document.title || 'ClashGate'
-      watch(
-        () => state.pending_reload_count,
-        (n) => { document.title = n > 0 ? `(${n}) ${baseTitle}` : baseTitle },
-        { immediate: true }
-      )
       noteTrafficSample()   // first sample: the page's own boot data
       statePollTimer = setInterval(refreshServerStateSilent, 15000)
     }
@@ -933,6 +961,7 @@ export function usePanel() {
   onUnmounted(() => {
     if (statePollTimer) clearInterval(statePollTimer)
     if (toastTimer) clearTimeout(toastTimer)
+    if (copiedTimer) clearTimeout(copiedTimer)
     window.removeEventListener('popstate', handlePopstate)
     window.removeEventListener('blur', maskAllSensitive)
     window.removeEventListener('beforeunload', handleBeforeUnload)

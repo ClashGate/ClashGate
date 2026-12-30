@@ -1,7 +1,7 @@
 // v-cg-dialog: on the panel of a modal (mounted when it opens, unmounted when it closes).
 // Moves focus into the dialog ([data-autofocus] first, else the first control), keeps Tab inside it,
 // and gives focus back to the control that opened it.
-const FOCUSABLE = 'button:not([disabled], [tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled], [tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled], [type="hidden"], [tabindex="-1"]), select:not([disabled], [tabindex="-1"]), textarea:not([disabled], [tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
 const dialogs = []
 let previousOverflow = ''
 

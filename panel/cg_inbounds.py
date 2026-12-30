@@ -738,7 +738,10 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
                   "udp": True}
 
     elif kind == "http":
-        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or (form.get("http_user") or "user").strip()
+        raw_user = (form.get("http_user") or "").strip()
+        if raw_user and not _ok_user(raw_user):
+            raise ValueError("用户名无效（1-32 位字母、数字及 . _ -）")
+        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or raw_user or "user"
         pw = adv("password", _ok_secret, "密码无效（1-128 位，不能有空格）") or secrets.token_urlsafe(14)
         use_tls = tls_on
         listener = {**base, "type": "http", "users": [{"username": user, "password": pw}]}
@@ -752,7 +755,10 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
             client["sni"] = domain
 
     elif kind == "socks":
-        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or (form.get("socks_user") or "user").strip()
+        raw_user = (form.get("socks_user") or "").strip()
+        if raw_user and not _ok_user(raw_user):
+            raise ValueError("用户名无效（1-32 位字母、数字及 . _ -）")
+        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or raw_user or "user"
         pw = adv("password", _ok_secret, "密码无效（1-128 位，不能有空格）") or secrets.token_urlsafe(14)
         use_tls = tls_on
         listener = {**base, "type": "socks", "udp": True, "users": [{"username": user, "password": pw}]}

@@ -262,33 +262,52 @@ class CertRoutesMixin:
         with _CERT_TASK_LOCK:
             if _CERT_TASK["running"]:
                 return self.respond_mutation(s, "另一个证书任务正在运行，请稍后再试", False)
-        with LOCK:
-            env = read_env()
-            prev_mode = (env.get("CERT_MODE") or "port").strip()
+            _CERT_TASK["running"] = True
+        lock_fd = None
+        err_msg = None
+        info = None
+        prev_mode = "port"
+        try:
             lock_fd = cert_task_lock()
             if lock_fd is False:
-                return self.respond_mutation(s, "另一个证书任务正在运行，请稍后再试", False)
-            try:
+                err_msg = "另一个证书任务正在运行，请稍后再试"
+            else:
+                env = read_env()
+                prev_mode = (env.get("CERT_MODE") or "port").strip()
                 try:
                     info = check_manual_cert(cert_dir, env.get("DOMAIN", ""))
-                    install_manual_cert(cert_dir, info["crt"], info["key"])
                 except ManualCertError as e:
-                    return self.respond_mutation(s, str(e), False)
-                try:
-                    os.remove(CERT_FAILED)   # 1.47: an ACME failure does not concern a manual certificate
-                except FileNotFoundError:
-                    pass
-                for name in ('source.json', 'sync-error'):
-                    (Path(cert_dir) / name).unlink(missing_ok=True)
-                if prev_mode != "manual":
-                    write_env_var("CERT_MODE", "manual")
-                    # Manual certificates are never renewed by acme.sh; stop the daily job.
-                    run([SYSTEMCTL, "disable", "--now", "clashgate-cert.timer"], timeout=30)
-            finally:
-                if lock_fd is not None:
-                    os.close(lock_fd)
-            # The panel reloads its certificate when the files change; Mihomo needs a restart.
-            restart_mihomo_for_cert()
+                    err_msg = str(e)
+                if err_msg is None:
+                    with LOCK:
+                        env = read_env()
+                        prev_mode = (env.get("CERT_MODE") or "port").strip()
+                        try:
+                            install_manual_cert(cert_dir, info["crt"], info["key"])
+                        except ManualCertError as e:
+                            err_msg = str(e)
+                        else:
+                            try:
+                                os.remove(CERT_FAILED)   # 1.47: an ACME failure does not concern a manual certificate
+                            except FileNotFoundError:
+                                pass
+                            for name in ('source.json', 'sync-error'):
+                                (Path(cert_dir) / name).unlink(missing_ok=True)
+                            if prev_mode != "manual":
+                                write_env_var("CERT_MODE", "manual")
+                    if err_msg is None:
+                        if prev_mode != "manual":
+                            # Manual certificates are never renewed by acme.sh; stop the daily job.
+                            run([SYSTEMCTL, "disable", "--now", "clashgate-cert.timer"], timeout=30)
+                        # The panel reloads its certificate when the files change; Mihomo needs a restart.
+                        restart_mihomo_for_cert()
+        finally:
+            if lock_fd is not None and lock_fd is not False:
+                os.close(lock_fd)
+            with _CERT_TASK_LOCK:
+                _CERT_TASK["running"] = False
+        if err_msg is not None:
+            return self.respond_mutation(s, err_msg, False)
         days = info["days"] if info["days"] is not None else "—"
         if prev_mode == "manual":
             msg = "手动证书校验通过，已重新加载（颁发者：{}，到期：{}，剩余 {} 天）"

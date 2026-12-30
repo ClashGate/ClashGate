@@ -535,7 +535,7 @@ if bundle.get("copy_full", True):
             for fn, content in rfiles.items():
                 if "/" not in fn and "\\\\" not in fn and fn.endswith((".yaml", ".yml")):
                     P.atomic_write(os.path.join(P.ROUTING_DIR, fn), str(content), 0o640)
-            P.atomic_write(P.ROUTING_JSON, json.dumps(rmeta, indent=2, ensure_ascii=False) + "\\n", 0o640)
+            P.atomic_write(P.ROUTING_JSON, json.dumps(rmeta, indent=2, ensure_ascii=False) + "\\n", 0o600)
             P.get_routing().regenerate_frags()
         cr = bundle.get("client_routing")
         if isinstance(cr, dict) and cr:
@@ -1250,18 +1250,19 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
                 c_port = cg_config.parse_controller_port_text(raw_custom)
                 if c_port and c_port != target_ctrl_port and not port_is_available(c_port, ("tcp",)):
                     if target_ctrl_port:
-                        raw_custom = re.sub(
-                            r"(?m)^(\s*external-controller\s*:\s*).*$",
-                            f"\\g<1>127.0.0.1:{target_ctrl_port}",
+                        raw_custom, n_sub = re.subn(
+                            r'(?m)^(\s*external-controller(?:-tls)?\s*:\s*["\']?[^"\'\s#]+?:)\d+(["\']?\s*(?:#.*)?)$',
+                            f"\\g<1>{target_ctrl_port}\\g<2>",
                             raw_custom,
                             count=1,
                         )
-                        port_changes.append({
-                            "name": "external-controller",
-                            "old_port": int(c_port),
-                            "new_port": int(target_ctrl_port),
-                            "reason": "被目标 VPS 其他进程占用",
-                        })
+                        if n_sub:
+                            port_changes.append({
+                                "name": "external-controller",
+                                "old_port": int(c_port),
+                                "new_port": int(target_ctrl_port),
+                                "reason": "被目标 VPS 其他进程占用",
+                            })
                 raw_custom = custom_conf_with_cluster(raw_custom)
                 missing_c = missing_cert_files(raw_custom)
                 if missing_c:
@@ -1332,12 +1333,12 @@ def apply_cluster_sync_bundle(bundle: dict, panel_cfg: dict = None, cfg_path: st
             if rc != 0:
                 raise RuntimeError("同步后的配置未通过校验：" + (err or "")[-400:])
 
-            clear_pending_reload()
-            sync_client_files()
             reloaded = True
             rc, err = reload_core(restart=True)
             if rc != 0:
                 raise RuntimeError("同步后重载内核失败：" + (err or "")[-400:])
+            clear_pending_reload()
+            sync_client_files()
 
             try:
                 new_specs = collect_ufw_specs(read_nodes(), load_inbounds()) | cluster_ufw_specs()

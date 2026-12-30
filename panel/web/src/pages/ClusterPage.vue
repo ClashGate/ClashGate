@@ -539,11 +539,11 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     </div>
                     <button
                       type="button"
-                      :disabled="configSync.busy"
+                      :disabled="configSync.busy || configSync.items.some((x) => x.busy)"
                       @click="closeConfigSyncModal"
-                      class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm w-7 h-7 flex items-center justify-center rounded-lg transition cursor-pointer disabled:opacity-50"
+                      class="cg-modal-close disabled:opacity-50"
                       :aria-label="t('关闭')"
-                    >✕</button>
+                    ><CgIcon name="x" :size="16" /></button>
                   </div>
 
                   <!-- Step 1: Select members & verify each member's current panel password -->
@@ -711,7 +711,7 @@ const syncFailCount = computed(() => configSync.items.filter((x) => x.status && 
                     </div>
 
                     <div class="flex items-center justify-end gap-2 pt-1">
-                      <button type="button" @click="closeConfigSyncModal" class="cg-btn-sm cg-btn-secondary">{{ t('完成') }}</button>
+                      <button type="button" :disabled="configSync.busy || configSync.items.some((x) => x.busy)" @click="closeConfigSyncModal" class="cg-btn-sm cg-btn-secondary">{{ t('完成') }}</button>
                     </div>
                   </div>
                 </div>

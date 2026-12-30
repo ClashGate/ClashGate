@@ -32,6 +32,8 @@ export function useOutbounds(p) {
       showToast(t('订阅源「{name}」已存在，请换一个名称或先删除原订阅源', { name: provName }), false)
       return
     }
+    const submittedUrl = providerForm.sub_url
+    const submittedName = providerForm.provider_name
     const res = await postAction(
       '/providers/add',
       {
@@ -41,8 +43,8 @@ export function useOutbounds(p) {
       'add-provider'
     )
     if (res && res.ok) {
-      providerForm.sub_url = ''
-      providerForm.provider_name = ''
+      if (providerForm.sub_url === submittedUrl) providerForm.sub_url = ''
+      if (providerForm.provider_name === submittedName) providerForm.provider_name = ''
     }
   }
 
@@ -61,8 +63,9 @@ export function useOutbounds(p) {
       showToast(t('请先粘贴节点配置'), false)
       return
     }
-    const res = await postAction('/proxies/add', { proxies_raw: proxiesRaw.value }, 'add-proxies')
-    if (res && res.ok) {
+    const submittedRaw = proxiesRaw.value
+    const res = await postAction('/proxies/add', { proxies_raw: submittedRaw }, 'add-proxies')
+    if (res && res.ok && proxiesRaw.value === submittedRaw) {
       proxiesRaw.value = ''
     }
   }

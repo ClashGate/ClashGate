@@ -2,7 +2,7 @@
 // Split out of usePanel.js: `p` carries the shared state and helpers usePanel creates first.
 import { ref, reactive, computed, watch } from 'vue'
 import { t, lang } from '../i18n.js'
-import { getJson, postForm, formatFetchError } from './api.js'
+import { getJson, postForm, formatFetchError, timeoutSignal } from './api.js'
 import { CG_NODE_NAME_MAX, nodeNameError, clusterUrlError } from './validation.js'
 
 export function useCluster(p) {
@@ -26,7 +26,7 @@ export function useCluster(p) {
   const isPreemptable = (key) => PREEMPTABLE.includes(key) || key.startsWith('cl-rt-')
 
   async function fetchClusterTask() {
-    const { data, unauthorized } = await getJson('/api/cluster-task-status', { signal: AbortSignal.timeout(10000) })
+    const { data, unauthorized } = await getJson('/api/cluster-task-status', { signal: timeoutSignal(10000) })
     if (unauthorized) return { gone: true }
     return data
   }
@@ -88,7 +88,7 @@ export function useCluster(p) {
     try {
       let data = null
       try {
-        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: AbortSignal.timeout(50000) })
+        const r = await postForm(url, { ...params, async: '1' }, { csrf: state.csrf, signal: timeoutSignal(50000) })
         if (r.unauthorized) return null
         data = r.data
       } catch {
@@ -222,34 +222,36 @@ export function useCluster(p) {
         return
       }
     }
+    const payload = {
+      host,
+      ssh_port: String(portNum),
+      ssh_user: user,
+      auth_type: deployForm.auth_type,
+      ssh_password: deployForm.auth_type === 'password' ? deployForm.ssh_password : '',
+      ssh_key: deployForm.auth_type === 'key' ? deployForm.ssh_key : '',
+      cert_mode: deployForm.cert_mode,
+      domain: deployForm.domain.trim(),
+      cf_token: deployForm.cert_mode === 'dns' && !(deployForm.use_local_cf_token && state.cluster.has_cf_token) ? deployForm.cf_token.trim() : '',
+      use_local_cf_token: deployForm.cert_mode === 'dns' && deployForm.use_local_cf_token && state.cluster.has_cf_token ? '1' : '0',
+      auto_dns: deployForm.cert_mode === 'dns' && deployForm.auto_dns ? '1' : '0',
+      copy_config: deployForm.copy_config ? '1' : '0',
+      node_name: deployForm.node_name.trim(),
+    }
     openConfirmDialog({
       title: t('开始 SSH 部署'), message: user + '@' + host + ' · SSH ' + portNum,
       confirmText: t('确认'), onConfirm: async () => {
         const res = await runClusterTask(
           '/cluster/deploy',
-          {
-            host,
-            ssh_port: String(portNum),
-            ssh_user: user,
-            auth_type: deployForm.auth_type,
-            ssh_password: deployForm.auth_type === 'password' ? deployForm.ssh_password : '',
-            ssh_key: deployForm.auth_type === 'key' ? deployForm.ssh_key : '',
-            cert_mode: deployForm.cert_mode,
-            domain: deployForm.domain.trim(),
-            cf_token: deployForm.cert_mode === 'dns' && !(deployForm.use_local_cf_token && state.cluster.has_cf_token) ? deployForm.cf_token.trim() : '',
-            use_local_cf_token: deployForm.cert_mode === 'dns' && deployForm.use_local_cf_token && state.cluster.has_cf_token ? '1' : '0',
-            auto_dns: deployForm.cert_mode === 'dns' && deployForm.auto_dns ? '1' : '0',
-            copy_config: deployForm.copy_config ? '1' : '0',
-            node_name: deployForm.node_name.trim(),
-          },
+          payload,
           'cluster-deploy',
           'deploy',
           { overlay: true }
         )
-        if (res && res.ok) {
-          deployForm.host = ''
-          deployForm.domain = ''
-          deployForm.node_name = ''
+        if (!res) return
+        if (res.ok) {
+          if (deployForm.host.trim() === host) deployForm.host = ''
+          if (deployForm.domain.trim() === payload.domain) deployForm.domain = ''
+          if (deployForm.node_name.trim() === payload.node_name) deployForm.node_name = ''
         }
         deployForm.ssh_password = ''
         deployForm.ssh_key = ''
@@ -287,7 +289,7 @@ export function useCluster(p) {
           clusterForm.password = ''
           clusterTouched.url = false
           clusterTouched.password = false
-        } else {
+        } else if (res) {
           clusterForm.password = ''
         }
       },
@@ -313,7 +315,7 @@ export function useCluster(p) {
     }
     busyKey.value = key
     try {
-      const { data, unauthorized } = await postForm('/cluster/open', { id: m.id }, { csrf: state.csrf })
+      const { data, unauthorized } = await postForm('/cluster/open', { id: m.id }, { csrf: state.csrf, signal: timeoutSignal(20000) })
       if (unauthorized) {
         if (win && !win.closed) win.close()
         return
@@ -472,7 +474,7 @@ export function useCluster(p) {
       const { data, unauthorized } = await postForm(
         '/cluster/sync-config',
         { targets: JSON.stringify(targets) },
-        { csrf: state.csrf }
+        { csrf: state.csrf, signal: timeoutSignal(120000) }
       )
       if (unauthorized) {
         configSync.busy = false
@@ -522,7 +524,7 @@ export function useCluster(p) {
       const { data, unauthorized } = await postForm(
         '/cluster/sync-config',
         { targets: JSON.stringify([{ id: item.id, password: item.password }]) },
-        { csrf: state.csrf }
+        { csrf: state.csrf, signal: timeoutSignal(60000) }
       )
       if (unauthorized) {
         item.busy = false
@@ -575,7 +577,7 @@ export function useCluster(p) {
     clusterNodesLoading.value = true
     clusterNodesError.value = ''
     try {
-      const { data, error, unauthorized } = await getJson('/api/cluster/nodes')
+      const { data, error, unauthorized } = await getJson('/api/cluster/nodes', { signal: timeoutSignal(25000) })
       if (unauthorized || seq !== clusterNodesSeq) return
       if (data && data.ok && Array.isArray(data.members)) {
         clusterNodes.value = data.members

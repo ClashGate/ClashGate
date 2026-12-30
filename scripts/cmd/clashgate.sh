@@ -453,7 +453,7 @@ do_info() {
     builtin echo "    - $(proxy_line "$name" "$port" "$uuid" "$pub" "$sid" "$sni" "${enc:-}")"
   done < "$STATE"
   if [[ -f $CS_ETC/inbounds.json ]]; then
-    jq -rc '.[] | (.name // .client.name) as $n | .client | del(.["skip-cert-verify"]) | .name = $n' "$CS_ETC/inbounds.json" 2>/dev/null | while IFS= read -r c; do
+    jq -rc '.[] | (.name // .client.name) as $n | .client | del(.["skip-cert-verify"]) | (if .type == "hysteria2" then del(.tfo) | .["fast-open"] = true else . end) | .name = $n' "$CS_ETC/inbounds.json" 2>/dev/null | while IFS= read -r c; do
       [[ -n $c ]] && builtin echo "    - $c"
     done
   fi
