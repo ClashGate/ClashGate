@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.89', desc: '关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题' },
   { v: '1.88', desc: '更新 SingGate 新版黑胶图标，为首页顶部三张状态卡片增加错峰入场、状态脉冲与悬停微动效' },
   { v: '1.87', desc: '美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标' },
   { v: '1.86', desc: '修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.84', desc: '节点名称留空时按协议和端口自动命名，Hysteria2 默认开启 Fast Open，改善第三方客户端兼容性' },
   { v: '1.83', desc: '手动证书简化为填写证书目录并自动识别文件，移除上传入口、错误提示与 IP 证书括号' },
   { v: '1.82', desc: '优化 HTTPS 证书页面按钮与文案，修复多语言校验和脚本告警并补齐回归测试' },
-  { v: '1.81', desc: '支持在自定义服务端模式下直接更换证书和域名，并将右侧配置指引改为弹窗' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
@@ -83,7 +83,32 @@ const CREDITS = [
     <section id="about-friends" class="cg-surface rounded-2xl p-5 sm:p-6">
       <h3 class="text-base font-bold text-slate-900 tracking-tight">{{ t('友链') }}</h3>
       <a href="https://github.com/ClashGate/SingGate" target="_blank" rel="noopener noreferrer" class="cg-credit mt-4 items-center">
-        <img src="/assets/singgate.svg" alt="" width="40" height="40" loading="lazy" class="cg-credit-mark cg-credit-mark-svg" />
+        <svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true" class="cg-credit-mark cg-credit-mark-svg">
+          <defs>
+            <linearGradient id="cg-sg-vinyl" x1=".15" y1=".05" x2=".85" y2=".95">
+              <stop stop-color="#283852" />
+              <stop offset=".48" stop-color="#151f30" />
+              <stop offset="1" stop-color="#0d1320" />
+            </linearGradient>
+            <linearGradient id="cg-sg-label" x1=".15" y1=".1" x2=".85" y2=".9">
+              <stop stop-color="#5ca7ff" />
+              <stop offset=".52" stop-color="#2575ec" />
+              <stop offset="1" stop-color="#1557c0" />
+            </linearGradient>
+            <linearGradient id="cg-sg-sheen" x1=".1" y1=".9" x2=".9" y2=".1">
+              <stop stop-color="#e0f2fe" stop-opacity=".35" />
+              <stop offset=".5" stop-color="#ffffff" stop-opacity=".95" />
+              <stop offset="1" stop-color="#bae6fd" stop-opacity=".45" />
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="32" r="30.5" fill="url(#cg-sg-vinyl)" stroke="#94a3b8" stroke-opacity=".36" stroke-width="1" />
+          <circle cx="32" cy="32" r="25" fill="none" stroke="#93c5fd" stroke-opacity=".13" stroke-width=".9" />
+          <circle cx="32" cy="32" r="19" fill="none" stroke="#93c5fd" stroke-opacity=".1" stroke-width=".9" />
+          <path d="M13.5 32a18.5 18.5 0 0 1 18.5-18.5" fill="none" stroke="url(#cg-sg-sheen)" stroke-width="3.4" stroke-linecap="round" />
+          <path d="M50.5 32a18.5 18.5 0 0 1-18.5 18.5" fill="none" stroke="#93c5fd" stroke-opacity=".28" stroke-width="2.4" stroke-linecap="round" />
+          <circle cx="32" cy="32" r="10.5" fill="url(#cg-sg-label)" stroke="#bfdbfe" stroke-opacity=".45" stroke-width=".8" />
+          <circle cx="32" cy="32" r="3.2" fill="#f8fafc" stroke="#0f172a" stroke-opacity=".28" stroke-width=".8" />
+        </svg>
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
             <span class="text-sm font-bold text-slate-900">SingGate</span>

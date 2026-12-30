@@ -785,8 +785,9 @@ class Panel(ClusterRoutesMixin, CertRoutesMixin, McpRoutesMixin, BaseHTTPRequest
                     ctype = "application/javascript; charset=utf-8" if fp.endswith(".js") else (
                         "text/css; charset=utf-8" if fp.endswith(".css") else (
                             "image/png" if fp.endswith(".png") else (
-                                "font/woff2" if fp.endswith(".woff2") else (
-                                    "font/woff" if fp.endswith(".woff") else "application/octet-stream")))
+                                "image/svg+xml; charset=utf-8" if fp.endswith(".svg") else (
+                                    "font/woff2" if fp.endswith(".woff2") else (
+                                        "font/woff" if fp.endswith(".woff") else "application/octet-stream"))))
                     )
                     return self.send_asset(fp, rel, ctype)
             return self.send(404, "not found", "text/plain")
