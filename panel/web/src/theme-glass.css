@@ -111,7 +111,6 @@ html[data-theme="glass"] .cg-rail-cell {
 }
 html[data-theme="glass"] .cg-rail-cell.tone-bad { background-color: rgba(255, 232, 235, 0.62); }
 html[data-theme="glass"] .cg-rail-chip,
-html[data-theme="glass"] .cg-ver-row,
 html[data-theme="glass"] .cg-host-row {
   background: rgba(255, 255, 255, 0.52);
   border-color: rgba(255, 255, 255, 0.7);

@@ -3,6 +3,7 @@ import { computed, ref, defineAsyncComponent, onMounted, onUnmounted } from 'vue
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
+import DownloadRate from './DownloadRate.vue'
 import XmasArt from './XmasArt.vue'
 import { theme, setTheme } from './theme.js'
 import { usePanel } from './composables/usePanel.js'
@@ -37,11 +38,9 @@ const {
   formatPendingItem,
   topbarVersionText,
   pageTitle,
-  coreUpdate,
   panelUpdate,
   upgradeInProgress,
   panelHasUpdate,
-  coreHasUpdate,
   versionLabel,
   updateHint,
   activeTab,
@@ -58,6 +57,7 @@ const {
   trafficUp,
   trafficDown,
   trafficRate,
+  fmtBytes,
   coreTone,
   nodesOnlineText,
   uptimeText,
@@ -68,7 +68,6 @@ const {
   closeRenameDialog,
   acceptRenameDialog,
   selectTab,
-  confirmUpdateCore,
 } = usePanel()
 
 const operation = computed(() => {
@@ -650,6 +649,7 @@ const navItems = computed(() => [
         <div class="cg-rail">
           <!-- Runtime status: core state, nodes the core serves, uptime -->
           <div id="stat-card-status" class="cg-rail-cell" :class="`tone-${coreTone}`">
+            <div class="cg-waves" aria-hidden="true"><i v-for="n in 3" :key="n"></i></div>
             <div class="cg-rail-head">
               <span class="cg-rail-title">
                 <span class="cg-rail-icon" :class="`is-${coreTone}`"><CgIcon name="activity" :size="14" /></span>
@@ -669,16 +669,13 @@ const navItems = computed(() => [
             </div>
           </div>
 
-          <!-- Traffic: total since install, the split, and the speed between two refreshes -->
+          <!-- Traffic: cumulative totals and the current download rate -->
           <div id="stat-card-traffic" class="cg-rail-cell">
             <div class="cg-rail-head">
               <span class="cg-rail-title">
                 <span class="cg-rail-icon is-blue"><CgIcon name="convert" :size="14" /></span>
                 <span class="cg-rail-label">{{ t('流量') }}</span>
               </span>
-              <bdi v-if="trafficRate" class="cg-rail-rate" dir="ltr" :title="t('最近 15 秒的平均速度')">
-                <span>↓ {{ trafficRate.down }}/s</span> <span class="ms-2">↑ {{ trafficRate.up }}/s</span>
-              </bdi>
             </div>
             <div class="cg-rail-main">
               <bdi class="cg-rail-big tabular-nums" dir="ltr">{{ trafficDisplay }}</bdi>
@@ -687,42 +684,49 @@ const navItems = computed(() => [
               <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-down">↓</span> {{ trafficDown }}</bdi>
               <bdi class="cg-rail-chip" dir="ltr"><span class="cg-dir-up">↑</span> {{ trafficUp }}</bdi>
             </div>
+            <DownloadRate
+              :active="activeTab === 'inbounds' && state.controller_listening"
+              :average="trafficRate"
+              :format="fmtBytes"
+            />
           </div>
 
-          <!-- Version: core + panel, each with its own update shortcut -->
           <div id="stat-card-version" class="cg-rail-cell">
+            <div class="cg-ver-art" aria-hidden="true">
+              <svg viewBox="0 0 400 132" preserveAspectRatio="none" fill="none">
+                <defs>
+                  <linearGradient id="cg-silk">
+                    <stop stop-color="#60a5fa" stop-opacity="0" />
+                    <stop offset=".46" stop-color="#2ea9ef" />
+                    <stop offset=".77" stop-color="#826bf5" />
+                    <stop offset="1" stop-color="#ec92c9" />
+                  </linearGradient>
+                </defs>
+                <g v-for="layer in 2" :key="layer" stroke="url(#cg-silk)" stroke-width="1.1">
+                  <path v-for="i in 14" :key="i"
+                    :d="`M 75 ${140 - i * 3} C 205 ${144 - i * 9}, 231 ${-42 + i * 14}, 316 ${46 + i * 3} S 415 ${163 - i * 12}, 495 34`" />
+                </g>
+              </svg>
+            </div>
             <div class="cg-rail-head">
               <span class="cg-rail-title">
                 <span class="cg-rail-icon is-slate"><CgIcon name="layers" :size="14" /></span>
-                <span class="cg-rail-label">{{ t('版本') }}</span>
+                <span class="cg-rail-label">{{ t('面板版本') }}</span>
               </span>
-              <span v-if="state.update_channel === 'test'" class="cg-chan">{{ t('测试通道') }}</span>
             </div>
-            <div class="cg-ver-stack">
-              <div class="cg-ver-row">
-                <span class="cg-ver-k">{{ t('内核') }}</span>
-                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.mihomo_version) || '—' }}</bdi>
-                <button
-                  v-if="coreHasUpdate"
-                  type="button"
-                  class="cg-ver-up"
-                  :disabled="!!busyKey"
-                  :title="updateHint(coreUpdate.latest)"
-                  @click="confirmUpdateCore"
-                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(coreUpdate.latest) || t('可更新') }}</bdi></button>
-              </div>
-              <div class="cg-ver-row">
-                <span class="cg-ver-k">{{ t('面板') }}</span>
-                <bdi class="cg-ver-v" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
-                <button
-                  v-if="panelHasUpdate"
-                  type="button"
-                  class="cg-ver-up"
-                  :disabled="!!busyKey || upgradeInProgress"
-                  :title="updateHint(panelUpdate.latest)"
-                  @click="checkUpdateAndPrompt"
-                ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
-              </div>
+            <div class="cg-rail-main">
+              <bdi class="cg-rail-big tabular-nums" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
+              <button
+                v-if="panelHasUpdate"
+                type="button"
+                class="cg-ver-up"
+                :disabled="!!busyKey || upgradeInProgress"
+                :title="updateHint(panelUpdate.latest)"
+                @click="checkUpdateAndPrompt"
+              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
+            </div>
+            <div class="cg-rail-sub">
+              <span :class="state.update_channel === 'test' ? 'cg-chan' : 'cg-rail-sub-key'">{{ state.update_channel === 'test' ? t('测试通道') : t('正式通道') }}</span>
             </div>
           </div>
         </div>

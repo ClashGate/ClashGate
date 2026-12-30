@@ -614,8 +614,8 @@ def custom_conf_with_cluster(raw: str, old_names: set = None, renames: dict = No
     raw = replace_top_level_yaml_section(raw, "listeners", ("listeners:\n" + l_body) if l_body.strip() else "listeners: []\n")
     return replace_top_level_yaml_section(raw, "proxies", ("proxies:\n" + p_body) if p_body.strip() else "proxies: []\n")
 
-def _controller(method: str, path: str, body: dict = None, env: dict = None, timeout: float = 3.0):
-    """The running core's API on this server (same access as the panel's traffic counter). None on error."""
+def _controller_requests(method, path, body=None, env=None):
+    """Build the same authenticated loopback requests for JSON and streaming reads."""
     if env is None:
         env = read_env()
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -630,13 +630,18 @@ def _controller(method: str, path: str, body: dict = None, env: dict = None, tim
         for scheme in schemes:
             req = urllib.request.Request(f"{scheme}://{host}:{port}{path}", data=data,
                                          headers=headers, method=method)
-            try:
-                ctx = ssl._create_unverified_context() if scheme == "https" else None   # loopback only
-                with urllib.request.urlopen(req, context=ctx, timeout=timeout) as r:
-                    raw = r.read().decode("utf-8", "replace")
-                return json.loads(raw) if raw.strip() else {}
-            except Exception:
-                continue
+            yield req, ssl._create_unverified_context() if scheme == "https" else None
+
+
+def _controller(method: str, path: str, body: dict = None, env: dict = None, timeout: float = 3.0):
+    """The running core's API on this server (same access as the panel's traffic counter). None on error."""
+    for req, ctx in _controller_requests(method, path, body, env):
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=timeout) as r:
+                raw = r.read().decode("utf-8", "replace")
+            return json.loads(raw) if raw.strip() else {}
+        except Exception:
+            continue
     return None
 
 

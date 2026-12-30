@@ -539,7 +539,7 @@ export function usePanel() {
   const trafficUp = computed(() => fmtBytes(state.status && state.status.traffic_up_bytes))
   const trafficDown = computed(() => fmtBytes(state.status && state.status.traffic_down_bytes))
 
-  // Current speed: the difference between two state refreshes (every 15 s while the page is open).
+  // Fallback download speed when the live controller stream is unavailable.
   const trafficRate = ref(null)
   let trafficSample = null
   function noteTrafficSample() {
@@ -557,7 +557,7 @@ export function usePanel() {
       trafficRate.value = null   // too old to mean "now", or the counters were reset
       return
     }
-    trafficRate.value = { up: fmtBytes((up - prev.up) / dt), down: fmtBytes((down - prev.down) / dt) }
+    trafficRate.value = (down - prev.down) / dt
   }
 
   const coreTone = computed(() => {
@@ -1055,6 +1055,7 @@ export function usePanel() {
     trafficUp,
     trafficDown,
     trafficRate,
+    fmtBytes,
     coreTone,
     nodesOnlineText,
     uptimeText,

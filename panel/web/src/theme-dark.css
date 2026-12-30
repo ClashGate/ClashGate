@@ -223,9 +223,18 @@ html[data-theme="dark"] .cg-rail-icon {
   background: #1b2026;
   color: #8fa1b6;
 }
+html[data-theme="dark"] .cg-waves {
+  color: #10b981;
+}
+html[data-theme="dark"] .tone-warn .cg-waves {
+  color: #e99311;
+}
+html[data-theme="dark"] .tone-bad .cg-waves {
+  color: #f04458;
+}
 html[data-theme="dark"] .cg-rail-icon.is-ok {
-  background: #15241c;
-  color: #3fa05b;
+  background: #0c281e;
+  color: #45a374;
 }
 html[data-theme="dark"] .cg-rail-icon.is-warn {
   background: #281d05;
@@ -272,15 +281,16 @@ html[data-theme="dark"] .cg-rail-cell.tone-warn .cg-rail-sub-key {
 html[data-theme="dark"] .cg-rail-cell.tone-bad .cg-rail-sub-key {
   color: #ce605e;
 }
-html[data-theme="dark"] .cg-rail-rate {
-  background: #191f28;
-  color: #5395fa;
+html[data-theme="dark"] .cg-rate {
+  color: #3985f5;
 }
 html[data-theme="dark"] .cg-rail .cg-stat-mode {
   color: #778497;
 }
-html[data-theme="dark"] .cg-ver-row {
-  background: #191d22;
+html[data-theme="dark"] .cg-ver-art {
+  background: radial-gradient(ellipse 44% 90% at 82% 85%, rgba(167, 139, 250, 0.22), transparent),
+              radial-gradient(ellipse 53% 90% at 96% 8%, rgba(99, 190, 251, 0.29), transparent),
+              radial-gradient(ellipse 42% 65% at 52% 98%, rgba(74, 207, 221, 0.18), transparent);
 }
 html[data-theme="dark"] .cg-host-row {
   background: #191d22;
@@ -300,12 +310,6 @@ html[data-theme="dark"] .cg-host-k {
 }
 html[data-theme="dark"] .cg-host-v {
   color: #c0cfe7;
-}
-html[data-theme="dark"] .cg-ver-k {
-  color: #627080;
-}
-html[data-theme="dark"] .cg-ver-v {
-  color: #d4dfef;
 }
 html[data-theme="dark"] .cg-ver-up {
   border: 1px solid #212d42;
