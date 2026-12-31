@@ -26,7 +26,7 @@ export const EN = {
   "其他节点不兼容": "Other nodes are incompatible",
   "更新 SingGate 新版黑胶图标，为首页顶部三张状态卡片增加错峰入场、状态脉冲与悬停微动效": "Update SingGate to its new vinyl logo and add staggered entry, status pulse, and hover micro-animations to the top three homepage cards.",
   "美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标": "Polish homepage card layout and status rail visuals, and add the official SingGate logo to related projects.",
-  "修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节": "Fix backend lock ordering, custom-mode IPv6 listeners, and frontend async races; add collapse/reorder/picker animations and polish themes.",
+  "统一证书公钥校验并补齐闭环测试，修复 SSH 部署 Python 兼容与国际化域名、自定义 Trojan 解析及证书后台锁阻塞问题": "Unify certificate public-key checks with closed-loop tests, and fix SSH deploy Python/IDN compatibility, custom Trojan parsing, and background cert lock blocking",
   "首页新增运行状态波纹、实时下行速度和趋势图，版本卡片只显示面板版本与更新通道，并加入动态渐变背景": "Home now shows status ripples, live download speed and a trend chart. The version card shows the panel version and update channel over an animated gradient.",
   "升级后自动检查证书并恢复已暂停的自动续期，简化加入集群的确认提示，保留失败原因": "Upgrades check certificates and resume paused renewals. Cluster join confirmations are clearer and errors stay visible.",
   "随机选择": "Random",

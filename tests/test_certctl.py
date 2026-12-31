@@ -57,7 +57,7 @@ SH
 printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/ss"
 # This test is about ACME arguments, not cross-process locking; Git Bash has no flock.
 cp "$work/bin/ss" "$work/bin/flock"
-chmod +x "$cs/acme.sh/acme.sh" "$work/bin/ss" "$work/bin/flock"
+chmod +x "$cs/scripts/certctl.sh" "$cs/acme.sh/acme.sh" "$work/bin/ss" "$work/bin/flock"
 export PATH="$work/bin:$PATH"
 if [[ $TEST_ACTION == renew || $TEST_ACTION == changed ]]; then
   mkdir -p "$cs/acme.sh/example.test_ecc"
@@ -374,6 +374,69 @@ bash "$cs/scripts/certctl.sh" renew
 '''
         result = subprocess.run(["bash", "-s"], input=script, cwd=REPO, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_closed_loop_acme_reloadcmd_and_shared_cert_sh_matrix(self):
+        """Fake acme.sh generates real OpenSSL certs into --fullchain-file/--key-file and executes --reloadcmd."""
+        script = self.deploy_setup() + r'''
+rm -rf "$cs/certs" "$cs/acme.sh/live"
+cat > "$cs/acme.sh/acme.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+dom="" full="" key="" reload=""
+while (($#)); do
+  case "$1" in
+    -d) dom=$2; shift 2 ;;
+    --fullchain-file) full=$2; shift 2 ;;
+    --key-file) key=$2; shift 2 ;;
+    --reloadcmd) reload=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -n $dom && -n $full && -n $key && -n $reload ]] || exit 91
+mkdir -p "$(dirname "$full")" "$(dirname "$key")"
+san="DNS:$dom"
+[[ $dom =~ ^[0-9.]+$ || $dom == *:* ]] && san="IP:$dom"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 30 \
+  -subj "/CN=$dom" -addext "subjectAltName=$san" \
+  -keyout "$key" -out "$full" >/dev/null 2>&1
+echo "RELOAD_RAN=1" >> "$CLASHGATE_ROOT/reload.log"
+eval "$reload"
+SH
+chmod +x "$cs/acme.sh/acme.sh"
+
+bash "$cs/scripts/certctl.sh" issue
+grep -qx "RELOAD_RAN=1" "$work/reload.log"
+cmp -s "$cs/acme.sh/live/fullchain.pem" "$cs/certs/fullchain.pem"
+cmp -s "$cs/acme.sh/live/privkey.pem" "$cs/certs/privkey.pem"
+
+# Shared cert_key_match matrix: certctl.sh valid_pair and scripts/lib/cert.sh cert_pair_ok must agree
+# on valid, mismatched, empty, corrupted, and encrypted private keys without hanging on stdin.
+cp "$repo/scripts/lib/"{common.sh,cert.sh} "$cs/scripts/lib/"
+sed -i 's/\r$//' "$cs/scripts/lib/common.sh" "$cs/scripts/lib/cert.sh"
+. "$cs/scripts/lib/common.sh"
+. "$cs/scripts/lib/cert.sh"
+
+cert_pair_ok "$cs/certs/fullchain.pem" "$cs/certs/privkey.pem" "example.test"
+
+openssl ecparam -name prime256v1 -genkey -noout -out "$work/other.key" >/dev/null 2>&1
+openssl pkey -in "$work/other.key" -aes256 -passout pass:secret123 -out "$work/enc.key" >/dev/null 2>&1
+: > "$work/empty.key"
+printf 'not-a-key\n' > "$work/bad.key"
+
+for badk in "$work/other.key" "$work/enc.key" "$work/empty.key" "$work/bad.key"; do
+  if cert_pair_ok "$cs/certs/fullchain.pem" "$badk" "example.test" 2>/dev/null; then
+    echo "UNEXPECTED_CERT_SH_OK=$badk"; exit 92
+  fi
+  cp "$badk" "$cs/acme.sh/live/privkey.pem"
+  if bash "$cs/scripts/certctl.sh" deploy >/dev/null 2>&1; then
+    echo "UNEXPECTED_CERTCTL_OK=$badk"; exit 93
+  fi
+done
+echo "CLOSED_LOOP_OK=1"
+'''
+        r = subprocess.run(["bash", "-s"], input=script, cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("CLOSED_LOOP_OK=1", r.stdout)
 
 
 if __name__ == "__main__":

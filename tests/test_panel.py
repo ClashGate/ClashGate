@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83", "1.84", "1.85", "1.86", "1.87", "1.88", "1.89", "1.90", "1.91", "1.92", "1.93"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83", "1.84", "1.85", "1.86", "1.87", "1.88", "1.89", "1.90", "1.91", "1.92", "1.93", "1.94"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -4869,6 +4869,81 @@ class AuditV180Test(unittest.TestCase):
         self.assertNotIn("切换自动证书模式后会立即重新申请", certs_vue)
         self.assertNotIn("t('面板地址')", certs_vue)
         self.assertIn("h-10 px-4 rounded-xl text-sm font-semibold", certs_vue)
+
+    def test_v194_audit_regressions(self):
+        import cg_deploy
+        import cg_inbounds
+        import cg_manual
+        import guardlib
+
+        guardlib.assert_shell_guards()
+
+        # Cross-language domain regex parity (including punycode TLDs) across cg_deploy, cg_manual, and common.sh
+        for dom, ok in (
+            ("hk01.abce.kdns.fr", True),
+            ("node.xn--fiqs8s", True),
+            ("sub.xn--p1ai", True),
+            ("-bad.example.com", False),
+            ("localhost", False),
+            ("*.example.com", False),
+        ):
+            self.assertEqual(bool(cg_deploy._DOMAIN_RE.fullmatch(dom)), ok, dom)
+            self.assertEqual(bool(cg_manual.domain(dom)), ok, dom)
+        self.assertTrue(cg_deploy._WILDCARD_DOMAIN_RE.fullmatch("*.node.xn--fiqs8s"))
+        for script_txt in (
+            cg_deploy._remote_install_script("ClashGate", "ClashGate", "test", "port", "a.example.com", "", "pw", "zh"),
+            cg_deploy._remote_apply_bundle_script({"copy_full": False}),
+            cg_deploy._remote_sync_password_script("h"),
+        ):
+            self.assertIn("sys.version_info >= (3, 9)", script_txt)
+            self.assertNotIn("\npython3 -", script_txt)
+
+        # anytls_user validation, Trojan listener parsing, and vless-xhttp host rewrite/sync
+        env = {"SERVER_IP": "198.51.100.10", "DOMAIN": "old.example.com"}
+        with self.assertRaises(ValueError):
+            P.build_inbound("anytls", {"anytls_user": "bad user"}, env)
+        tr = P.listener_to_inbound(
+            {"name": "tj1", "type": "trojan", "port": 24443, "password": "sec", "certificate": P.CERT, "ws-path": "/ws"},
+            env,
+        )
+        self.assertEqual(tr["kind"], "trojan")
+        self.assertEqual(tr["client"]["type"], "trojan")
+        self.assertEqual(tr["client"]["sni"], "old.example.com")
+        self.assertEqual(tr["client"]["ws-opts"]["headers"]["Host"], "old.example.com")
+        with self.assertRaises(ValueError):
+            P.listener_to_inbound({"name": "bad", "type": "unknown-proto", "port": 24444}, env)
+
+        xh_direct = P.build_inbound("vless-xhttp", {}, env, advanced=True)
+        xh_cdn = P.build_inbound("vless-xhttp", {"adv_host": "cdn.example.net"}, env, advanced=True)
+        td = tempfile.mkdtemp(prefix="cg-xh-")
+        try:
+            inb_p = os.path.join(td, "inbounds.json")
+            frag_p = os.path.join(td, "listeners.extra.yaml")
+            with open(inb_p, "w", encoding="utf-8") as f:
+                json.dump([tr, xh_direct, xh_cdn], f)
+            with open(frag_p, "w", encoding="utf-8") as f:
+                f.write(P.render_extra([tr, xh_direct, xh_cdn]))
+            n_rewritten = cg_inbounds._rewrite_inbounds_host(inb_p, "old.example.com", "new.example.com")
+            self.assertEqual(n_rewritten, 2)
+            after = json.loads(read(inb_p))
+            self.assertEqual(after[0]["client"]["sni"], "new.example.com")
+            self.assertEqual(after[1]["client"]["xhttp-opts"]["host"], "new.example.com")
+            self.assertEqual(after[1]["listener"]["xhttp-config"]["host"], "new.example.com")
+            self.assertEqual(after[2]["client"]["xhttp-opts"]["host"], "cdn.example.net")
+            self.assertEqual(after[2]["listener"]["xhttp-config"]["host"], "cdn.example.net")
+            self.assertIn("new.example.com", read(frag_p))
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+        direct_tagged = dict(xh_direct, _direct_xhttp=True)
+        adapted_direct = cg_deploy._adapt_inbound_for_target(direct_tagged, 31001, "203.0.113.5", "peer.example.org")
+        self.assertNotIn("_direct_xhttp", adapted_direct)
+        self.assertEqual(adapted_direct["client"]["server"], "peer.example.org")
+        self.assertEqual(adapted_direct["client"]["xhttp-opts"]["host"], "peer.example.org")
+        self.assertEqual(adapted_direct["listener"]["xhttp-config"]["host"], "peer.example.org")
+        adapted_cdn = cg_deploy._adapt_inbound_for_target(xh_cdn, 31002, "203.0.113.5", "peer.example.org")
+        self.assertEqual(adapted_cdn["client"]["server"], "cdn.example.net")
+        self.assertEqual(adapted_cdn["client"]["xhttp-opts"]["host"], "cdn.example.net")
 
 
 if __name__ == "__main__":

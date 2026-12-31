@@ -581,8 +581,8 @@ open_firewall() { # Open required ports via ufw or firewalld when enabled (cloud
 
 setup_service() {
   log "配置 systemd 服务"
-  install -m 644 "$LIB_DIR/scripts/init/mihomo.service" "$UNIT"
-  systemctl daemon-reload
-  systemctl enable mihomo >/dev/null 2>&1
-  systemctl restart mihomo
+  install -m 644 "$LIB_DIR/scripts/init/mihomo.service" "$UNIT" || die "mihomo 服务未能启动"
+  systemctl daemon-reload || die "mihomo 服务未能启动"
+  systemctl enable mihomo >/dev/null 2>&1 || die "mihomo 服务未能启动"
+  systemctl restart mihomo || die "mihomo 服务未能启动"
 }

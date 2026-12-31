@@ -4,9 +4,10 @@ This guide is for whoever maintains ClashGate, agent or person. It records curre
 
 > **Keep this file.** Nothing imports it and it is not in `CS_TREE_PARTS`, so a cleanup may think it is unused; it is the only record of these decisions. Do not delete or move it. Keep it in English. Update it in the same commit as every version bump.
 
-## 0. Current status · 2026-12-31 (`v1.93`)
+## 0. Current status · 2026-12-31 (`v1.94`)
 
-- **Version:** **1.93** on both `test` and `main` (supersedes `1.92`). Next version number: **1.94**.
+- **Version:** **1.94** on both `test` and `main` (supersedes `1.93`). Next version number: **1.95**.
+- **What shipped in `v1.94`** — Deduplicated shell certificate public-key matching and IP helpers into a single `cert_key_match` / `is_ipv4` / `is_ipv6` implementation in `scripts/lib/acme.sh` (eliminating empty-stream digest collisions and divergent copies across `certctl.sh`, `cert.sh`, and `common.sh`); added `guardlib.assert_shell_guards()` static checks against stdin-clobbering `</dev/null` and duplicate shell helpers plus a closed-loop `acme.sh --reloadcmd` OpenSSL test matrix in `tests/test_certctl.py`. Hardened unchecked critical steps (`install_files`, `save_env`, `write_panel_cfg`, `set_panel_password`, `systemctl restart`) under suppressed `errexit` in `clashgate.sh`/`panel.sh`/`core.sh`. Fixed SSH deploy Punycode/IDN domain regexes and Python 3.9+ interpreter resolution (`_REMOTE_PY_SH`) for RHEL/Rocky/Alma 8 targets, validated `anytls_user`, parsed custom-mode `trojan` listeners explicitly instead of falling back to `socks5`, rewrote direct `vless-xhttp` host fields on domain switches and cluster sync, and moved `systemctl` calls outside `LOCK` with canonical `cert_task_lock -> LOCK` ordering in `cg_http_certs.py`.
 - **What shipped in `v1.93`** — Status waves follow the existing core tone. The traffic card keeps cumulative totals and shows only download speed. `DownloadRate.vue` opens `/api/download-rate` (session-authenticated SSE, 12 concurrent streams per panel, reconnect after 120 samples) on the visible home page when the controller is listening. Only the `down` counter from Mihomo's local `/traffic` stream is forwarded. If samples are unavailable, the card falls back to the average between state refreshes. The version card now shows the panel and channel over animated SVG contours. Core updates remain in Settings. Rebuilt all themes and verified local Mihomo traffic, tab visibility, reduced motion and responsive layouts.
 - **What shipped in `v1.92`** — The new panel unit runs `certctl.sh post-update` so even an upgrade started by the older CLI checks the deployed pair. Under the certificate lock, the first start on a newer version resets only the matching three-failure pause and queues normal automatic renewal for a paused, invalid or temporary certificate. The timer can resume a missed migration. Keep `.cert-checked-version` in the installation root across restarts. A failed retry still backs off and pauses after three attempts. Manual certificates, internal TLS and no-cert installs are excluded.
 - **Cluster join** — Confirmation describes the two-way outbound changes without displaying the URL. The form retains errors until edited and clears the password. If the start response is lost, the task changes or three consecutive status requests fail, the UI asks the user to check membership before retrying.
@@ -101,6 +102,7 @@ CI (`.github/workflows/ci.yml`) runs `tests/run.sh` on every push and PR.
 
 | Version | Highlights |
 | --- | --- |
+| `1.94` | Deduplicate shell cert/IP checks (`cert_key_match`), add closed-loop ACME `reloadcmd` & static `</dev/null` guards, fix SSH deploy Python 3.9+/IDN support, custom Trojan parsing, `vless-xhttp` host sync, and cert lock ordering. |
 | `1.93` | Animate home status and panel version cards, stream download speed and show recent traffic history. |
 | `1.92` | Resume paused certificate renewal on upgrade and keep cluster join errors visible. |
 | `1.91` | Report certificate deployment failures, roll back partial writes and validate restored pairs. |

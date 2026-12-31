@@ -3,10 +3,12 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"   # CLASHGATE_LANG=zh|en|ru
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/acme.sh"
 
-# Compared as integer tuples by installed panels (1.93 > 1.92 > 1.91 > 1.90 > 1.89 > 1.88 > 1.87 > 1.86 > 1.85 > 1.84 > 1.83 > 1.82 > 1.81 > 1.80 > 1.79 > 1.78 > 1.77 > 1.76 > 1.75 > 1.74 > 1.73 > 1.72 > 1.71 > 1.70 > 1.69 > 1.68 > 1.67 > 1.66 > 1.65 > 1.64 > 1.63 > 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.93.
-CS_VERSION=1.93
-CS_SOURCE_SHA=20261231-v1.93
+# Compared as integer tuples by installed panels (1.94 > 1.93 > 1.92 > 1.91 > 1.90 > 1.89 > 1.88 > 1.87 > 1.86 > 1.85 > 1.84 > 1.83 > 1.82 > 1.81 > 1.80 > 1.79 > 1.78 > 1.77 > 1.76 > 1.75 > 1.74 > 1.73 > 1.72 > 1.71 > 1.70 > 1.69 > 1.68 > 1.67 > 1.66 > 1.65 > 1.64 > 1.63 > 1.62 > 1.61 > 1.60 > 1.59 > 1.58 > 1.57 > 1.56 > 1.55 > 1.54 > 1.53 > 1.52 > 1.51 > 1.50 > 1.49 > 1.48 > 1.47 > 1.46 > 1.45 > 1.44 > 1.43 > 1.42 > 1.41 > 1.40 > 1.39 > 1.38 > 1.37 > 1.36 > 1.35 > 1.34 > 1.33 > 1.32 > 1.31 > 1.30 > 1.29 > 1.28 > 1.27 > 1.26 > 1.25 > 1.24 > 1.23 > 1.22 > 1.21 > 1.20 > 1.19 > 1.18 > 1.17 > 1.16 > 1.15 > 1.14 > 1.13 > 1.12 > 1.11 > 1.10 > 1.09): never use 1.1 / 1.2, the next is 1.94.
+CS_VERSION=1.94
+CS_SOURCE_SHA=20261231-v1.94
 REPO_OWNER=${REPO_OWNER:-ClashGate}
 REPO_NAME=${REPO_NAME:-ClashGate}
 REPO_SLUG=${REPO_SLUG:-$REPO_OWNER/$REPO_NAME}
@@ -238,9 +240,9 @@ load_env() { # persisted install settings; CLI flags given this run win
 }
 
 save_env() {
-  install -d -m 775 "$CS_ROOT"
+  install -d -m 775 "$CS_ROOT" || return 1
   local tmp
-  tmp=$(mktemp "$ENV_FILE.XXXXXX")
+  tmp=$(mktemp "$ENV_FILE.XXXXXX") || return 1
   (
     umask 077
     cat > "$tmp" <<EOF
@@ -268,8 +270,8 @@ EOF
     if [[ -n ${CS_DNSSLEEP:-} ]]; then printf 'CS_DNSSLEEP="%s"\n' "$CS_DNSSLEEP" >> "$tmp"; fi
     # CLI language (chosen during install or via `clashgate lang`); also panel default before browser pick
     if [[ -n ${CS_LANG_SAVED:-} ]]; then printf 'CLASHGATE_LANG="%s"\n' "$CS_LANG_SAVED" >> "$tmp"; fi
-  )
-  chmod 600 "$tmp"
+  ) || { rm -f "$tmp"; return 1; }
+  chmod 600 "$tmp" || { rm -f "$tmp"; return 1; }
   mv -f "$tmp" "$ENV_FILE"
 }
 
@@ -313,36 +315,6 @@ tls_label() {
     internal) printf '自签证书（仅开发调试）' ;;
     *)        printf 'Let'"'"'s Encrypt 证书' ;;
   esac
-}
-
-is_ipv4() {
-  local ip=${1:-} IFS=. o octs
-  [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
-  read -r -a octs <<<"$ip"
-  for o in "${octs[@]}"; do
-    [[ $o == 0 || $o != 0* ]] || return 1
-    ((10#$o <= 255)) || return 1
-  done
-}
-
-is_ipv6() {
-  local ip=${1:-} rest g n=0 parts=() IFS=:
-  [[ $ip == *:* && $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* ]] || return 1
-  rest=${ip#*::}
-  [[ $rest != *::* ]] || return 1
-  [[ $ip != :* || $ip == ::* ]] || return 1
-  [[ $ip != *: || $ip == *:: ]] || return 1
-  read -r -a parts <<<"$ip"
-  for g in "${parts[@]}"; do
-    [[ -z $g ]] && continue
-    [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
-    n=$((n + 1))
-  done
-  if [[ $ip == *::* ]]; then ((n <= 7)); else ((n == 8)); fi
-}
-
-is_ip() {
-  is_ipv4 "${1:-}" || is_ipv6 "${1:-}"
 }
 
 is_public_ip() {

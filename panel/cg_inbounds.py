@@ -401,6 +401,19 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
             "table-type": str(lst.get("table-type", "prefer_ascii")),
             "enable-pure-downlink": bool(lst.get("enable-pure-downlink", True)), "udp": True,
         }
+    elif ltype == "trojan":
+        kind = "trojan"
+        client = {
+            "name": label, "type": "trojan", "server": srv, "port": port,
+            "password": str(lst.get("password") or pw), "sni": domain, "udp": True,
+        }
+        if lst.get("ws-path"):
+            wpath = str(lst["ws-path"])
+            client["network"] = "ws"
+            client["ws-opts"] = {"path": wpath, "headers": {"Host": _http_host_header(srv)}}
+        elif lst.get("grpc-service-name"):
+            client["network"] = "grpc"
+            client["grpc-opts"] = {"grpc-service-name": str(lst["grpc-service-name"])}
     elif ltype == "http":
         kind = "http"
         client = {
@@ -409,12 +422,14 @@ def listener_to_inbound(lst: dict, env: dict, existing_by_name: dict = None) -> 
         }
         if has_cert:
             client["sni"] = domain
-    else:  # socks, socks5, mixed
+    elif ltype in ("socks", "socks5", "mixed"):
         kind = "mixed" if ltype == "mixed" else "socks"
         client = {
             "name": label, "type": "socks5", "server": srv, "port": port,
             "username": user, "password": pw, "tls": has_cert, "udp": True,
         }
+    else:
+        raise ValueError(f"Unsupported listener type: {ltype}")
 
     return {
         "id": iid, "kind": kind, "port": port, "name": name,
@@ -770,7 +785,10 @@ def build_inbound(kind: str, form: dict, env: dict, advanced: bool = False) -> d
                   "username": user, "password": pw, "tls": use_tls, "udp": True}
 
     elif kind == "anytls":
-        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or (form.get("anytls_user") or "user").strip() or "user"
+        raw_user = (form.get("anytls_user") or "").strip()
+        if raw_user and not _ok_user(raw_user):
+            raise ValueError("用户名无效（1-32 位字母、数字及 . _ -）")
+        user = adv("username", _ok_user, "用户名无效（1-32 位字母、数字及 . _ -）") or raw_user or "user"
         fp = random.choice(ANYTLS_FP_POOL)
         pw = adv("password", _ok_secret, "密码无效（1-128 位，不能有空格）") or secrets.token_urlsafe(18)
         listener = {**base, "type": "anytls", "users": {user: pw},
@@ -1044,7 +1062,7 @@ def reality_client(n: dict, env: dict) -> dict:
 
 
 def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
-    """Update TLS inbound client host/sni/servername/ws-Host values that matched old_host."""
+    """Update TLS inbound client/xhttp host/sni/servername/ws-Host values that matched old_host."""
     old_norm = (old_host or "").strip().lower().strip("[]").removeprefix("*.")
     new_norm = (new_host or "").strip().lower().strip("[]").removeprefix("*.")
     if not old_norm or not new_norm or old_norm == new_norm:
@@ -1056,8 +1074,12 @@ def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
         return 0
     if not isinstance(items, list):
         return 0
-    tls_types = {"hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive", "vless-xhttp", "vmess", "vless", "http", "socks", "mixed"}
+    tls_types = {
+        "hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive",
+        "trojan", "vless-xhttp", "vmess", "vless", "http", "socks", "mixed",
+    }
     changed = 0
+    listener_changed = False
     for item in items:
         if not isinstance(item, dict) or item.get("kind") not in tls_types:
             continue
@@ -1065,7 +1087,7 @@ def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
         if not isinstance(cli, dict):
             continue
         is_cert_tls = (
-            item.get("kind") in {"hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive", "vless-xhttp"}
+            item.get("kind") in {"hysteria2", "hysteria2-realm", "anytls", "tuic", "trusttunnel", "naive", "trojan", "vless-xhttp"}
             or (bool(cli.get("tls")) and "reality-opts" not in cli)
         )
         if not is_cert_tls:
@@ -1076,6 +1098,21 @@ def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
             if isinstance(val, str) and val.strip().lower().strip("[]") == old_norm:
                 cli[key] = new_norm
                 hit = True
+        xopts = cli.get("xhttp-opts")
+        if isinstance(xopts, dict):
+            xval = xopts.get("host")
+            if isinstance(xval, str) and xval.strip().lower().strip("[]") == old_norm:
+                xopts["host"] = new_norm
+                hit = True
+        lst = item.get("listener")
+        if isinstance(lst, dict):
+            xcfg = lst.get("xhttp-config")
+            if isinstance(xcfg, dict):
+                lval = xcfg.get("host")
+                if isinstance(lval, str) and lval.strip().lower().strip("[]") == old_norm:
+                    xcfg["host"] = new_norm
+                    listener_changed = True
+                    hit = True
         ws_opts = cli.get("ws-opts")
         if isinstance(ws_opts, dict):
             headers = ws_opts.get("headers")
@@ -1094,5 +1131,12 @@ def _rewrite_inbounds_host(path: str, old_host: str, new_host: str) -> int:
             f.write("\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
+        if listener_changed:
+            frag_path = os.path.join(os.path.dirname(path), "listeners.extra.yaml")
+            if os.path.isfile(frag_path):
+                try:
+                    atomic_write(frag_path, render_extra(items), 0o640)
+                except Exception:
+                    pass
     return changed
 

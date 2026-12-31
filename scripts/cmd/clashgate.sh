@@ -266,8 +266,8 @@ do_install() {
   [[ $MODE == auto-cert ]] && preflight_cert
   if [[ $MODE == auto-cert ]]; then check_dns; fi   # Check early: abort before installing anything if DNS does not resolve here (1.48)
   [[ $MODE == auto-cert && -z $MIHOMO_SECRET ]] && MIHOMO_SECRET=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 20)
-  save_env
-  install_core; ensure_user; log "安装 ClashGate 文件"; install_files
+  save_env || die "无法保存证书配置"
+  install_core; ensure_user || die "安装 ClashGate 文件失败"; log "安装 ClashGate 文件"; install_files || die "安装 ClashGate 文件失败"
   # 1.48: the certificate comes before the nodes. There is no temporary certificate: when it cannot be
   # issued the install stops here, before $STATE exists, so running the install command again is clean.
   if [[ $MODE == auto-cert ]]; then
@@ -310,11 +310,13 @@ do_update() {
   fi
   # A new core binary needs a restart; otherwise a hot reload keeps the open connections.
   if ((CORE_UPDATED)) || ! systemctl is-active --quiet mihomo; then
-    systemctl restart mihomo
+    systemctl restart mihomo || die "mihomo 服务未能启动"
   else
-    systemctl reload mihomo || systemctl restart mihomo
+    systemctl reload mihomo || systemctl restart mihomo || die "mihomo 服务未能启动"
   fi
-  [[ $MODE == auto-cert ]] && systemctl restart clashgate
+  if [[ $MODE == auto-cert ]]; then
+    systemctl restart clashgate || die "管理面板服务启动失败"
+  fi
   sleep 1
   info "Mihomo：$(svc_state mihomo)"
   [[ -z $CORE_NOTE ]] || warn "$CORE_NOTE"
@@ -337,7 +339,7 @@ update_self() {
   local tmp
   tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
   fetch_repo "$tmp"
-  CS_HOME=$tmp install_files   # Replace code subdirectories under /etc/clashgate while keeping configs and certificates
+  CS_HOME=$tmp install_files || { rm -rf "$tmp"; die "安装 ClashGate 文件失败"; }   # Replace code subdirectories under /etc/clashgate while keeping configs and certificates
   CS_FILES_UPDATED=1
   chmod 1775 "$CONF_DIR" 2>/dev/null || true   # sticky: mihomo may not replace root-owned files
   rm -rf "$tmp"
@@ -504,9 +506,9 @@ do_reset_sub() {
   [[ $MODE == auto-cert && -f $PANEL_CFG ]] || die "订阅链接仅在自动证书或手动证书模式下提供"
   PANEL_HASH=$(panel_cfg_get password_hash)
   SUB_TOKEN=$(new_sub_token)
-  write_panel_cfg
+  write_panel_cfg || die "写入管理面板配置失败"
   drop_panel_sub_draft
-  systemctl restart clashgate
+  systemctl restart clashgate || die "管理面板服务启动失败"
   printf '新的订阅链接（旧链接已失效）：\n  %s\n' "$(sub_url)"
 }
 
@@ -515,7 +517,7 @@ do_reset_password() {
   [[ $MODE == auto-cert && -f $PANEL_CFG ]] || die "未安装管理面板（仅证书模式提供）"
   set_panel_password
   rm -f "$PANEL_SESSIONS"   # sign out every browser that used the old password
-  systemctl restart clashgate
+  systemctl restart clashgate || die "管理面板服务启动失败"
   printf '管理面板：%s\n用户名：admin\n新密码：%s\n' "$(panel_url)" "$PANEL_PASS"
 }
 
@@ -785,7 +787,7 @@ do_cert() {
   if [[ $CERT_MODE == manual && -z ${CS_PANEL_STAGE:-} ]]; then rm -rf "$nd"; fi
   rm -f "$CS_ROOT/template_refresh"
   if [[ ${CS_PANEL_CERT:-} != 1 ]]; then
-    systemctl restart clashgate
+    systemctl restart clashgate || die "管理面板服务启动失败"
     verify
   fi
 
@@ -805,7 +807,7 @@ do_cert() {
 do_restart() {
   require_installed
   validate_conf || die "当前配置未通过校验（mihomo -t），未重启"
-  systemctl restart mihomo
+  systemctl restart mihomo || die "mihomo 服务未能启动"
   sleep 1
   printf 'Mihomo：%s\n' "$(svc_state mihomo)"
 }

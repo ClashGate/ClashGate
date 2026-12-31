@@ -135,3 +135,32 @@ def assert_goldens(P):
             if os.path.exists(p):
                 os.remove(p)
         P.get_routing().ensure_seeded(force=True)
+
+
+def assert_shell_guards():
+    """Static guards against stdin-clobbering redirects and duplicated cert/IP helpers in shell scripts."""
+    import re
+    repo = os.path.dirname(HERE)
+    sh_files = [os.path.join(repo, "install.sh"), os.path.join(repo, "uninstall.sh")]
+    for root, _, files in os.walk(os.path.join(repo, "scripts")):
+        for fn in sorted(files):
+            if fn.endswith(".sh"):
+                sh_files.append(os.path.join(root, fn))
+
+    clobber_re = re.compile(r'(?:"\$@"|\$@|-pubin)[^|\n;#]*<\s*/dev/null')
+    defs = {"cert_key_match": [], "pubkey_sum": [], "is_ipv4": [], "is_ipv6": []}
+    for path in sh_files:
+        rel = os.path.relpath(path, repo).replace("\\", "/")
+        text = _read(path)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if clobber_re.search(code):
+                raise AssertionError(f"{rel}:{lineno}: stdin-clobbering </dev/null on piped/generic command: {line.strip()}")
+            for fn_name in defs:
+                if re.match(rf"^\s*{fn_name}\s*\(\)", code):
+                    defs[fn_name].append(rel)
+    if defs["pubkey_sum"]:
+        raise AssertionError(f"pubkey_sum must not be reintroduced; use shared cert_key_match: {defs['pubkey_sum']}")
+    for fn_name in ("cert_key_match", "is_ipv4", "is_ipv6"):
+        if defs[fn_name] != ["scripts/lib/acme.sh"]:
+            raise AssertionError(f"{fn_name} must be defined only in scripts/lib/acme.sh, found: {defs[fn_name]}")

@@ -56,4 +56,5 @@ for name in ("fullchain.pem", "privkey.pem"):
 
 guardlib.assert_surface(P)
 guardlib.assert_goldens(P)
+guardlib.assert_shell_guards()
 print("guard ok")

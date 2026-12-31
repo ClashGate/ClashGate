@@ -42,6 +42,8 @@ CA_LE_TEST=https://acme-staging-v02.api.letsencrypt.org/directory
 CS_LANG_FILE=${CS_LANG_FILE:-$ENV_FILE}
 # shellcheck source=lib/i18n.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/i18n.sh"
+# shellcheck source=lib/acme.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/acme.sh"
 say() { _tr_msg "$*"; builtin echo "certctl: $REPLY"; }
 err() {
   [[ -n $RUN_LOG ]] && builtin echo "certctl: $*" >>"$RUN_LOG"   # untranslated, so the panel can parse it
@@ -117,31 +119,6 @@ if [[ $BASE_DOMAIN == \[*\] ]]; then
   if [[ $_inner == *:* ]]; then BASE_DOMAIN=$_inner; fi
   unset _inner
 fi
-is_ipv4() {
-  local ip=${1:-} IFS=. o octs
-  [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
-  read -r -a octs <<<"$ip"
-  for o in "${octs[@]}"; do
-    [[ $o == 0 || $o != 0* ]] || return 1
-    ((10#$o <= 255)) || return 1
-  done
-}
-is_ipv6() {
-  local ip=${1:-} rest g n=0 parts=() IFS=:
-  [[ $ip == *:* && $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* ]] || return 1
-  rest=${ip#*::}
-  [[ $rest != *::* ]] || return 1
-  [[ $ip != :* || $ip == ::* ]] || return 1
-  [[ $ip != *: || $ip == *:: ]] || return 1
-  read -r -a parts <<<"$ip"
-  for g in "${parts[@]}"; do
-    [[ -z $g ]] && continue
-    [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
-    n=$((n + 1))
-  done
-  if [[ $ip == *::* ]]; then ((n <= 7)); else ((n == 8)); fi
-}
-is_ip() { is_ipv4 "${1:-}" || is_ipv6 "${1:-}"; }
 IS_IP=0
 if is_ip "$BASE_DOMAIN"; then
   IS_IP=1
@@ -163,10 +140,8 @@ restart_mihomo() {
   say "已重启 Mihomo 以加载新证书"
 }
 
-pubkey_sum() { openssl pkey "$@" -passin pass: -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1; }
-
 valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and matching private key
-  local crt=$1 key=$2 a b
+  local crt=$1 key=$2
   [[ -s $crt && -s $key ]] || { err "证书文件为空：$crt"; return 1; }
   openssl x509 -noout -checkend 0 -in "$crt" >/dev/null 2>&1 || { err "证书已过期或无法解析：$crt"; return 1; }
   if ((IS_IP)); then
@@ -180,9 +155,7 @@ valid_pair() { # valid_pair <crt> <key>: unexpired cert covering domain/IP and m
         || { err "证书不包含域名 $DOMAIN：$crt"; return 1; }
     fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | pubkey_sum -pubin) || a=
-  b=$(pubkey_sum -in "$key" </dev/null) || b=
-  [[ -n $a && $a == "$b" ]] || { err "证书与私钥不匹配：$crt"; return 1; }
+  cert_key_match "$crt" "$key" || { err "证书与私钥不匹配：$crt"; return 1; }
 }
 
 # Called under `||`, so errexit cannot be relied on here. Publish only validated
@@ -373,8 +346,6 @@ trap 'record_result $?' EXIT
 
 ACME=$ACME_HOME/acme.sh
 # Installs started in manual-cert mode lack acme.sh; install pinned version when switching to auto-cert.
-# shellcheck source=lib/acme.sh
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/acme.sh"
 ensure_acme() {
   local ver
   ver=$(sed -n 's/^ACMESH_VERSION=\([0-9.]*\).*/\1/p' "$CS_ROOT/scripts/lib/common.sh" 2>/dev/null | head -n1)

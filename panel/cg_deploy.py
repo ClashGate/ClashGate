@@ -29,8 +29,18 @@ import urllib.request
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,255}$")
 _USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]{0,63}$")
-_DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-_WILDCARD_DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$")
+_WILDCARD_DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$")
+_REMOTE_PY_SH = (
+    'PY=$(sed -n "s/^ExecStart=\\([^ ]*\\) .*/\\1/p" /etc/systemd/system/clashgate.service 2>/dev/null | head -n1)\n'
+    'if [ -z "${PY:-}" ] || [ ! -x "$PY" ]; then\n'
+    '  for _c in python3 python3.13 python3.12 python3.11 python3.10 python3.9; do\n'
+    '    _p=$(command -v "$_c" 2>/dev/null) || continue\n'
+    '    "$_p" -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" 2>/dev/null && { PY="$_p"; break; }\n'
+    '  done\n'
+    'fi\n'
+    'PY=${PY:-python3}'
+)
 
 
 def bind():
@@ -447,7 +457,7 @@ INST_TMP=$(mktemp /tmp/cg-install.XXXXXX.sh)
 trap 'rm -f "$INST_TMP"' EXIT
 curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 {shlex.quote(raw_url)} -o "$INST_TMP"
 bash "$INST_TMP" {args_sh}
-PY=$(command -v python3 || true)
+{_REMOTE_PY_SH}
 TMP_PW={shlex.quote(tmp_pw)}
 "$PY" - "$TMP_PW" <<'PYEOF'
 import json, os, subprocess, sys
@@ -487,7 +497,8 @@ echo "CG_SERVER_IP=${{SERVER_IP:-}}"
 def _remote_apply_bundle_script(bundle: dict) -> str:
     b64 = base64.b64encode(json.dumps(bundle, ensure_ascii=False).encode("utf-8")).decode("ascii")
     return f"""set -euo pipefail
-python3 - <<'PYEOF'
+{_REMOTE_PY_SH}
+"$PY" - <<'PYEOF'
 import base64, json, os, sys
 sys.path.insert(0, "/etc/clashgate/panel")
 import panel as P
@@ -577,7 +588,8 @@ systemctl restart clashgate
 
 def _remote_sync_password_script(password_hash: str) -> str:
     return f"""set -euo pipefail
-python3 - {shlex.quote(password_hash)} <<'PYEOF'
+{_REMOTE_PY_SH}
+"$PY" - {shlex.quote(password_hash)} <<'PYEOF'
 import json, os, sys
 h = sys.argv[1]
 cfg_path = "/etc/clashgate/panel.json"
@@ -772,6 +784,8 @@ def _listener_kind_for_port(lst: dict) -> str:
         return "hysteria2"
     if ltype == "tuic":
         return "tuic"
+    if ltype == "trojan":
+        return "trojan"
     if ltype in ("shadowquic", "shadowqiuc"):
         return "shadowquic"
     if ltype in ("shadowsocks", "ss"):
@@ -797,6 +811,13 @@ def build_cluster_sync_bundle() -> dict:
     client routing, masque, panel settings (except node_name), and custom config if active.
     """
     with LOCK:
+        env = read_env()
+        own_hosts = {
+            h for h in (
+                (env.get("DOMAIN") or "").strip().lower().strip("[]").removeprefix("*."),
+                (env.get("SERVER_IP") or "").strip().lower().strip("[]"),
+            ) if h
+        }
         settings = load_panel_settings()
         copy_settings = {
             "auto_update": bool(settings.get("auto_update")),
@@ -839,7 +860,15 @@ def build_cluster_sync_bundle() -> dict:
             custom_saved = ""
 
         nodes = read_nodes()
-        inbounds = load_inbounds()
+        inbounds = []
+        for inb in load_inbounds():
+            ic = copy.deepcopy(inb)
+            xcfg = (ic.get("listener") or {}).get("xhttp-config") if isinstance(ic.get("listener"), dict) else None
+            if isinstance(xcfg, dict):
+                xh = str(xcfg.get("host") or "").strip().lower().strip("[]")
+                if xh and xh in own_hosts:
+                    ic["_direct_xhttp"] = True
+            inbounds.append(ic)
         proxies = [p for p in load_server_proxies() if not is_cluster_outbound(p.get("name"))]
         providers = load_proxy_providers()
 
@@ -962,6 +991,7 @@ def _sanitize_routing_yaml_for_target(raw_yaml: str, valid_cluster: set) -> tupl
 def _adapt_inbound_for_target(item: dict, new_port: int, target_ip: str, target_domain: str) -> dict:
     """Adapt a synced inbound record to this target server's host, cert paths, and resolved port."""
     out = copy.deepcopy(item)
+    direct_xhttp = bool(out.pop("_direct_xhttp", False))
     lst = out.get("listener") if isinstance(out.get("listener"), dict) else {}
     cli = out.get("client") if isinstance(out.get("client"), dict) else {}
     kind = str(out.get("kind") or "")
@@ -976,7 +1006,7 @@ def _adapt_inbound_for_target(item: dict, new_port: int, target_ip: str, target_
     target_host = target_domain or target_ip
     target_ip_host = target_ip or target_domain
     xcfg = lst.get("xhttp-config") if isinstance(lst.get("xhttp-config"), dict) else {}
-    is_xhttp_cdn = (kind == "vless-xhttp" or bool(xcfg)) and bool(str(xcfg.get("host") or "").strip())
+    is_xhttp_cdn = (kind == "vless-xhttp" or bool(xcfg)) and bool(str(xcfg.get("host") or "").strip()) and not direct_xhttp
 
     if is_xhttp_cdn:
         pass
@@ -987,6 +1017,11 @@ def _adapt_inbound_for_target(item: dict, new_port: int, target_ip: str, target_
                 cli["sni"] = target_host
             if "servername" in cli:
                 cli["servername"] = target_host
+            if isinstance(xcfg, dict) and "host" in xcfg:
+                xcfg["host"] = target_host
+            xopts = cli.get("xhttp-opts")
+            if isinstance(xopts, dict) and "host" in xopts:
+                xopts["host"] = target_host
             ws_opts = cli.get("ws-opts")
             if isinstance(ws_opts, dict) and isinstance(ws_opts.get("headers"), dict):
                 ws_opts["headers"]["Host"] = _http_host_header(target_host)

@@ -8,6 +8,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.94', desc: '统一证书公钥校验并补齐闭环测试，修复 SSH 部署 Python 兼容与国际化域名、自定义 Trojan 解析及证书后台锁阻塞问题' },
   { v: '1.93', desc: '首页新增运行状态波纹、实时下行速度和趋势图，版本卡片只显示面板版本与更新通道，并加入动态渐变背景' },
   { v: '1.92', desc: '升级后自动检查证书并恢复已暂停的自动续期，简化加入集群的确认提示，保留失败原因' },
   { v: '1.91', desc: '修复证书部署失败仍显示续期成功的问题，写入失败时恢复原私钥，恢复证书时重新校验' },
@@ -15,7 +16,6 @@ const CHANGELOG = [
   { v: '1.89', desc: '关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题' },
   { v: '1.88', desc: '更新 SingGate 新版黑胶图标，为首页顶部三张状态卡片增加错峰入场、状态脉冲与悬停微动效' },
   { v: '1.87', desc: '美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标' },
-  { v: '1.86', desc: '修复后端并发锁顺序、自定义模式 IPv6 监听与前端异步竞态问题，补齐折叠/排序/下拉动画并优化多主题视觉细节' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
