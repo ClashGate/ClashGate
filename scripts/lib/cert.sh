@@ -132,7 +132,7 @@ check_manual_cert_files() {
 }
 
 cert_pair_ok() { # cert_pair_ok <cert> <key> <domain>: check expiry, SAN match, and private key match; print reason to stderr on failure
-  local crt=$1 key=$2 dom=${3#\*.} a b
+  local crt=$1 key=$2 dom=${3#\*.}
   if ! openssl x509 -noout -checkend 0 -in "$crt" >/dev/null 2>&1; then
     printf '证书无效或已过期：%s\n' "$crt" >&2
     return 1
@@ -148,9 +148,7 @@ cert_pair_ok() { # cert_pair_ok <cert> <key> <domain>: check expiry, SAN match, 
       return 1
     fi
   fi
-  a=$(openssl x509 -noout -pubkey -in "$crt" 2>/dev/null | openssl pkey -pubin -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1) || a=
-  b=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER </dev/null 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1) || b=
-  if [[ -z $a || $a != "$b" ]]; then
+  if ! cert_key_match "$crt" "$key"; then
     printf '证书与私钥不匹配：%s 与 %s\n' "$crt" "$key" >&2
     return 1
   fi

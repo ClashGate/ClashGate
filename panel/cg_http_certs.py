@@ -214,6 +214,7 @@ class CertRoutesMixin:
                 for tok in (raw_token, prev_token):
                     if tok:
                         out = out.replace(tok, "***")
+                need_enable_timer = False
                 with LOCK:
                     if rc != 0:
                         return False, cert_failure_message(out, mode, domain), raw_detail(out)
@@ -223,7 +224,9 @@ class CertRoutesMixin:
                     if prev_mode == "manual":
                         for name in ('source.json', 'sync-error'):
                             (Path(CS_ROOT)/'certs'/name).unlink(missing_ok=True)
-                        enable_cert_renew_timer()
+                        need_enable_timer = True
+                if need_enable_timer:
+                    enable_cert_renew_timer()
                 return True, "已切换并重新生成证书。", ""
             finally:
                 if lock_fd is not None:
@@ -376,38 +379,42 @@ def sync_manual_source():
         if old_snap == new:
             error.unlink(missing_ok=True)
             return
-        with LOCK:
-            fd = cert_task_lock(0)
-            if fd is False:
-                return
+        # Acquire cert_task_lock before LOCK (canonical lock order) and keep systemctl I/O outside LOCK.
+        fd = cert_task_lock(0)
+        if fd is False:
+            return
+        try:
+            running = run([SYSTEMCTL, 'is-active', '--quiet', 'mihomo'])[0] == 0
             try:
+                group = grp.getgrnam('mihomo').gr_gid if hasattr(os, 'geteuid') and os.geteuid() == 0 else None
+            except KeyError:
+                group = None
+            wrote = False
+            old = (None, None)
+            with LOCK:
                 cur_env = read_env()
                 if (cur_env.get('CERT_MODE') != 'manual' or manual.source(CS_ROOT) != src
                         or cur_env.get('DOMAIN', '').removeprefix('*.') != host):
                     return
                 old = tuple(p.read_bytes() if p.exists() else None for p in files)
                 if old != new:
-                    group = grp.getgrnam('mihomo').gr_gid
-                    running = run([SYSTEMCTL, 'is-active', '--quiet', 'mihomo'])[0] == 0
-                    try:
-                        # Write privkey.pem before fullchain.pem to match certctl/manual conventions.
-                        for p, data in reversed(list(zip(files, new))):
+                    # Write privkey.pem before fullchain.pem to match certctl/manual conventions.
+                    for p, data in reversed(list(zip(files, new))):
+                        manual.atomic(p, data, group)
+                    wrote = True
+            if wrote and running and _restart_mihomo_for_cert_status() == "failed":
+                with LOCK:
+                    for p, data in reversed(list(zip(files, old))):
+                        if data is None:
+                            p.unlink(missing_ok=True)
+                        else:
                             manual.atomic(p, data, group)
-                        if running and _restart_mihomo_for_cert_status() == "failed":
-                            raise ValueError('Mihomo 加载外部证书失败')
-                    except Exception:
-                        for p, data in reversed(list(zip(files, old))):
-                            if data is None:
-                                p.unlink(missing_ok=True)
-                            else:
-                                manual.atomic(p, data, group)
-                        if running:
-                            _restart_mihomo_for_cert_status()
-                        raise
-                error.unlink(missing_ok=True)
-            finally:
-                if fd is not None:
-                    os.close(fd)
+                _restart_mihomo_for_cert_status()
+                raise ValueError('Mihomo 加载外部证书失败')
+            error.unlink(missing_ok=True)
+        finally:
+            if fd is not None:
+                os.close(fd)
     except Exception as exc:
         msg = str(exc) if isinstance(exc, ValueError) else '无法读取或应用外部证书'
         manual.atomic(error, msg.encode())
