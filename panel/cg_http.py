@@ -149,7 +149,7 @@ def render_spa_html(title: str, boot_data: dict, fallback_html: str = "") -> str
         "<!doctype html><html lang=zh-CN><head><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         f"<title>{html.escape(title)}</title>"
-        "<link rel=icon type=image/png href=/favicon.png><link rel='shortcut icon' href=/favicon.ico>"
+        "<link rel=icon type=image/svg+xml href=/assets/clashgate.svg>"
         "<style>html{background:#f3f6fb}html[data-theme=dark]{background:#0f1318;color-scheme:dark}html[data-theme=glass]{background:#eef2fa}"
         "html:not(.cg-ready) #app{visibility:hidden}</style>"
         f"<script>{_THEME_JS}</script>"

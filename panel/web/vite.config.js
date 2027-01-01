@@ -1,10 +1,24 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [
+    {
+      // Use the favicon as an inline Vue template so its eyes can animate.
+      name: 'clashgate-logo-template',
+      enforce: 'pre',
+      load(id) {
+        const [file, query] = id.split('?')
+        if (file.endsWith('/clashgate.svg') && new URLSearchParams(query).get('type') === 'template') {
+          return readFileSync(file, 'utf8')
+        }
+      },
+    },
+    vue(), tailwindcss(),
+  ],
   // Every component uses <script setup>: drop Vue's Options API support from the bundle.
   define: {
     __VUE_OPTIONS_API__: 'false',
