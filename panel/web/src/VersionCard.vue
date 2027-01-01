@@ -35,88 +35,125 @@ const caption = computed(() => ({
 <template>
   <div id="stat-card-version" class="cg-rail-cell" :data-phase="phase" :class="{ 'is-busy': running }">
     <div class="cg-ver-art" aria-hidden="true">
-      <div class="aurora"></div>
-      <svg v-if="running || issue || phase === 'success'" class="orbit" viewBox="0 0 80 80"
-        fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
-        <circle cx="40" cy="40" r="36" opacity=".17"/>
-        <circle v-if="running" class="arc" cx="40" cy="40" r="36" stroke-dasharray="98 26 18 85"/>
-        <circle v-else cx="40" cy="40" r="36"/>
-        <path v-if="issue" d="M40 24V44M40 55v1"/>
-        <path v-else-if="running" class="lift" d="M27 40L40 27 53 40M40 27V54"/>
-        <path v-else class="tick" d="M24 40L35 51 57 29"/>
+      <svg viewBox="0 0 360 130" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="cg-thread" x1="0" x2="1">
+            <stop stop-color="var(--near)" stop-opacity="0" />
+            <stop offset=".38" stop-color="var(--near)" />
+            <stop offset=".7" stop-color="var(--far)" />
+            <stop offset="1" stop-color="var(--edge)" />
+          </linearGradient>
+        </defs>
+        <g v-for="layer in 2" :key="layer" stroke="url(#cg-thread)" class="silk">
+          <path v-for="i in 16" :key="i" :d="`M 90 ${136 - i * 2}
+            C 160 ${165 - i * 5}, 194 ${14 + i * 6}, 258 ${58 + i * 3}
+            S 348 ${168 - i * 9}, 406 ${58 - i * 3}`" />
+        </g>
       </svg>
     </div>
     <div class="cg-rail-head">
       <span class="cg-rail-title">
-        <span class="cg-rail-icon is-slate"><CgIcon name="layers" :size="14" /></span>
+        <span class="cg-rail-icon is-blue">
+          <CgIcon :name="issue ? 'alert' : phase === 'success' ? 'check' : 'layers'" :size="15" />
+        </span>
         <span class="cg-rail-label">{{ t('面板版本') }}</span>
       </span>
-    </div>
-    <div class="cg-rail-main">
-      <bdi :key="state.version" class="cg-rail-big tabular-nums" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
-      <button v-if="phase === 'available'" type="button" class="cg-ver-up" :disabled="!!busyKey"
-        :title="updateHint(panelUpdate.latest)" @click="checkUpdateAndPrompt">
-        <CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi>
-      </button>
-    </div>
-    <div class="cg-rail-sub" aria-live="polite" aria-atomic="true">
-      <button v-if="issue" type="button" @click="showUpgradeIssue">{{ caption }} · {{ t('查看详情') }}</button>
-      <span v-else-if="caption" :key="phase" class="phase">{{ caption }}</span>
-      <span v-else :class="state.update_channel === 'test' ? 'cg-chan' : 'cg-rail-sub-key'">
-        {{ state.update_channel === 'test' ? t('测试通道') : t('正式通道') }}
+      <span class="branch" dir="ltr" :title="state.update_channel === 'test' ? t('测试通道') : t('正式通道')">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="4" cy="3" r="2"/><circle cx="4" cy="13" r="2"/><circle cx="12" cy="4" r="2"/>
+          <path d="M4 5V11M12 6C12 10 5 8 4 11"/>
+        </svg>
+        {{ state.update_channel === 'test' ? 'test' : 'main' }}
       </span>
+    </div>
+    <div class="version-body" aria-live="polite" aria-atomic="true">
+      <bdi :key="state.version" class="cg-rail-big tabular-nums" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
+      <div class="feedback">
+        <button v-if="phase === 'available'" type="button" :disabled="!!busyKey" @click="checkUpdateAndPrompt">
+          {{ panelUpdate.latest ? updateHint(panelUpdate.latest) : t('可更新') }}
+        </button>
+        <button v-else-if="issue" type="button" @click="showUpgradeIssue">{{ caption }} · {{ t('查看详情') }}</button>
+        <span v-else-if="caption" :key="phase">{{ caption }}</span>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-#stat-card-version { --accent: #3688ed; --glow: #9865ef; }
-#stat-card-version:is([data-phase="available"],[data-phase="success"]) { --accent: #079e83; --glow: #45dfab; }
-#stat-card-version:is([data-phase="restart"],[data-phase="reconnect"]) { --accent: #9865eb; --glow: #8687f1; }
-#stat-card-version:is([data-phase="partial"],[data-phase="timeout"]) { --accent: #db811a; --glow: #ffbb28; }
-#stat-card-version[data-phase="failed"] { --accent: #e34959; --glow: #ff8396; }
-.aurora {
-  position: absolute;
-  inset: -45% -32% -45% 10%;
-  opacity: .36;
-  background:
-    radial-gradient(ellipse 42% 22% at 55% 64%, var(--glow), transparent),
-    radial-gradient(ellipse 39% 30% at 54% 36%, var(--accent), transparent),
-    radial-gradient(ellipse 34% 18% at 34% 62%, #59ccef, transparent);
-  transform: rotate(-22deg);
+#stat-card-version {
+  --near: #36b8e9;
+  --far: #7472ea;
+  --edge: #da90d0;
+  --status: #2461b3;
+  grid-template-rows: 26px 60px;
+  gap: 4px;
 }
-.orbit { position: absolute; top: 14px; right: 7%; width: min(22%, 68px); color: var(--accent); }
-.cg-rail-sub button { font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.cg-rail-sub button, .phase { color: color-mix(in srgb, var(--accent) 59%, #122037); }
-[data-theme="dark"] .cg-rail-sub button, [data-theme="dark"] .phase { color: color-mix(in srgb, var(--accent) 48%, white); }
-.is-busy::before {
-  content: ""; position: absolute; inset: auto 0 0; height: 3px;
-  background: linear-gradient(90deg, transparent, var(--accent), var(--glow), transparent);
+#stat-card-version:is([data-phase="available"],[data-phase="success"]) {
+  --near: #25b891; --far: #22a5cd; --edge: #5781d8; --status: #067961;
 }
+#stat-card-version:is([data-phase="partial"],[data-phase="timeout"]) {
+  --near: #e7a143; --far: #eb8d64; --edge: #da7382; --status: #a45112;
+}
+#stat-card-version[data-phase="failed"] {
+  --near: #f17f8c; --far: #dc4367; --edge: #bb60ad; --status: #bc294c;
+}
+.cg-ver-art {
+  mask-image: linear-gradient(transparent, black 40%);
+  background: radial-gradient(ellipse 59% 80% at 83% 82%, color-mix(in srgb, var(--far) 13%, transparent), transparent),
+              radial-gradient(ellipse 50% 70% at 56% 100%, color-mix(in srgb, var(--near) 14%, transparent), transparent);
+}
+.cg-ver-art svg { width: 100%; height: 100%; }
+.silk { stroke-width: 1; opacity: .54; transform-origin: 75% 62%; }
+.silk + .silk { opacity: .28; transform: translateY(7px) rotate(-11deg); }
+.branch {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font: 500 12px/1.3 ui-monospace, monospace;
+  color: #63748e;
+}
+[data-theme="dark"] .branch { color: #afbed6; }
+.version-body { position: relative; align-self: stretch; min-width: 0; }
+.version-body .cg-rail-big {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -.045em;
+  line-height: 36px;
+  white-space: nowrap;
+}
+[data-phase="idle"] .cg-rail-big { transform: translateY(10px); }
+.feedback {
+  color: var(--status);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 22px;
+}
+[data-theme="dark"] .feedback { color: color-mix(in srgb, var(--status) 39%, white); }
+.feedback button { cursor: pointer; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.feedback button:hover { text-decoration-color: currentColor; }
+.feedback button:disabled { cursor: default; opacity: .65; }
+.feedback > * { display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
-  .aurora { animation: sweep 9s ease-in-out infinite alternate; }
-  .is-busy .aurora { animation-duration: 2.4s; }
-  .is-busy::before { animation: scan 1.8s ease-in-out infinite; }
-  [data-phase="checking"] .cg-ver-art::after {
-    content: ""; position: absolute; inset: 0;
-    background: linear-gradient(108deg, transparent 38%, #73d2ff47 50%, transparent 62%);
-    animation: scan 1.4s infinite;
+  .silk { animation: drift 10s ease-in-out infinite alternate; }
+  .silk + .silk { animation: drift 13s ease-in-out -5s infinite alternate-reverse; }
+  .is-busy .silk + .silk {
+    opacity: .8;
+    stroke-dasharray: 48 330;
+    stroke-linecap: round;
+    stroke-width: 1.4;
+    animation: stream 1.9s linear infinite;
   }
-  .arc { transform-origin: center; animation: turn 1.45s linear infinite; }
-  .lift { animation: float 1.45s ease-in-out infinite; }
-  [data-phase="reconnect"] .orbit { animation: breathe 1.7s ease-in-out infinite; }
-  [data-phase="failed"] .orbit { animation: shake .36s ease-out; }
-  [data-phase="success"] .orbit { animation: ripple .85s ease-out; border-radius: 50%; }
-  .tick { stroke-dasharray: 50; animation: draw .48s ease-out; }
-  .cg-rail-big, .phase { animation: enter .32s ease-out; }
+  [data-phase="checking"] .silk + .silk { animation-duration: 1.1s; }
+  .cg-rail-big { transition: transform .26s ease-out; }
+  .feedback > *, [data-phase="success"] .cg-rail-big { animation: rise .32s ease-out; }
 }
-@keyframes sweep { to { transform: translate(-8%, 7%) rotate(12deg) scale(1.12); } }
-@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes turn { to { transform: rotate(360deg); } }
-@keyframes float { 50% { transform: translateY(-6px); } }
-@keyframes breathe { 50% { transform: scale(.85); opacity: .58; } }
-@keyframes shake { 25%,75% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
-@keyframes ripple { from { box-shadow: 0 0 0 0 #2ecc9950; } to { box-shadow: 0 0 0 90px transparent; } }
-@keyframes draw { from { stroke-dashoffset: 50; } }
-@keyframes enter { from { opacity: 0; transform: translateY(9px); } }
+@keyframes drift {
+  from { transform: translateY(8px) rotate(-12deg); }
+  to { transform: translateY(-5px) rotate(9deg); }
+}
+@keyframes stream { from { stroke-dashoffset: 378; } to { stroke-dashoffset: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(5px); } }
 </style>

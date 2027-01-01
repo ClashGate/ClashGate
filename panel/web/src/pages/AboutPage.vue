@@ -9,6 +9,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.97', desc: '还原经典橘猫图标，重设计面板版本卡片和升级动画，服务器信息恢复半宽布局' },
   { v: '1.96', desc: '首页展示升级阶段与服务器资源用量，优化导航、节点列表和操作反馈' },
   { v: '1.95', desc: '登录页新增动态山湖背景和玻璃表单，统一使用 SVG 橘猫图标' },
   { v: '1.94', desc: '统一证书公钥校验并补齐闭环测试，修复 SSH 部署 Python 兼容与国际化域名、自定义 Trojan 解析及证书后台锁阻塞问题' },
@@ -16,7 +17,6 @@ const CHANGELOG = [
   { v: '1.92', desc: '升级后自动检查证书并恢复已暂停的自动续期，简化加入集群的确认提示，保留失败原因' },
   { v: '1.91', desc: '修复证书部署失败仍显示续期成功的问题，写入失败时恢复原私钥，恢复证书时重新校验' },
   { v: '1.90', desc: '紧急修复 certctl.sh 证书与私钥公钥校验因重定向 /dev/null 导致必报不匹配的问题' },
-  { v: '1.89', desc: '关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.

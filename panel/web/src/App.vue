@@ -233,6 +233,7 @@ const navItems = computed(() => [
         <div
           v-if="toast.show"
           id="cg-toast"
+          :data-upgrading="activeTab === 'inbounds' && upgradeInProgress || undefined"
           :role="toast.ok ? 'status' : 'alert'"
           :aria-live="toast.ok ? 'polite' : 'assertive'"
           class="fixed top-28 lg:top-18 inset-x-4 sm:inset-x-auto sm:end-6 z-[70] sm:max-w-md rounded-2xl px-4 py-3 shadow-[0_10px_30px_-8px_rgba(15,23,42,0.14)] border text-sm font-medium bg-white/95 backdrop-blur-md"
@@ -626,7 +627,6 @@ const navItems = computed(() => [
                   ? t('检查中…')
                   : t('检查更新')
             }}</span>
-            <CgIcon v-if="panelHasUpdate && busyKey !== '/action/check-update' && busyKey !== '/action/upgrade-self'" name="up" :size="13" />
           </button>
           <div class="cg-lang">
             <button

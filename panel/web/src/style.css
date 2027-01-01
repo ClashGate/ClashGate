@@ -679,15 +679,6 @@ html[lang="fa"] textarea.font-mono {
   transform: translateY(-1px);
 }
 
-.cg-ver-up svg {
-  animation: cg-up-nudge 1.8s ease-in-out infinite;
-}
-
-@keyframes cg-up-nudge {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-
 .cg-rail-sub {
   display: flex;
   align-items: center;
@@ -843,45 +834,6 @@ html[lang="fa"] textarea.font-mono {
   font-weight: 600;
   color: #1e293b;
   min-width: 0;
-}
-
-.cg-ver-up {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid #cfe0fb;
-  background: #eef5ff;
-  color: #1d6fe0;
-  font-size: 11px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-
-.cg-ver-up:hover:not(:disabled) {
-  background: #dbeafe;
-  border-color: #bfdbfe;
-}
-
-.cg-ver-up:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.cg-chan {
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--color-amber-50);
-  color: var(--color-amber-700);
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 650;
 }
 
 /* Inbound list and cluster members (1.56): the header counts the nodes per state; on each row the state is only the
@@ -1384,7 +1336,7 @@ html[lang="fa"] textarea.font-mono {
   }
 
   /* Independent left (sub) and right (Zashboard) stacks:
-     equal-height hero cards on top, host info spans both columns below. */
+     equal-height hero cards on top, host info occupies the left column below. */
   .cg-home-col {
     display: flex;
     flex-direction: column;

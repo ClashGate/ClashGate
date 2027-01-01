@@ -89,7 +89,7 @@ html:has(.cg-login) { scrollbar-gutter: auto; }
 [dir="rtl"] .cg-login .cg-btn-primary svg:last-child { transform: scaleX(-1); }
 .cg-login-version { margin-top: 22px; font-size: 12px; text-align: center; color: var(--login-muted); }
 @media (prefers-reduced-motion: no-preference) {
-  .cg-login-brand .cat-eyes { transform-origin: 50% 52%; animation: cg-blink 6s infinite; }
+  .cg-login-brand .cat-eyes { transform-origin: 50% 59.4%; animation: cg-blink 6s infinite; }
   @keyframes cg-blink { 0%, 69%, 74%, 100% { transform: scaleY(1); } 71% { transform: scaleY(.08); } }
 }
 @media (max-width: 510px) {
