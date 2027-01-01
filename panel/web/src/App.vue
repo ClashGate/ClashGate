@@ -3,6 +3,7 @@ import { computed, ref, defineAsyncComponent, onMounted, onUnmounted } from 'vue
 import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
+import VersionCard from './VersionCard.vue'
 import DownloadRate from './DownloadRate.vue'
 import CgLogo from './CgLogo.vue'
 import LoginLandscape from './LoginLandscape.vue'
@@ -43,7 +44,6 @@ const {
   panelUpdate,
   upgradeInProgress,
   panelHasUpdate,
-  versionLabel,
   updateHint,
   activeTab,
   busyKey,
@@ -85,6 +85,23 @@ const loginSubmitting = ref(false)
 const resetLoginSubmitting = () => { loginSubmitting.value = false }
 onMounted(() => window.addEventListener('pageshow', resetLoginSubmitting))
 onUnmounted(() => window.removeEventListener('pageshow', resetLoginSubmitting))
+
+// Measure the actual selected row, including translations that wrap onto two lines.
+function alignNav(nav) {
+  const row = nav.querySelector('.is-active')
+  if (!row || !row.offsetHeight) return
+  nav.style.setProperty('--row-y', row.offsetTop + 'px')
+  nav.style.setProperty('--row-h', row.offsetHeight + 'px')
+}
+const vNavTrack = {
+  mounted(nav) {
+    alignNav(nav)
+    nav.observer = new ResizeObserver(() => alignNav(nav))
+    nav.observer.observe(nav)
+  },
+  updated: alignNav,
+  unmounted(nav) { nav.observer.disconnect() },
+}
 
 const navItems = computed(() => [
   { tab: 'inbounds', label: t('首页'), icon: 'house', active: activeTab.value === 'inbounds' },
@@ -230,7 +247,7 @@ const navItems = computed(() => [
               class="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
               :class="toast.ok ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'"
             >
-              {{ toast.ok ? '✓' : '!' }}
+              <CgIcon :name="toast.ok ? 'check' : 'alert'" :size="14" :stroke="2.5" />
             </span>
             <span class="cg-wrap leading-snug flex-1 min-w-0">{{ toast.msg }}</span>
             <button
@@ -543,7 +560,7 @@ const navItems = computed(() => [
             <div class="cg-brand-sub">{{ t('简单安全的 Mihomo 服务端') }}</div>
           </div>
         </div>
-        <nav class="flex flex-col gap-1" :aria-label="t('导航')">
+        <nav v-nav-track="activeTab" class="cg-desktop-tabs flex flex-col gap-1" :aria-label="t('导航')">
           <button
             v-for="item in navItems"
             :key="item.tab"
@@ -688,44 +705,7 @@ const navItems = computed(() => [
             />
           </div>
 
-          <div id="stat-card-version" class="cg-rail-cell">
-            <div class="cg-ver-art" aria-hidden="true">
-              <svg viewBox="0 0 400 132" preserveAspectRatio="none" fill="none">
-                <defs>
-                  <linearGradient id="cg-silk">
-                    <stop stop-color="#60a5fa" stop-opacity="0" />
-                    <stop offset=".46" stop-color="#2ea9ef" />
-                    <stop offset=".77" stop-color="#826bf5" />
-                    <stop offset="1" stop-color="#ec92c9" />
-                  </linearGradient>
-                </defs>
-                <g v-for="layer in 2" :key="layer" stroke="url(#cg-silk)" stroke-width="1.1">
-                  <path v-for="i in 14" :key="i"
-                    :d="`M 75 ${140 - i * 3} C 205 ${144 - i * 9}, 231 ${-42 + i * 14}, 316 ${46 + i * 3} S 415 ${163 - i * 12}, 495 34`" />
-                </g>
-              </svg>
-            </div>
-            <div class="cg-rail-head">
-              <span class="cg-rail-title">
-                <span class="cg-rail-icon is-slate"><CgIcon name="layers" :size="14" /></span>
-                <span class="cg-rail-label">{{ t('面板版本') }}</span>
-              </span>
-            </div>
-            <div class="cg-rail-main">
-              <bdi class="cg-rail-big tabular-nums" dir="ltr">{{ versionLabel(state.version) || '—' }}</bdi>
-              <button
-                v-if="panelHasUpdate"
-                type="button"
-                class="cg-ver-up"
-                :disabled="!!busyKey || upgradeInProgress"
-                :title="updateHint(panelUpdate.latest)"
-                @click="checkUpdateAndPrompt"
-              ><CgIcon name="up" :size="12" /><bdi dir="ltr">{{ versionLabel(panelUpdate.latest) || t('可更新') }}</bdi></button>
-            </div>
-            <div class="cg-rail-sub">
-              <span :class="state.update_channel === 'test' ? 'cg-chan' : 'cg-rail-sub-key'">{{ state.update_channel === 'test' ? t('测试通道') : t('正式通道') }}</span>
-            </div>
-          </div>
+          <VersionCard />
         </div>
 
         <!-- Certificate problem only (temporary / missing / expiring): the fix is on the HTTPS Certs page. -->

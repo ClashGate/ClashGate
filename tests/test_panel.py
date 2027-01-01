@@ -88,7 +88,7 @@ def write_default_state(extra_kinds=()):
 
 class VersionTest(unittest.TestCase):
     def test_order(self):
-        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83", "1.84", "1.85", "1.86", "1.87", "1.88", "1.89", "1.90", "1.91", "1.92", "1.93", "1.94", "1.95"]
+        order = ["1.07.9", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37", "1.38", "1.39", "1.40", "1.41", "1.42", "1.43", "1.44", "1.45", "1.46", "1.47", "1.48", "1.49", "1.50", "1.51", "1.52", "1.53", "1.54", "1.55", "1.56", "1.57", "1.58", "1.59", "1.60", "1.61", "1.62", "1.63", "1.64", "1.65", "1.66", "1.67", "1.68", "1.69", "1.70", "1.71", "1.72", "1.73", "1.74", "1.75", "1.76", "1.77", "1.78", "1.79", "1.80", "1.81", "1.82", "1.83", "1.84", "1.85", "1.86", "1.87", "1.88", "1.89", "1.90", "1.91", "1.92", "1.93", "1.94", "1.95", "1.96"]
         tuples = [P.parse_version_tuple(v) for v in order]
         self.assertEqual(tuples, sorted(tuples))
         self.assertEqual(len(set(tuples)), len(tuples))
@@ -338,6 +338,22 @@ class UpdateCheckTest(unittest.TestCase):
         with open(P.UPDATE_CHECK_JSON, "w") as f:
             json.dump({"panel": {"checked_at": 100, "current": current, "latest": latest, "has_update": True},
                        "core": {"checked_at": 100, "current": "1.19.0", "latest": "1.19.1", "has_update": True}}, f)
+
+    def test_upgrade_progress_is_scoped_to_running_job(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "upgrade_status.json")
+            with mock.patch.dict(P.load_upgrade_status.__globals__, {"UPGRADE_STATUS_JSON": path}):
+                with open(path, "w") as f:
+                    json.dump({"state": "running", "started_at": 42}, f)
+                cmd = read(os.path.join(REPO, "scripts/cmd/clashgate.sh"))
+                helper = cmd[cmd.index("upgrade_stage() {"):cmd.index("do_update() {")]
+                for start, stage, expected in [(41, "core", None), (42, "unknown", None), (42, "install", "install")]:
+                    subprocess.run(["bash", "-ec", helper + 'upgrade_stage "$1"', "bash", stage],
+                                   env=dict(os.environ, CS_ROOT=root, CG_UPGRADE_STARTED=str(start)), check=True)
+                    self.assertEqual(P.load_upgrade_status().get("stage"), expected)
+                with open(path, "w") as f:
+                    json.dump({"state": "done", "started_at": 42, "rc": 1, "tail": "error"}, f)
+                self.assertNotIn("stage", P.load_upgrade_status())
 
     def test_check_recorded_before_upgrade_is_not_shown(self):
         old = "1.01"

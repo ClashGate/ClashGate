@@ -289,6 +289,17 @@ do_install() {
 }
 
 # clashgate update: updates both Mihomo core and ClashGate itself (scripts, panel, templates, units); also called by panel upgrades and auto-update
+# Optional panel telemetry. CLI updates never touch the panel job's progress.
+upgrade_stage() {
+  [[ ${CG_UPGRADE_STARTED:-} =~ ^[0-9]+$ ]] || return 0
+  local tmp
+  tmp=$(mktemp "$CS_ROOT/.upgrade-stage.XXXXXX") || return 0
+  if ! printf '%s %s\n' "$CG_UPGRADE_STARTED" "$1" >"$tmp" ||
+     ! mv -f "$tmp" "$CS_ROOT/upgrade_status.json.stage"; then
+    rm -f "$tmp" || true
+  fi
+}
+
 do_update() {
   require_installed; load_env
   if command -v flock >/dev/null 2>&1 && [[ -d /run ]]; then
@@ -299,9 +310,12 @@ do_update() {
   STEP=0; TOTAL=4
   install_deps
   if [[ $MODE == auto-cert ]]; then ensure_python; fi
+  upgrade_stage core
   update_core
+  upgrade_stage geo
   ensure_geodata || warn "地理数据下载失败：$GEO_FAILED（请确认服务器可以访问 jsDelivr 或 GitHub）"
   update_self
+  upgrade_stage restart
   log "重启服务"
   if ! validate_conf; then
     # Restart panel if files were replaced so the old Python process never serves mismatched new dist/ assets.
@@ -317,6 +331,7 @@ do_update() {
   if [[ $MODE == auto-cert ]]; then
     systemctl restart clashgate || die "管理面板服务启动失败"
   fi
+  upgrade_stage verify
   sleep 1
   info "Mihomo：$(svc_state mihomo)"
   [[ -z $CORE_NOTE ]] || warn "$CORE_NOTE"
@@ -338,7 +353,9 @@ update_self() {
   log "更新 ClashGate 脚本与面板"
   local tmp
   tmp=$(mktemp -d /tmp/clashgate.XXXXXX)
+  upgrade_stage download
   fetch_repo "$tmp"
+  upgrade_stage install
   CS_HOME=$tmp install_files || { rm -rf "$tmp"; die "安装 ClashGate 文件失败"; }   # Replace code subdirectories under /etc/clashgate while keeping configs and certificates
   CS_FILES_UPDATED=1
   chmod 1775 "$CONF_DIR" 2>/dev/null || true   # sticky: mihomo may not replace root-owned files

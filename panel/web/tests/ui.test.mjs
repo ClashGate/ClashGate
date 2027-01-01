@@ -258,3 +258,30 @@ test('cluster join omits the URL, retains failures, and clears the form only on 
   assert.equal(cluster.clusterForm.url, '')
   assert.equal(cluster.clusterAddError.value, '')
 })
+
+test('a restarted panel waits for the updater exit code and preserves core warnings', async (ctx) => {
+  const { useUpdates } = await server.ssrLoadModule('/src/composables/useUpdates.js')
+  const original = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, reload: window.location.reload }
+  ctx.after(() => {
+    globalThis.fetch = original.fetch
+    globalThis.setTimeout = original.setTimeout
+    window.location.reload = original.reload
+  })
+  window.location.reload = () => {}
+  globalThis.setTimeout = (fn) => { queueMicrotask(fn); return 1 }
+  for (const [result, expected] of [[{ rc: 0 }, 'success'], [{ rc: 0, core_failed: 'download' }, 'partial'], [{ rc: 1 }, 'failed']]) {
+    const updates = useUpdates({
+      state: { version: '1.95', update_check: {} }, busyKey: ref(''), showToast() {},
+    })
+    const seen = []
+    globalThis.fetch = async () => {
+      seen.push(updates.upgradeStage.value)
+      if (seen.length === 1) throw new Error('offline')
+      const status = seen.length === 2 ? { state: 'running', stage: 'verify' } : { state: 'done', ...result }
+      return { ok: true, json: async () => ({ ...status, version: '1.96' }) }
+    }
+    await updates.reloadPanelAfterUpgrade('1.95')
+    assert.deepEqual(seen, ['prepare', 'reconnect', 'verify'])
+    assert.equal(updates.upgradeStage.value, expected)
+  }
+})

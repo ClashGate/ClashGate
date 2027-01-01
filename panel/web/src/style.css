@@ -802,29 +802,6 @@ html[lang="fa"] textarea.font-mono {
   text-overflow: ellipsis;
 }
 
-/* Two offset sheets of fine contours move through a soft, coloured wash. */
-.cg-ver-art {
-  background: radial-gradient(ellipse 44% 90% at 82% 85%, rgba(167, 139, 250, .22), transparent),
-              radial-gradient(ellipse 53% 90% at 96% 8%, rgba(99, 190, 251, .29), transparent),
-              radial-gradient(ellipse 42% 65% at 52% 98%, rgba(74, 207, 221, .18), transparent);
-}
-.cg-ver-art svg { width: 100%; height: 100%; }
-.cg-ver-art g {
-  transform-origin: 70% 52%;
-  opacity: .38;
-  animation: cg-silk 9s ease-in-out infinite alternate;
-}
-.cg-ver-art g + g {
-  opacity: .22;
-  animation-direction: alternate-reverse;
-  animation-duration: 12s;
-  animation-delay: -3s;
-}
-@keyframes cg-silk {
-  from { transform: translate(-9%, 6%) rotate(-11deg) scaleY(.86); }
-  to { transform: translate(5%, -7%) rotate(12deg) scaleY(1.18); }
-}
-
 .cg-host-row {
   display: flex;
   align-items: center;
@@ -1407,7 +1384,7 @@ html[lang="fa"] textarea.font-mono {
   }
 
   /* Independent left (sub) and right (Zashboard) stacks:
-     equal-height hero cards on top, host info card stays single-column width below. */
+     equal-height hero cards on top, host info spans both columns below. */
   .cg-home-col {
     display: flex;
     flex-direction: column;
