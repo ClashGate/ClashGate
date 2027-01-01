@@ -82,7 +82,7 @@
   .cg-desktop-tabs::before { transition: transform .29s cubic-bezier(.2,.8,.22,1), height .22s; }
   .cg-desktop-tabs .cg-nav svg, .cg-watermark { transition: transform .3s ease; }
   .cg-desktop-tabs .cg-nav:hover > svg:first-child { transform: translateY(-1px) scale(1.09); }
-  .cg-side .cat-eyes { transform-origin: 50% 52%; animation: cg-side-blink 15s infinite; }
+  .cg-side .cat-eyes { transform-origin: 50% 59.4%; animation: cg-side-blink 15s infinite; }
   @keyframes cg-side-blink { 0%, 69%, 71%, 100% { transform: scaleY(1); } 70% { transform: scaleY(.08); } }
   .cg-home-card:hover .cg-watermark { transform: translateY(-3px) rotate(-6deg); }
   .cg-switch span { transition: transform .29s cubic-bezier(.25,1.58,.55,1); }
@@ -93,10 +93,7 @@
 }
 @keyframes cg-feedback { from { opacity: 0; transform: translateY(3px); } }
 .cg-addresses { display: grid; gap: 10px; }
-@media (min-width: 1024px) {
-  .cg-home-host { grid-column: 1 / -1; }
-  .cg-addresses { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
-}
+
 @media (max-width: 1023px) {
   .cg-home { grid-template-columns: minmax(0, 1fr); }
   .cg-home-card, .cg-host-row { min-width: 0; }
@@ -118,3 +115,6 @@
   .cg-app select.cg-input option { transition: background-color .15s ease; }
 }
 .cg-app, .cg-modal-panel, .cg-lang-menu { scrollbar-width: thin; scrollbar-color: #849abc70 transparent; }
+@media (min-width: 1024px) {
+  html #cg-toast[data-upgrading="true"] { top: auto; bottom: 24px; }
+}

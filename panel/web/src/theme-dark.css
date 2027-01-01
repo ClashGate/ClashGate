@@ -306,15 +306,6 @@ html[data-theme="dark"] .cg-host-k {
 html[data-theme="dark"] .cg-host-v {
   color: #c0cfe7;
 }
-html[data-theme="dark"] .cg-ver-up {
-  border: 1px solid #212d42;
-  background: #191f28;
-  color: #2c7cee;
-}
-html[data-theme="dark"] .cg-ver-up:hover:not(:disabled) {
-  background: #19273a;
-  border-color: #1c334e;
-}
 html[data-theme="dark"] .cg-spinner {
   color: #2c7cee;
 }

@@ -13,7 +13,10 @@ export default defineConfig({
       load(id) {
         const [file, query] = id.split('?')
         if (file.endsWith('/clashgate.svg') && new URLSearchParams(query).get('type') === 'template') {
+          // A page can contain multiple logos. Scope the gradient to each instance.
           return readFileSync(file, 'utf8')
+            .replace('id="cg-cat-sky"', ':id="skyId"')
+            .replace('fill="url(#cg-cat-sky)"', ':fill="\'url(#\' + skyId + \')\'"')
         }
       },
     },
