@@ -87,10 +87,6 @@ html[data-theme="glass"] .cg-about-hero {
     radial-gradient(120% 140% at 0% 0%, rgba(29, 111, 224, 0.18), transparent 55%),
     radial-gradient(90% 120% at 100% 100%, rgba(14, 165, 233, 0.14), transparent 60%);
 }
-html[data-theme="glass"] .cg-login-card::before {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.98), transparent);
-}
-
 /* Status rail: individual liquid-glass metric capsules with specular edge and hover lift. */
 html[data-theme="glass"] .cg-rail {
   background: transparent;

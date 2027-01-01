@@ -1,4 +1,5 @@
 <script setup>
+import CgLogo from '../CgLogo.vue'
 // 1.44: About — version, the latest important changes (short), and the projects ClashGate is built on.
 import { t } from '../i18n.js'
 import { usePanel } from '../composables/usePanel.js'
@@ -8,6 +9,7 @@ const { state, selectTab } = usePanel()
 
 // Newest first; one line each. The current version is marked.
 const CHANGELOG = [
+  { v: '1.95', desc: '登录页新增动态山湖背景和玻璃表单，统一使用 SVG 橘猫图标' },
   { v: '1.94', desc: '统一证书公钥校验并补齐闭环测试，修复 SSH 部署 Python 兼容与国际化域名、自定义 Trojan 解析及证书后台锁阻塞问题' },
   { v: '1.93', desc: '首页新增运行状态波纹、实时下行速度和趋势图，版本卡片只显示面板版本与更新通道，并加入动态渐变背景' },
   { v: '1.92', desc: '升级后自动检查证书并恢复已暂停的自动续期，简化加入集群的确认提示，保留失败原因' },
@@ -15,7 +17,6 @@ const CHANGELOG = [
   { v: '1.90', desc: '紧急修复 certctl.sh 证书与私钥公钥校验因重定向 /dev/null 导致必报不匹配的问题' },
   { v: '1.89', desc: '关于页 SingGate 图标改为代码内联 SVG 实现并补全后端 SVG 静态资源 MIME 类型，修复图片不显示问题' },
   { v: '1.88', desc: '更新 SingGate 新版黑胶图标，为首页顶部三张状态卡片增加错峰入场、状态脉冲与悬停微动效' },
-  { v: '1.87', desc: '美化首页卡片排版与状态栏视觉细节，关于页友链补齐 SingGate 官方图标' },
 ]
 
 // Bundled under /assets: the page's CSP only loads images from this panel.
@@ -43,7 +44,7 @@ const CREDITS = [
 <div id="about-page" class="cg-about space-y-4">
   <section class="cg-about-hero cg-surface rounded-2xl p-6 sm:p-8">
     <div class="flex items-center gap-4 sm:gap-5">
-      <img src="/assets/logo.png" alt="" class="cg-about-logo" />
+      <CgLogo class="cg-about-logo" />
       <div class="min-w-0">
         <h2 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">ClashGate</h2>
         <p class="text-sm text-slate-600 mt-1">{{ t('面向新手的一键 Mihomo 代理服务端') }}</p>

@@ -4,6 +4,8 @@ import { t, lang, setLang, LANGS, langLabel } from './i18n.js'
 import CgIcon from './CgIcon.vue'
 import CgSpinner from './CgSpinner.vue'
 import DownloadRate from './DownloadRate.vue'
+import CgLogo from './CgLogo.vue'
+import LoginLandscape from './LoginLandscape.vue'
 import XmasArt from './XmasArt.vue'
 import { theme, setTheme } from './theme.js'
 import { usePanel } from './composables/usePanel.js'
@@ -112,39 +114,28 @@ const navItems = computed(() => [
 <template>
   <!-- Login -->
   <div v-if="pageMode === 'login'" class="cg-login">
-    <template v-if="isXmas">
-      <XmasArt kind="snow" />
-      <div class="cg-xmas-login" aria-hidden="true"><XmasArt kind="scene" /></div>
-    </template>
+    <LoginLandscape />
+    <XmasArt v-if="isXmas" kind="snow" />
+    <div class="cg-login-language cg-lang">
+      <button
+        type="button"
+        class="cg-lang-btn"
+        :aria-expanded="langOpen ? 'true' : 'false'"
+        :aria-label="t('语言')"
+        @click="toggleLangMenu"
+      >
+        <CgIcon name="lang" :size="14" />
+        <span>{{ langLabel(lang) }}</span>
+        <svg class="cg-lang-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
     <div class="cg-login-card">
       <XmasArt v-if="isXmas" kind="holly" />
-      <div class="flex justify-end mb-4">
-        <div class="cg-lang">
-          <button
-            type="button"
-            class="cg-lang-btn"
-            :aria-expanded="langOpen ? 'true' : 'false'"
-            :aria-label="t('语言')"
-            @click="toggleLangMenu"
-          >
-            <CgIcon name="lang" :size="14" />
-            <span>{{ langLabel(lang) }}</span>
-            <svg class="cg-lang-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="flex items-center gap-3.5 mb-7">
-        <span class="cg-logo-wrap"><img src="/assets/logo.png" alt="" class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="cg-wordmark text-[22px] leading-none text-slate-900">ClashGate</h1>
-            <span dir="ltr" class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200 tabular-nums">
-              {{ topbarVersionText }}
-            </span>
-          </div>
-          <p class="text-xs text-slate-500 mt-1.5">{{ t('采用 Mihomo 核心，简单安全。') }}</p>
-        </div>
-      </div>
+      <header class="cg-login-brand">
+        <span class="cg-logo-wrap"><CgLogo class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
+        <h1 class="cg-wordmark">ClashGate</h1>
+        <p>{{ t('采用 Mihomo 核心，简单安全。') }}</p>
+      </header>
 
       <div
         v-if="boot.login_error"
@@ -158,18 +149,22 @@ const navItems = computed(() => [
       <form method="post" action="/login" class="space-y-4" @submit="loginSubmitting = true">
         <div>
           <label for="u" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('管理员账号') }}</label>
-          <input
-            id="u"
-            name="username"
-            value="admin"
-            autocomplete="username"
-            required
-            class="cg-input w-full h-10 px-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
-          />
+          <div class="cg-login-field" dir="ltr">
+            <CgIcon name="user" :size="18" />
+            <input
+              id="u"
+              name="username"
+              value="admin"
+              autocomplete="username"
+              required
+              class="cg-input w-full h-10 px-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 focus:bg-white text-sm text-slate-900"
+            />
+          </div>
         </div>
         <div>
           <label for="p" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ t('面板密码') }}</label>
-          <div dir="ltr" class="relative">
+          <div dir="ltr" class="cg-login-field">
+            <CgIcon name="lock" :size="18" />
             <input
               id="p"
               name="password"
@@ -199,8 +194,10 @@ const navItems = computed(() => [
           class="cg-btn-primary w-full h-10 mt-2 rounded-xl disabled:opacity-50 font-semibold text-sm cursor-pointer inline-flex items-center justify-center gap-2"
         >
           <CgSpinner v-if="loginSubmitting" :size="14" light />{{ loginSubmitting ? t('登录中…') : t('登 录') }}
+          <CgIcon v-if="!loginSubmitting" name="arrowRight" :size="17" />
         </button>
       </form>
+      <div class="cg-login-version" dir="ltr">{{ topbarVersionText }}</div>
     </div>
   </div>
 
@@ -317,7 +314,7 @@ const navItems = computed(() => [
           >
             <div class="cg-progress -mx-6 -mt-6 mb-5 rounded-none rounded-t-2xl" aria-hidden="true"></div>
             <div class="flex items-center gap-3">
-              <img class="cg-task-logo" src="/assets/logo.png" alt="" />
+              <CgLogo class="cg-task-logo" />
               <h3 id="cluster-task-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ operation || ({ deploy: t('正在部署并加入集群'), sync: t('检查中…'), retry: t('重试中…'), remove: t('移出中…'), leave: t('正在退出…') })[clusterTask.kind] || t('正在添加到集群') }}</h3>
               <span v-if="clusterTask.show || certRegenLock" class="shrink-0 text-xs text-slate-500 tabular-nums">{{ t('{s} 秒', { s: clusterTask.show ? clusterTask.elapsed : certTaskElapsed }) }}</span>
             </div>
@@ -353,7 +350,7 @@ const navItems = computed(() => [
             class="cg-modal-panel w-full max-w-md bg-white rounded-2xl border border-slate-200/90 p-6 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] space-y-4"
           >
             <div class="flex items-center justify-between gap-2">
-              <img class="cg-task-logo" src="/assets/logo.png" alt="" />
+              <CgLogo class="cg-task-logo" />
               <h3 id="confirm-dialog-title" class="flex-1 text-base font-bold text-slate-900 tracking-tight">{{ confirmDialog.title }}</h3>
               <button
                 type="button"
@@ -540,7 +537,7 @@ const navItems = computed(() => [
     <div class="cg-shell">
       <aside class="cg-side">
         <div class="cg-brand">
-          <span class="cg-logo-wrap"><img src="/assets/logo.png" alt="" class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
+          <span class="cg-logo-wrap"><CgLogo class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
           <div class="min-w-0">
             <div class="cg-wordmark text-[18px] leading-none text-[#1a2330]">ClashGate</div>
             <div class="cg-brand-sub">{{ t('简单安全的 Mihomo 服务端') }}</div>
@@ -569,7 +566,7 @@ const navItems = computed(() => [
     <header class="sticky top-0 z-30 cg-top">
       <div class="cg-topbar px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0 lg:hidden">
-          <span class="cg-logo-wrap"><img src="/assets/logo.png" alt="" class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
+          <span class="cg-logo-wrap"><CgLogo class="cg-logo" /><XmasArt v-if="isXmas" kind="hat" /></span>
           <span class="cg-wordmark text-[18px] text-slate-900">ClashGate</span>
         </div>
         <div class="hidden lg:block min-w-0">

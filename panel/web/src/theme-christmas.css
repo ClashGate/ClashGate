@@ -100,11 +100,6 @@ html[data-theme="christmas"] :where(button, a, [role="button"], [tabindex], summ
 html[data-theme="christmas"] .cg-side {
   background: linear-gradient(180deg, #fcfbf8 0%, #f4f6f1 100%);
 }
-html[data-theme="christmas"] .cg-login-card::before {
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--cgx-red) 30%, var(--cgx-gold) 50%, var(--cgx-green) 70%, transparent);
-}
-
 /* Empty states: a little gift instead of the inbox tray. */
 html[data-theme="christmas"] .cg-empty {
   background-image: linear-gradient(180deg, rgba(217, 57, 58, 0.04), transparent 70%);
@@ -220,23 +215,6 @@ html[data-theme="christmas"] .cg-dir-up {
   transform: scaleX(-1) rotate(-12deg);
 }
 
-/* Login: scene drawn at the bottom of the page, behind the card. */
-.cg-xmas-login {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 0;
-  display: flex;
-  justify-content: center;
-}
-.cg-xmas-login .cg-xmas-scene {
-  /* about a quarter of the viewport height, so it stays below the centred card */
-  width: min(420px, 92vw, calc(24vh * 1.733));
-  height: auto;
-  display: block;
-}
-
 /* Desktop sidebar: scene fills the empty space under the navigation (in normal flow, so it never covers it). */
 .cg-xmas-side {
   margin-top: auto;
@@ -264,10 +242,6 @@ html[data-theme="christmas"] .cg-dir-up {
 @media (max-height: 700px) {
   .cg-xmas-side { display: none; }
 }
-@media (max-height: 640px) {
-  .cg-xmas-login { display: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .cg-xmas-snow { display: none; }
 }
