@@ -39,6 +39,38 @@ export function useUpdates(p) {
   // end update-state
 
   const upgradeInProgress = ref(false)
+  const upgradeStage = ref('')
+  const upgradeIssue = ref('')
+  const resultKey = 'clashgate_upgrade_result'
+  function rememberResult() {
+    try {
+      sessionStorage.setItem(resultKey, JSON.stringify({
+        version: state.version, stage: upgradeStage.value, time: Date.now(),
+      }))
+    } catch { /* storage may be unavailable */ }
+  }
+  function restoreResult() {
+    try {
+      const result = JSON.parse(sessionStorage.getItem(resultKey))
+      sessionStorage.removeItem(resultKey)
+      if (!result || result.version !== state.version || Date.now() - result.time > 30000) return
+      if (!['success', 'partial', 'failed', 'timeout'].includes(result.stage)) return
+      upgradeStage.value = result.stage
+      if (result.stage === 'success') {
+        setTimeout(() => { if (upgradeStage.value === 'success') upgradeStage.value = '' }, 3600)
+      }
+    } catch { /* storage may be unavailable */ }
+  }
+  function showUpgradeIssue() {
+    if (upgradeStage.value === 'partial') {
+      showToast(t('面板已升级到 {v}，但 Mihomo 内核这次没有更新成功，可以稍后在设置中单独更新内核', { v: state.version }), false)
+    } else if (upgradeStage.value === 'timeout') {
+      showToast(t('升级超时，请检查当前版本'), false)
+    } else {
+      showToast(t('升级失败：{msg}', { msg: upgradeIssue.value || t('操作失败') }), false)
+    }
+    upgradeStage.value = ''
+  }
   const panelHasUpdate = computed(() =>
     cgShowUpdate(panelUpdate.value, state.version, upgradeInProgress.value || busyKey.value === '/action/upgrade-self')
   )
@@ -154,6 +186,7 @@ export function useUpdates(p) {
   }
 
   async function checkUpdateAndPrompt() {
+    if (!upgradeInProgress.value) upgradeStage.value = ''
     const res = await postAction('/action/check-update', {}, '/action/check-update', { silentToast: true })
     if (!res) return
     if (!res.ok) {
@@ -183,6 +216,7 @@ export function useUpdates(p) {
   }
 
   async function resumeUpgradeIfRunning() {
+    restoreResult()
     // Page opened/refreshed mid-upgrade: keep tracking it and auto-refresh when done.
     try {
       const res = await fetch('/api/upgrade-status', {
@@ -194,7 +228,8 @@ export function useUpdates(p) {
       if (!res.ok) return
       const d = await res.json()
       const age = Date.now() / 1000 - Number(d.started_at || 0)
-      if (d && d.state === 'running' && age < 600) reloadPanelAfterUpgrade(d.from || state.version)
+      if (upgradeStage.value === 'failed' && d.state === 'done') upgradeIssue.value = d.tail || `exit ${d.rc}`
+      if (d && d.state === 'running' && age < 600 && upgradeStage.value !== 'timeout') reloadPanelAfterUpgrade(d.from || state.version)
     } catch {}
   }
 
@@ -206,8 +241,8 @@ export function useUpdates(p) {
     // replaces it: location.reload() returns at once and the old page keeps rendering for a
     // moment, which used to flash the stale "update available" badge.
     const deadline = Date.now() + 360000
-    let sawDown = false
-    let stage = ''
+    upgradeStage.value = 'prepare'
+    upgradeIssue.value = ''
     let reloading = false
     const reloadSoon = async (ms, version) => {
       reloading = true
@@ -216,6 +251,7 @@ export function useUpdates(p) {
         state.update_check = { ...state.update_check, panel: cgSlotAfterUpgrade(state.update_check.panel, version) }
       }
       await new Promise((r) => setTimeout(r, ms))
+      rememberResult()
       window.location.reload()
     }
     upgradeInProgress.value = true
@@ -231,23 +267,25 @@ export function useUpdates(p) {
             signal: timeoutSignal(10000),
           })
           if (res.status === 401) { reloading = true; window.location.reload(); return }
-          if (!res.ok) { sawDown = true; continue }
+          if (!res.ok) throw new Error(String(res.status))
           d = await res.json()
         } catch {
-          sawDown = true
-          if (stage !== 'restart') { stage = 'restart'; showToast(t('面板正在重启，请稍候……'), true) }
+          if (upgradeStage.value !== 'reconnect') showToast(t('等待重新连接'), true)
+          upgradeStage.value = 'reconnect'
           continue
         }
-        // Panel came back on a different version: the upgrade landed even if the
-        // status file is missing/unreadable (older builds wrote invalid JSON).
-        if (d && d.version && previousVersion && d.version !== previousVersion && d.state !== 'running') {
-          d = { state: 'done', rc: 0, version: d.version }
+        // A new process can serve requests before the updater writes its exit status.
+        // Never discard a real failure or core warning just because the version changed.
+        if (d?.state === 'running') {
+          upgradeStage.value = d.stage || 'prepare'
+          continue
         }
-        if (d && d.state === 'running' && d.version && previousVersion && d.version !== previousVersion && sawDown) {
-          d = { state: 'done', rc: 0, version: d.version }
+        if (d?.version && previousVersion && d.version !== previousVersion && !d.state) {
+          d = { ...d, state: 'done', rc: 0 }
         }
         if (!d || d.state !== 'done') continue
         if (Number(d.rc) === 0) {
+          upgradeStage.value = d.core_failed ? 'partial' : 'success'
           if (d.core_failed) {
             // 1.43: the panel was updated, the Mihomo core could not be (no version info / download failed)
             showToast(t('面板已升级到 {v}，但 Mihomo 内核这次没有更新成功，可以稍后在设置中单独更新内核', { v: d.version || '' }), false)
@@ -258,12 +296,15 @@ export function useUpdates(p) {
           await reloadSoon(800, d.version)
           return
         }
+        upgradeStage.value = 'failed'
+        upgradeIssue.value = d.tail || `exit ${d.rc}`
         showToast(t('升级失败：{msg}', { msg: d.tail || `exit ${d.rc}` }), false)
         if (d.version && previousVersion && d.version !== previousVersion) {
           await reloadSoon(2500, d.version)
         }
         return
       }
+      upgradeStage.value = 'timeout'
       showToast(t('升级超时，正在刷新页面……'), false)
       await reloadSoon(1500, '')
     } finally {
@@ -278,7 +319,7 @@ export function useUpdates(p) {
     cgVersionNewer,
     cgShowUpdate,
     cgSlotAfterUpgrade,
-    upgradeInProgress,
+    upgradeInProgress, upgradeStage, showUpgradeIssue,
     panelHasUpdate,
     coreHasUpdate,
     versionLabel,

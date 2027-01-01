@@ -70,12 +70,12 @@ const trace = computed(() => {
     <svg class="cg-rate-history" viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="cg-rate-fill" x2="0" y2="1">
-          <stop stop-color="currentColor" stop-opacity=".24" />
+          <stop stop-color="currentColor" stop-opacity=".38" />
           <stop offset="1" stop-color="currentColor" stop-opacity="0" />
         </linearGradient>
       </defs>
       <path v-if="trace" :d="trace + ' V28 H' + (155 - samples.length * 5) + ' Z'" fill="url(#cg-rate-fill)" />
-      <path :d="trace || 'M0 25 H150'" fill="none" stroke="currentColor" :opacity="trace ? .8 : .16" stroke-width="1.6" vector-effect="non-scaling-stroke" />
+      <path :d="trace || 'M0 25 H150'" fill="none" stroke="currentColor" :opacity="trace ? .8 : .16" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" vector-effect="non-scaling-stroke" />
     </svg>
   </div>
 </template>

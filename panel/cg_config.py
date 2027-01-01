@@ -2500,6 +2500,24 @@ def _read_load_and_uptime() -> tuple:
     return load, uptime_s
 
 
+def _cpu_usage(now):
+    """Caller holds _HOST_STATIC_LOCK. Never sleep in a request for a second sample."""
+    prev = _HOST_STATIC_CACHE.get("cpu")
+    if prev and now - prev[0] < 1:
+        return prev[3]
+    try:
+        with open("/proc/stat", encoding="ascii") as f:
+            ticks = [int(v) for v in f.readline().split()[1:9]]
+        total, idle = sum(ticks), ticks[3] + ticks[4]
+    except (OSError, ValueError, IndexError):
+        return None
+    pct = None
+    if prev and total > prev[1] and idle >= prev[2]:
+        pct = max(0, min(100, round(100 * (1 - (idle - prev[2]) / (total - prev[1])))))
+    _HOST_STATIC_CACHE["cpu"] = (now, total, idle, pct)
+    return pct
+
+
 def get_host_info(env: dict = None) -> dict:
     """Host IP and system metrics for the homepage server info card (local-only, zero external calls)."""
     import platform as _platform
@@ -2525,6 +2543,7 @@ def get_host_info(env: dict = None) -> dict:
             _HOST_STATIC_CACHE["ts"] = now
             _HOST_STATIC_CACHE["data"] = cached
         base = dict(cached)
+        base["cpu_pct"] = _cpu_usage(now)
 
     mem_used, mem_total, mem_pct = _read_mem_info()
     disk_used, disk_total, disk_pct = _read_disk_info()

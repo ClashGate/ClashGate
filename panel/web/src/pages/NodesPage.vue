@@ -177,7 +177,7 @@ onMounted(() => {
         {{ t('暂无入站节点，请先添加节点') }}
       </div>
 
-      <div v-else class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+      <TransitionGroup v-else tag="div" name="cg-row" class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
         <div
           v-for="item in state.inbounds"
           :key="item.key"
@@ -190,7 +190,7 @@ onMounted(() => {
                 class="font-bold text-sm cg-wrap"
                 :class="item.pending_delete ? 'text-slate-400 line-through' : 'text-slate-900'"
               >{{ item.name }}</span>
-              <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :title="nodeStateText(item)">
+              <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :data-protocol="item.kind" :title="nodeStateText(item)">
                 {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
               </span>
             </div>
@@ -213,7 +213,8 @@ onMounted(() => {
               @click="copyNodeConfig(item)"
               class="cg-btn-sm cg-btn-secondary"
             >
-              <CgIcon v-if="copiedKey === `single-${item.key}`" name="check" :size="13" />{{ copiedKey === `single-${item.key}` ? t('已复制') : t('复制配置') }}
+              <CgIcon v-if="copiedKey === `single-${item.key}`" name="check" :size="13" />
+              <CgIcon v-else name="copy" :size="13" />{{ copiedKey === `single-${item.key}` ? t('已复制') : t('复制配置') }}
             </button>
             <button
               v-if="item.can_reset_password"
@@ -222,7 +223,7 @@ onMounted(() => {
               @click="resetInboundPassword(item)"
               class="cg-btn-sm cg-btn-secondary"
             >
-              <CgSpinner v-if="busyKey === `rst-${item.key}`" :size="13" />{{ busyKey === `rst-${item.key}` ? t('重置中…') : t('重置密码') }}
+              <CgSpinner v-if="busyKey === `rst-${item.key}`" :size="13" /><CgIcon v-else name="key" :size="13" />{{ busyKey === `rst-${item.key}` ? t('重置中…') : t('重置密码') }}
             </button>
             <button
               type="button"
@@ -230,11 +231,11 @@ onMounted(() => {
               @click="deleteInbound(item)"
               class="cg-btn-sm cg-btn-danger"
             >
-              <CgSpinner v-if="busyKey === `del-${item.key}`" :size="13" inherit />{{ busyKey === `del-${item.key}` ? t('删除中…') : t('删除') }}
+              <CgSpinner v-if="busyKey === `del-${item.key}`" :size="13" inherit /><CgIcon v-else name="trash" :size="13" />{{ busyKey === `del-${item.key}` ? t('删除中…') : t('删除') }}
             </button>
           </div>
         </div>
-      </div>
+      </TransitionGroup>
     </section>
 
     <!-- Cluster member nodes -->
@@ -338,7 +339,7 @@ onMounted(() => {
                     class="font-bold text-sm cg-wrap"
                     :class="item.pending_delete ? 'text-slate-400 line-through' : 'text-slate-900'"
                   >{{ item.name }}</span>
-                  <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :title="nodeStateText(item)">
+                  <span class="cg-node-proto" :class="`is-${nodeState(item)}`" :data-protocol="item.kind" :title="nodeStateText(item)">
                     {{ item.kind_label }}<span class="sr-only">: {{ nodeStateText(item) }}</span>
                   </span>
                 </div>

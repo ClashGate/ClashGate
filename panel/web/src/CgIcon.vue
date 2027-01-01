@@ -12,7 +12,7 @@ import {
   Languages,
   Cloud,
   Lock,
-  UserRound, ArrowRight,
+  UserRound, ArrowRight, Copy, Trash2, KeyRound, QrCode, CircleAlert, Send, Gauge,
   Check,
   Waypoints,
   Network,
@@ -32,6 +32,7 @@ import {
 } from '@lucide/vue'
 
 const icons = {
+  copy: Copy, trash: Trash2, key: KeyRound, qr: QrCode, alert: CircleAlert, send: Send, gauge: Gauge,
   house: House,
   navOut: SquareArrowUpRight, navRoute: Route, navCluster: Network, navCert: Shield, navCustom: Braces,
   outbound: ArrowUpRight,

@@ -581,6 +581,15 @@ def load_upgrade_status() -> dict:
         d = d if isinstance(d, dict) else {}
     except Exception:
         d = {}
+    if d.get("state") == "running":
+        try:
+            with open(UPGRADE_STATUS_JSON + ".stage", encoding="ascii") as f:
+                started, stage = f.read(64).split()
+            if started == str(d.get("started_at")) and stage in {
+                    "core", "geo", "download", "install", "restart", "verify"}:
+                d["stage"] = stage
+        except (OSError, ValueError):
+            pass
     if d.get("state") == "done" and not d.get("tail"):
         d["tail"] = _upgrade_log_tail()
     return d
@@ -598,6 +607,7 @@ def start_upgrade_job(cmd_bin: str) -> str:
         f"printf '{{\"state\":\"done\",\"rc\":%d,\"started_at\":{started},\"finished_at\":%d}}\\n' "
         f"$rc $(date +%s) > {st}.tmp && mv -f {st}.tmp {st}"
     )
+    script = f"export CG_UPGRADE_STARTED={started}; " + script
     # Pass the channel's tarball explicitly so older local scripts (whose default
     # REPO_TARBALL wrongly counted as a pin) still download the selected branch.
     try:
